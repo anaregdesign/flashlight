@@ -214,13 +214,17 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 }
 
 func (s *Store) readSnapshot(ctx context.Context) (*tarp.TypedSnapshot[[]byte, *document.Document], error) {
+	return s.readSnapshotFrom(ctx, s.documents)
+}
+
+func (s *Store) readSnapshotFrom(ctx context.Context, documents tarp.View[[]byte, *document.Document]) (*tarp.TypedSnapshot[[]byte, *document.Document], error) {
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	snapshot, err := s.documents.Snapshot()
+	snapshot, err := documents.Snapshot()
 	if err != nil {
 		return nil, s.storageError(err)
 	}
@@ -316,6 +320,11 @@ var errInvalidDocumentRecord = errors.New("invalid stored document")
 
 type documentCodec struct{}
 
+type documentDecodeWork struct {
+	bytes              int
+	decode, validation time.Duration
+}
+
 func (documentCodec) Encode(doc *document.Document) ([]byte, error) {
 	if err := validateDocumentValue(doc); err != nil {
 		return nil, err
@@ -323,17 +332,39 @@ func (documentCodec) Encode(doc *document.Document) ([]byte, error) {
 	return proto.Marshal(doc)
 }
 
-func (documentCodec) Decode(data []byte) (*document.Document, error) {
+func (c documentCodec) Decode(data []byte) (*document.Document, error) {
+	return c.decode(data, nil)
+}
+
+func (documentCodec) decode(data []byte, work *documentDecodeWork) (*document.Document, error) {
+	var started time.Time
+	if work != nil {
+		started = time.Now()
+		work.bytes += len(data)
+	}
 	if len(data) == 0 || len(data) > maxDocumentRecordBytes {
+		if work != nil {
+			work.decode += time.Since(started)
+		}
 		return nil, errInvalidDocumentRecord
 	}
 	doc := &document.Document{}
 	// Each nested map adds an outer message, a map entry, and the Value.
 	options := proto.UnmarshalOptions{RecursionLimit: 3*document.MaxValueDepth + 4}
-	if err := options.Unmarshal(data, doc); err != nil {
+	err := options.Unmarshal(data, doc)
+	if work != nil {
+		now := time.Now()
+		work.decode += now.Sub(started)
+		started = now
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errInvalidDocumentRecord, err)
 	}
-	if err := validateDocumentValue(doc); err != nil {
+	err = validateDocumentValue(doc)
+	if work != nil {
+		work.validation += time.Since(started)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errInvalidDocumentRecord, err)
 	}
 	return doc, nil

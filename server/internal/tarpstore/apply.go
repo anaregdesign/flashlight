@@ -112,7 +112,11 @@ func (s *Store) drainApplies() {
 		}
 		var group [maxApplyGroup]*applyRequest
 		group[0] = first
-		s.applyRequests(s.takeApplyPeers(group[:1]))
+		requests, stop := s.takeApplyPeers(group[:1])
+		if s.observer != nil {
+			s.observer.ObserveApplyGroupStop(stop)
+		}
+		s.applyRequests(requests)
 		s.releaseMutation()
 	}
 }
@@ -138,33 +142,34 @@ func (q *applyQueue) remove(request *applyRequest) bool {
 	return true
 }
 
-func (s *Store) takeApplyPeers(requests []*applyRequest) []*applyRequest {
+func (s *Store) takeApplyPeers(requests []*applyRequest) ([]*applyRequest, string) {
 	// Only eligible single-document Puts can share a commit. Ready index keys
 	// include document IDs. An active index build keeps writes separate.
-	if s.pendingIndex != nil || requests[0].groupKey == (document.Key{}) {
-		return requests
+	if s.pendingIndex != nil {
+		return requests, "index_build"
+	}
+	if requests[0].groupKey == (document.Key{}) {
+		return requests, "ineligible"
 	}
 	queue := &s.applyQueue
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
-	for len(requests) < cap(requests) && len(queue.pending) > 0 {
+	for len(requests) < cap(requests) {
+		if len(queue.pending) == 0 {
+			return requests, "queue_empty"
+		}
 		key := queue.pending[0].groupKey
 		if key == (document.Key{}) {
-			break
+			return requests, "ineligible_peer"
 		}
-		duplicate := false
 		for _, request := range requests {
 			if request.groupKey == key {
-				duplicate = true
-				break
+				return requests, "key_overlap"
 			}
-		}
-		if duplicate {
-			break
 		}
 		requests = append(requests, queue.pop())
 	}
-	return requests
+	return requests, "limit"
 }
 
 type batchWriter interface {
@@ -293,8 +298,10 @@ func finishApply(plan applyPlan, err error) {
 
 func (s *Store) publishApplyPlans(plans []applyPlan) ([]applyPlan, error) {
 	for len(plans) > 0 {
+		started := s.observationStart()
 		var batch tarp.WriteBatch
 		last, documents := packApplyPlans(&batch, plans)
+		s.observePhase("Apply", "pack_commit", started)
 		// Copying the records can take time. Respect cancellation up to the
 		// storage boundary and rebuild only when a request was removed.
 		active := plans[:0]
@@ -385,9 +392,19 @@ func (s *Store) commitApplyBatch(plans []applyPlan, batch *tarp.WriteBatch, last
 
 func (s *Store) prepareApply(ctx context.Context, operations []document.Operation, last document.UpdateTime) (applyPlan, error) {
 	var plan applyPlan
+	var readTime, indexTime, encodeTime time.Duration
+	if s.observer != nil {
+		defer func() {
+			s.observer.ObserveStoragePhase("Apply", "previous_document_read", readTime)
+			s.observer.ObserveStoragePhase("Apply", "index_changes", indexTime)
+			s.observer.ObserveStoragePhase("Apply", "record_encode", encodeTime)
+		}()
+	}
 	for _, op := range operations {
 		key := storageKey(op.Key)
+		started := s.observationStart()
 		current, err := s.readDocument(ctx, op.Key, key)
+		accumulateElapsed(started, &readTime)
 		exists := err == nil
 		if err != nil && !errors.Is(err, document.ErrNotFound) {
 			return applyPlan{}, err
@@ -416,7 +433,10 @@ func (s *Store) prepareApply(ctx context.Context, operations []document.Operatio
 				return applyPlan{}, err
 			}
 		}
-		if err := s.addIndexChanges(ctx, &plan.records, op.Key, previous, newBody, &plan.pendingIndexError); err != nil {
+		started = s.observationStart()
+		err = s.addIndexChanges(ctx, &plan.records, op.Key, previous, newBody, &plan.pendingIndexError)
+		accumulateElapsed(started, &indexTime)
+		if err != nil {
 			return applyPlan{}, err
 		}
 
@@ -435,7 +455,9 @@ func (s *Store) prepareApply(ctx context.Context, operations []document.Operatio
 		if !exists {
 			createTime = *plan.updateTime
 		}
+		started = s.observationStart()
 		record, err := encode(op.Key, createTime, *plan.updateTime, newBody)
+		accumulateElapsed(started, &encodeTime)
 		if err != nil {
 			return applyPlan{}, err
 		}

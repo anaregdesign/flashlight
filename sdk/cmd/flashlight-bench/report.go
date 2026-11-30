@@ -20,6 +20,11 @@ type report struct {
 	PageSize                int                        `json:"page_size"`
 	HotKeys                 int                        `json:"hot_keys"`
 	QueryWritePercent       int                        `json:"query_write_percent"`
+	BatchMissingPercent     int                        `json:"batch_missing_percent"`
+	BatchDuplicatePercent   int                        `json:"batch_duplicate_percent"`
+	BatchProjected          bool                       `json:"batch_projected"`
+	ExportRangeDocuments    int                        `json:"export_range_documents"`
+	ExportProjected         bool                       `json:"export_projected"`
 	TransactionConcurrency  int                        `json:"transaction_concurrency,omitempty"`
 	ResponseGzip            bool                       `json:"response_gzip"`
 	Seed                    uint64                     `json:"seed"`
@@ -76,7 +81,9 @@ func newReport(c options, duration time.Duration) report {
 	return report{
 		Scenario: c.scenario, Collection: c.collection, Workers: c.workers, Documents: documents,
 		PayloadBytes: c.payloadBytes, BatchSize: c.batchSize, PageSize: c.pageSize, HotKeys: c.hotKeys,
-		QueryWritePercent:      c.queryWritePercent,
+		QueryWritePercent: c.queryWritePercent, BatchMissingPercent: c.batchMissing,
+		BatchDuplicatePercent: c.batchDuplicate, BatchProjected: c.batchProjected,
+		ExportRangeDocuments: c.exportRange, ExportProjected: c.exportProjected,
 		TransactionConcurrency: c.txConcurrency, ResponseGzip: c.responseGzip, Seed: c.seed, TargetSeconds: duration.Seconds(),
 		Operations: make(map[string]operationReport),
 	}

@@ -7,11 +7,16 @@ import (
 )
 
 type storageMetrics struct {
-	phaseDuration   *prometheus.HistogramVec
+	phaseDuration   map[storagePhase]prometheus.Observer
 	readWork        *prometheus.CounterVec
+	applyGroupStops map[string]prometheus.Counter
 	documentRecords prometheus.Counter
 	indexRecords    prometheus.Counter
 	metadataRecords prometheus.Counter
+}
+
+type storagePhase struct {
+	operation, phase string
 }
 
 func newStorageMetrics(registry prometheus.Registerer) storageMetrics {
@@ -20,16 +25,17 @@ func newStorageMetrics(registry prometheus.Registerer) storageMetrics {
 		Help:    "Time spent in a storage phase per call or backfill page, in seconds.",
 		Buckets: append([]float64{0.000001, 0.0000025, 0.000005, 0.00001, 0.000025, 0.00005}, latencyBuckets...),
 	}, []string{"operation", "phase"})
+	phaseDuration := make(map[storagePhase]prometheus.Observer)
 	for operation, operationPhases := range map[string][]string{
 		"Get":        {"read"},
 		"BatchGet":   {"snapshot", "read"},
 		"List":       {"snapshot", "scan"},
-		"Query":      {"snapshot", "index_scan", "document_read", "page"},
-		"Apply":      {"prepare"},
+		"Query":      {"snapshot", "index_scan", "document_read", "value_fetch", "document_decode", "document_validate", "page"},
+		"Apply":      {"prepare", "previous_document_read", "index_changes", "record_encode", "pack_commit"},
 		"IndexBuild": {"backfill_page"},
 	} {
 		for _, phase := range operationPhases {
-			phases.WithLabelValues(operation, phase)
+			phaseDuration[storagePhase{operation, phase}] = phases.WithLabelValues(operation, phase)
 		}
 	}
 
@@ -45,10 +51,19 @@ func newStorageMetrics(registry prometheus.Registerer) storageMetrics {
 		Name: "flashlight_storage_apply_records_total",
 		Help: "Records submitted to Tarp by Apply commit attempts, by record kind.",
 	}, []string{"kind"})
-	registry.MustRegister(phases, readWork, applyRecords)
+	groupStops := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "flashlight_storage_apply_group_stops_total",
+		Help: "Apply groups formed before preparation, by the reason that no more queued requests were included.",
+	}, []string{"reason"})
+	applyGroupStops := make(map[string]prometheus.Counter)
+	for _, reason := range []string{"ineligible", "index_build", "queue_empty", "ineligible_peer", "key_overlap", "limit"} {
+		applyGroupStops[reason] = groupStops.WithLabelValues(reason)
+	}
+	registry.MustRegister(phases, readWork, applyRecords, groupStops)
 	return storageMetrics{
-		phaseDuration:   phases,
+		phaseDuration:   phaseDuration,
 		readWork:        readWork,
+		applyGroupStops: applyGroupStops,
 		documentRecords: applyRecords.WithLabelValues("document"),
 		indexRecords:    applyRecords.WithLabelValues("index"),
 		metadataRecords: applyRecords.WithLabelValues("metadata"),
@@ -56,7 +71,15 @@ func newStorageMetrics(registry prometheus.Registerer) storageMetrics {
 }
 
 func (m *Metrics) ObserveStoragePhase(operation, phase string, elapsed time.Duration) {
-	m.storage.phaseDuration.WithLabelValues(operation, phase).Observe(elapsed.Seconds())
+	if observer := m.storage.phaseDuration[storagePhase{operation, phase}]; observer != nil {
+		observer.Observe(elapsed.Seconds())
+	}
+}
+
+func (m *Metrics) ObserveApplyGroupStop(reason string) {
+	if counter := m.storage.applyGroupStops[reason]; counter != nil {
+		counter.Inc()
+	}
 }
 
 func (m *Metrics) ObserveStorageReadWork(operation string, rows int) {
