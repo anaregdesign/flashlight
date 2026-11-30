@@ -28,6 +28,7 @@ type Metrics struct {
 	duration       *prometheus.HistogramVec
 	inFlight       *prometheus.GaugeVec
 	transport      transportMetrics
+	batchGet       batchGetMetrics
 	applyBatch     prometheus.Histogram
 	listSize       prometheus.Histogram
 	querySize      prometheus.Histogram
@@ -97,6 +98,7 @@ func New() *Metrics {
 		}, []string{"reason"}),
 	}
 	m.storageWrite = newStorageWriteMetrics(m.registry)
+	m.batchGet = newBatchGetMetrics(m.registry)
 	m.query = newQueryMetrics(m.registry)
 	m.storage = newStorageMetrics(m.registry)
 	m.transport = newTransportMetrics(m.registry)
@@ -144,11 +146,15 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 			if err != nil {
 				code = connect.CodeOf(err).String()
 			} else {
-				switch page := response.Any().(type) {
+				switch message := response.Any().(type) {
 				case *flashlightv1.ListResponse:
-					m.listSize.Observe(float64(len(page.GetDocuments())))
+					m.listSize.Observe(float64(len(message.GetDocuments())))
 				case *flashlightv1.QueryResponse:
-					m.querySize.Observe(float64(len(page.GetDocuments())))
+					m.querySize.Observe(float64(len(message.GetDocuments())))
+				case *flashlightv1.BatchGetResponse:
+					if batch, ok := request.Any().(*flashlightv1.BatchGetRequest); ok {
+						m.batchGet.observe(batch, message)
+					}
 				}
 			}
 			m.requests.WithLabelValues(method, code).Inc()

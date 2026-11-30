@@ -271,7 +271,7 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	}
 
 	// A snapshot selected before rebuild survives removal of its generation.
-	old, snapshot, err := store.indexSnapshot(ctx, fixtureIndex.Collection, fixtureIndex.Name)
+	old, snapshot, err := store.indexSnapshot(ctx, fixtureIndex.Collection, fixtureIndex.Name, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -157,11 +157,12 @@ scrape_configs:
 | HTTP processing and concurrency | `flashlight_http_document_duration_seconds` and `flashlight_http_document_in_flight` by method. These metrics cover admitted requests through the Connect handler, including decoding and response encoding. |
 | Batch and page size | `flashlight_apply_batch_operations` for decoded batches, and `flashlight_list_documents_returned` and `flashlight_query_documents_returned` for successful pages. |
 | Request admission | `flashlight_rpc_admission_rejections_total` counts requests rejected before decoding by reason. |
-| Query work | `flashlight_query_index_entries_examined_total` and `flashlight_query_documents_read_total`. |
-| Storage phases and read work | `flashlight_storage_phase_duration_seconds` by operation and phase, and `flashlight_storage_read_work_total` for BatchGet, List, and index backfill. |
+| BatchGet key slots | `flashlight_batch_get_keys_total` counts requested, duplicate, found, and missing slots on successful calls. Compare requested minus duplicate slots with storage lookup attempts in error-free intervals. |
+| Query work | `flashlight_query_index_entries_examined_total`, `flashlight_query_documents_read_total`, and the encoded bytes delivered to the document codec in `flashlight_query_document_bytes_read_total`. |
+| Storage phases and read work | `flashlight_storage_phase_duration_seconds` by operation and phase. Query separates value delivery, decode, and semantic validation. `flashlight_storage_read_work_total` counts BatchGet lookup attempts, List decoded candidates, and index backfill rows. |
 | Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_write_capacity_errors_total` distinguishes capacity errors. `flashlight_storage_fenced` reports whether the handle requires recovery. |
 | Apply record amplification | `flashlight_storage_apply_records_total` counts records submitted to Tarp by kind. Compare it with the Apply batch size and commit outcomes. |
-| Apply coalescing | `flashlight_storage_commit_requests` counts the number of logical Apply requests in each Tarp commit attempt. Flashlight can coalesce already-queued single-document writes to different keys when they are unguarded or are full puts with `Exists(false)`. Each request receives its own update time. |
+| Apply coalescing | `flashlight_storage_commit_requests` counts the number of logical Apply requests in each Tarp commit attempt. `flashlight_storage_apply_group_stops_total` records why selection stopped before preparation. Queued Apply requests can share a commit when all their document dependencies are disjoint. Checks count as dependencies and each mutating request receives its own update time. |
 | Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, cache usage and hit counters, `tarp_apply_commits_total`, and `tarp_applied_records_total`. |
 | Tarp commit phases | `tarp_commit_phase_duration_seconds` observes individual foreground write phases by phase, path, and outcome. The rotation phase includes the durable work for rotating commits. |
 | Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_write_reserve_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
@@ -178,6 +179,8 @@ Use histogram sums when comparing time spent in storage phases. The expression b
 ```promql
 sum by (operation, phase) (rate(flashlight_storage_phase_duration_seconds_sum[5m]))
 ```
+
+The Query `document_read` phase includes `value_fetch`, `document_decode`, and `document_validate`. `value_fetch` also includes typed key preparation and codec dispatch. Compare the three component sums when examining read cost. The Apply `pack_commit` phase measures batch assembly, which can repeat when a request is canceled before submission.
 
 Metrics use bounded labels. Tarp counters are cumulative since the database was opened. Selected DATA bytes measure committed segment lengths.
 

@@ -8,12 +8,19 @@ import (
 
 type Observer interface {
 	ObserveApplyWait(time.Duration)
+	ObserveApplyGroupStop(reason string)
 	ObserveCommit(time.Duration, tarp.Outcome, int)
 	ObserveStorageWriteError(error)
 	ObserveStoragePhase(operation, phase string, elapsed time.Duration)
 	ObserveStorageReadWork(operation string, rows int)
 	ObserveApplyRecords(documents, index, metadata int)
-	ObserveQueryWork(entries, documents int)
+	ObserveQueryWork(entries, documents, bytes int)
+}
+
+func accumulateElapsed(started time.Time, total *time.Duration) {
+	if !started.IsZero() {
+		*total += time.Since(started)
+	}
 }
 
 func (s *Store) observationStart() time.Time {

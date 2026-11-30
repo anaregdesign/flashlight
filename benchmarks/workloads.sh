@@ -66,6 +66,10 @@ cache_bytes=${BENCH_TARP_VALUE_CACHE_BYTES:-134217728}
 segment_bytes=${BENCH_TARP_TARGET_SEGMENT_BYTES:-268435456}
 prom_image=${BENCH_PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996}
 arch=$(docker version --format '{{.Server.Arch}}')
+client_binary=${BENCH_CLIENT_BINARY:-}
+if [[ -n $client_binary && $client_binary != /* ]]; then
+    client_binary=$PWD/$client_binary
+fi
 server_image=${BENCH_SERVER_IMAGE:-}
 if [[ -z $server_image ]]; then
     docker build --iidfile "$work/image" "$repo" > "$output/build.log" 2>&1 || {
@@ -90,9 +94,15 @@ chmod 755 "$work/bin" "$work/server-tls" "$work/client-tls" "$work/admin-tls" "$
     printf 'workload_arguments='
     printf ' %q' "$@"
     printf '\n'
-    go list -m -f '{{.Path}} {{.Version}}' github.com/anaregdesign/tarp
-    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false \
-        -o "$work/bin/flashlight-bench" ./sdk/cmd/flashlight-bench
+    go list -m -f 'workspace_tarp={{.Path}} {{.Version}}' github.com/anaregdesign/tarp
+    if [[ -n $client_binary ]]; then
+        cp -- "$client_binary" "$work/bin/flashlight-bench"
+    else
+        CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false \
+            -o "$work/bin/flashlight-bench" ./sdk/cmd/flashlight-bench
+    fi
+    python3 -c 'import hashlib, pathlib, sys; print("client_sha256=" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' \
+        "$work/bin/flashlight-bench"
 ) > "$output/environment.txt"
 chmod 755 "$work/bin/flashlight-bench"
 
@@ -144,8 +154,10 @@ chmod 644 "$work/prometheus-tls/prometheus.yml"
 docker network create "$network" >/dev/null
 docker volume create "$data" >/dev/null
 docker volume create "$admin" >/dev/null
+storage_env=(--env FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES="$cache_bytes"
+    --env FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES="$segment_bytes")
 docker run --rm --network none --entrypoint /usr/local/bin/flashlight-init \
-    --mount "type=volume,source=$data,target=/data" "$server_image" > "$output/init.log" 2>&1
+    --mount "type=volume,source=$data,target=/data" "${storage_env[@]}" "$server_image" > "$output/init.log" 2>&1
 docker run --detach --name "$server" --network "$network" --network-alias flashlight \
     --cpus "$server_cpus" --publish 127.0.0.1::8080 \
     --mount "type=volume,source=$data,target=/data" \
@@ -153,8 +165,7 @@ docker run --detach --name "$server" --network "$network" --network-alias flashl
     --mount "type=bind,source=$work/server-tls,target=/tls,readonly" \
     --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
     --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT="$max_in_flight" \
-    --env FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES="$cache_bytes" \
-    --env FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES="$segment_bytes" \
+    "${storage_env[@]}" \
     --env FLASHLIGHT_TLS_CERT_FILE=/tls/server.pem \
     --env FLASHLIGHT_TLS_KEY_FILE=/tls/server.key \
     --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem \

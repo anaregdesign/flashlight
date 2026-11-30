@@ -101,8 +101,12 @@ func (b queryBounds) resume(idx readyIndex, prefix []byte, token string) ([]byte
 }
 
 func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {
+	var work *documentDecodeWork
+	if s.observer != nil {
+		work = &documentDecodeWork{}
+	}
 	started := s.observationStart()
-	idx, snapshot, err := s.indexSnapshot(ctx, request.Collection, request.Index)
+	idx, snapshot, err := s.indexSnapshot(ctx, request.Collection, request.Index, work)
 	s.observePhase("Query", "snapshot", started)
 	if err != nil {
 		return err
@@ -119,15 +123,20 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	}
 	var entries, documents int
 	var readTime, pageTime time.Duration
-	if s.observer != nil {
+	if work != nil {
 		started := time.Now()
 		defer func() {
 			// The scan interval also includes iterator setup and key handling.
 			scanTime := time.Since(started) - readTime - pageTime
 			s.observer.ObserveStoragePhase("Query", "index_scan", scanTime)
 			s.observer.ObserveStoragePhase("Query", "document_read", readTime)
+			// The remainder includes typed key preparation, Tarp's fetch and
+			// value delivery, and the typed wrapper around the codec.
+			s.observer.ObserveStoragePhase("Query", "value_fetch", readTime-work.decode-work.validation)
+			s.observer.ObserveStoragePhase("Query", "document_decode", work.decode)
+			s.observer.ObserveStoragePhase("Query", "document_validate", work.validation)
 			s.observer.ObserveStoragePhase("Query", "page", pageTime)
-			s.observer.ObserveQueryWork(entries, documents)
+			s.observer.ObserveQueryWork(entries, documents, work.bytes)
 		}()
 	}
 	var last []byte
@@ -147,9 +156,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		docKey := document.Key{Collection: request.Collection, ID: id}
 		readStarted := s.observationStart()
 		doc, err := snapshot.GetContext(ctx, storageKey(docKey))
-		if !readStarted.IsZero() {
-			readTime += time.Since(readStarted)
-		}
+		accumulateElapsed(readStarted, &readTime)
 		documents++
 		if err != nil {
 			if errors.Is(err, tarp.ErrNotFound) {
@@ -162,9 +169,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		}
 		pageStarted := s.observationStart()
 		kept, err := page.Add(doc)
-		if !pageStarted.IsZero() {
-			pageTime += time.Since(pageStarted)
-		}
+		accumulateElapsed(pageStarted, &pageTime)
 		if err != nil {
 			return err
 		}
@@ -177,12 +182,20 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	return nil
 }
 
-func (s *Store) indexSnapshot(ctx context.Context, collection, name string) (readyIndex, *tarp.TypedSnapshot[[]byte, *document.Document], error) {
+func (s *Store) indexSnapshot(ctx context.Context, collection, name string, work *documentDecodeWork) (readyIndex, *tarp.TypedSnapshot[[]byte, *document.Document], error) {
 	if err := ctx.Err(); err != nil {
 		return readyIndex{}, nil, err
 	}
 	if s.Fenced() {
 		return readyIndex{}, nil, document.ErrUnavailable
+	}
+	documents := s.documents
+	if work != nil {
+		var err error
+		documents, err = tarp.Bind(s.db, tarp.BytesCodec{}, instrumentedDocumentCodec{work: work})
+		if err != nil {
+			return readyIndex{}, nil, s.storageError(err)
+		}
 	}
 	// Keep the catalog selection and the Tarp snapshot on the same side of
 	// publication. The snapshot pins old entries after the catalog changes.
@@ -192,6 +205,17 @@ func (s *Store) indexSnapshot(ctx context.Context, collection, name string) (rea
 	if !ok {
 		return readyIndex{}, nil, fmt.Errorf("index %q: %w", name, document.ErrIndexNotReady)
 	}
-	snapshot, err := s.readSnapshot(ctx)
+	snapshot, err := s.readSnapshotFrom(ctx, documents)
 	return idx, snapshot, err
+}
+
+// A timed view retains the ordinary typed Snapshot and document decoder.
+// Query consumes it serially, so its work totals are local to the request.
+type instrumentedDocumentCodec struct {
+	documentCodec
+	work *documentDecodeWork
+}
+
+func (c instrumentedDocumentCodec) Decode(data []byte) (*document.Document, error) {
+	return c.documentCodec.decode(data, c.work)
 }

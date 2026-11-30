@@ -31,7 +31,9 @@ def query(url, expression, at=None):
 
 
 def write_json(path, data):
-    path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    staging = path.with_suffix(path.suffix + ".tmp")
+    staging.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    staging.replace(path)
 
 
 def latest_successful_scrape(url):
@@ -125,10 +127,9 @@ def report(url, output):
     # Range selectors omit their left endpoint. Include both boundary scrapes.
     interval_ms = int((Decimal(end) - Decimal(start)) / ONE_MILLISECOND) + 2
     patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_storage_fenced|"
-                "flashlight_rpc_requests_total|flashlight_rpc_admission_rejections_total|"
-                "flashlight_query_.*_total|tarp_.*|go_goroutines|go_memstats_heap_alloc_bytes|"
+                "flashlight_.*_total|tarp_.*|go_goroutines|go_memstats_heap_alloc_bytes|"
                 "process_(cpu_seconds_total|resident_memory_bytes)")
-    timeline_query = '{job="flashlight",__name__=~"' + patterns + f'"}}[{interval_ms}ms]'
+    timeline_query = '{job="flashlight",__name__=~"' + patterns + '",__name__!~".*_bucket"}' + f"[{interval_ms}ms]"
     timeline = query(url, timeline_query, at=end_eval)
     scrapes = next(item["values"] for item in timeline if item["metric"]["__name__"] == "up")
     if Decimal(str(scrapes[0][0])) != Decimal(start) or Decimal(str(scrapes[-1][0])) != Decimal(end):

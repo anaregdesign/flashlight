@@ -38,6 +38,11 @@ type options struct {
 	pageSize          int
 	hotKeys           int
 	queryWritePercent int
+	batchMissing      int
+	batchDuplicate    int
+	batchProjected    bool
+	exportRange       int
+	exportProjected   bool
 	txConcurrency     int
 	seed              uint64
 	duration          time.Duration
@@ -60,7 +65,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&c.key, "key", "", "Document API client private key PEM file")
 	flags.StringVar(&c.adminCert, "admin-cert", "", "Admin operator client certificate PEM file for indexed fixture setup")
 	flags.StringVar(&c.adminKey, "admin-key", "", "Admin operator client private key PEM file for indexed fixture setup")
-	flags.StringVar(&c.scenario, "scenario", "point-mixed", "point-mixed, indexed-query, indexed-query-projected, hot-transaction, batch-ingest, or collection-scan")
+	flags.StringVar(&c.scenario, "scenario", "point-mixed", "point-mixed, indexed-query, indexed-query-projected, indexed-export, batch-enrichment, hot-transaction, batch-ingest, rolling-retention, or collection-scan")
 	flags.StringVar(&c.collection, "collection", "", "benchmark collection (default bench-<scenario>)")
 	flags.IntVar(&c.workers, "workers", 16, "number of concurrent closed-loop workers")
 	flags.IntVar(&c.documents, "documents", 10000, "number of seeded documents (except batch-ingest)")
@@ -69,6 +74,11 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.IntVar(&c.pageSize, "page-size", 25, "maximum documents requested per List or Query page (1 to 100)")
 	flags.IntVar(&c.hotKeys, "hot-keys", 8, "hot inventory keys for hot-transaction (at least 2)")
 	flags.IntVar(&c.queryWritePercent, "query-write-percent", 20, "percentage of indexed Query actions that patch indexed fields (0 to 100)")
+	flags.IntVar(&c.batchMissing, "batch-missing-percent", 20, "percentage of new BatchGet references that point to missing documents in batch-enrichment (0 to 100)")
+	flags.IntVar(&c.batchDuplicate, "batch-duplicate-percent", 10, "chance that each BatchGet reference after the first repeats an earlier reference in batch-enrichment (0 to 100)")
+	flags.BoolVar(&c.batchProjected, "batch-projected", false, "select enrichment fields with a mask in batch-enrichment")
+	flags.IntVar(&c.exportRange, "export-range-documents", 200, "documents per indexed-export time range, capped by the selected tenant's document count")
+	flags.BoolVar(&c.exportProjected, "export-projected", true, "select export fields with a mask in indexed-export")
 	flags.IntVar(&c.txConcurrency, "transaction-concurrency", 0, "concurrent SDK transactions in the hot key group (0 uses the default SDK path)")
 	flags.Uint64Var(&c.seed, "seed", 1, "random seed for workload selection and fixture payloads")
 	flags.DurationVar(&c.duration, "duration", 15*time.Second, "time to start measured operations")
@@ -120,6 +130,18 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if c.queryWritePercent < 0 || c.queryWritePercent > 100 {
 		return c, errors.New("query-write-percent must be between 0 and 100")
 	}
+	if c.batchMissing < 0 || c.batchMissing > 100 || c.batchDuplicate < 0 || c.batchDuplicate > 100 {
+		return c, errors.New("batch-missing-percent and batch-duplicate-percent must be between 0 and 100")
+	}
+	if c.scenario == "batch-enrichment" && c.documents < c.batchSize {
+		return c, errors.New("batch-enrichment requires at least batch-size seeded documents")
+	}
+	if c.scenario == "rolling-retention" && c.documents < c.workers {
+		return c, errors.New("rolling-retention requires at least one seeded document per worker")
+	}
+	if c.exportRange < 1 {
+		return c, errors.New("export-range-documents must be positive")
+	}
 	if c.duration <= 0 || c.warmup < 0 || c.requestTimeout <= 0 || c.setupTimeout <= 0 {
 		return c, errors.New("duration, request-timeout and setup-timeout must be positive, and warmup must be nonnegative")
 	}
@@ -132,7 +154,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 var collectionName = regexp.MustCompile(`^[a-zA-Z0-9._~-]{1,64}$`)
 
 func (c options) indexed() bool {
-	return c.scenario == "indexed-query" || c.scenario == "indexed-query-projected"
+	return c.scenario == "indexed-query" || c.scenario == "indexed-query-projected" || c.scenario == "indexed-export"
 }
 
 func main() {
@@ -178,9 +200,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	runID := strconv.FormatInt(time.Now().UnixNano(), 36)
+	var retentionPositions []uint64
+	if c.scenario == "rolling-retention" {
+		retentionPositions = make([]uint64, c.workers)
+	}
 	if c.warmup > 0 {
 		fmt.Fprintf(stderr, "warming up %s for %s\n", c.scenario, c.warmup)
-		measure(ctx, c, client, hotTransactions, runID+"-warmup", c.warmup)
+		warmup := measure(ctx, c, client, hotTransactions, retentionPositions, runID+"-warmup", c.warmup)
+		if c.scenario == "rolling-retention" && warmup.Successes != warmup.Attempts {
+			return fmt.Errorf("rolling-retention warmup: %s", warmup.Operations["apply_replace"].FirstError)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -194,7 +223,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stderr, "measuring %s for %s with %d workers\n", c.scenario, c.duration, c.workers)
 	baselineBytes := wire.bytesSince(nil)
 	startCPU, hasCPU := processCPU()
-	result := measure(ctx, c, client, hotTransactions, runID, c.duration)
+	result := measure(ctx, c, client, hotTransactions, retentionPositions, runID, c.duration)
 	if endCPU, ok := processCPU(); hasCPU && ok {
 		seconds := (endCPU - startCPU).Seconds()
 		result.ClientProcessCPUSeconds = &seconds

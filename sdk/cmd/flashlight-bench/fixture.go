@@ -54,9 +54,12 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Client, stderr i
 		for i := offset; i < end; i++ {
 			payload := makePayload(rand.NewPCG(c.seed, uint64(i)), scratch)
 			var body *flashlightv1.MapValue
-			if c.scenario == "hot-transaction" {
+			switch c.scenario {
+			case "hot-transaction":
 				body = inventoryBody(i, payload)
-			} else {
+			case "rolling-retention":
+				body = eventBody(uint64(i), i%32, payload)
+			default:
 				body = orderBody(c, i, payload)
 			}
 			batch = append(batch, sdk.TypedPutOperation(c.documentKey(i), body, insert))
@@ -180,6 +183,16 @@ func inventoryBody(number int, payload string) *flashlightv1.MapValue {
 		"warehouse": stringValue("warehouse-" + strconv.Itoa(number%8)),
 		"stock":     integerValue(1_000_000_000),
 		"payload":   stringValue(payload),
+	}}
+}
+
+func eventBody(number uint64, tenantNumber int, payload string) *flashlightv1.MapValue {
+	return &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		"kind":        stringValue(eventTypes[number%uint64(len(eventTypes))]),
+		"tenant":      stringValue(tenant(tenantNumber)),
+		"received_at": timestampValue(fixtureEpoch + int64(number%2_000_000_000)),
+		"session":     stringValue(strconv.FormatUint(number/4, 36)),
+		"payload":     stringValue(payload),
 	}}
 }
 

@@ -26,7 +26,6 @@ const (
 type applyRequest struct {
 	ctx        context.Context
 	operations []document.Operation
-	groupKey   document.Key
 	queued     time.Time
 	state      atomic.Uint32
 	done       chan applyResult
@@ -51,7 +50,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		return nil, err
 	}
 	request := &applyRequest{
-		ctx: ctx, operations: operations, groupKey: applyGroupKey(operations),
+		ctx: ctx, operations: operations,
 		queued: s.observationStart(), done: make(chan applyResult, 1),
 	}
 	queue := &s.applyQueue
@@ -80,18 +79,6 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	}
 }
 
-func applyGroupKey(operations []document.Operation) document.Key {
-	if len(operations) != 1 || operations[0].Kind != document.Put {
-		return document.Key{}
-	}
-	op := operations[0]
-	condition := op.Precondition
-	if condition == nil || (op.UpdateMask == nil && condition.Kind == document.ExistsCondition && !condition.Exists) {
-		return op.Key
-	}
-	return document.Key{}
-}
-
 func (s *Store) drainApplies() {
 	queue := &s.applyQueue
 	for {
@@ -112,7 +99,11 @@ func (s *Store) drainApplies() {
 		}
 		var group [maxApplyGroup]*applyRequest
 		group[0] = first
-		s.applyRequests(s.takeApplyPeers(group[:1]))
+		requests, stop := s.takeApplyPeers(group[:1])
+		if s.observer != nil {
+			s.observer.ObserveApplyGroupStop(stop)
+		}
+		s.applyRequests(requests)
 		s.releaseMutation()
 	}
 }
@@ -138,33 +129,55 @@ func (q *applyQueue) remove(request *applyRequest) bool {
 	return true
 }
 
-func (s *Store) takeApplyPeers(requests []*applyRequest) []*applyRequest {
-	// Only eligible single-document Puts can share a commit. Ready index keys
-	// include document IDs. An active index build keeps writes separate.
-	if s.pendingIndex != nil || requests[0].groupKey == (document.Key{}) {
-		return requests
+func (s *Store) takeApplyPeers(requests []*applyRequest) ([]*applyRequest, string) {
+	// Ready index keys include document IDs. An active index build can carry
+	// per-request errors across writes and keeps its own commit boundary.
+	if s.pendingIndex != nil {
+		return requests, "index_build"
+	}
+	first := requests[0]
+	if len(first.operations) == 0 || len(first.operations) > document.MaxOperations {
+		return requests, "ineligible"
 	}
 	queue := &s.applyQueue
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
-	for len(requests) < cap(requests) && len(queue.pending) > 0 {
-		key := queue.pending[0].groupKey
-		if key == (document.Key{}) {
-			break
+	// A canceled caller can reuse its operations after removing its request.
+	// Check the already popped first request under the same lock that callers
+	// acquire on cancellation before inspecting operation keys.
+	if first.state.Load() == applyCanceled {
+		return requests, "canceled"
+	}
+	if len(queue.pending) == 0 {
+		return requests, "queue_empty"
+	}
+	var keyStorage [document.MaxOperations]document.Key
+	keys := keyStorage[:0]
+	for _, op := range first.operations {
+		keys = append(keys, op.Key)
+	}
+	for len(requests) < cap(requests) {
+		if len(queue.pending) == 0 {
+			return requests, "queue_empty"
 		}
-		duplicate := false
-		for _, request := range requests {
-			if request.groupKey == key {
-				duplicate = true
-				break
+		operations := queue.pending[0].operations
+		if len(operations) == 0 {
+			return requests, "ineligible_peer"
+		}
+		if len(operations) > cap(keys)-len(keys) {
+			return requests, "operation_limit"
+		}
+		// Checks are read dependencies. An overlapping request must see all
+		// earlier writes and blocks later requests from joining this commit.
+		for _, op := range operations {
+			if slices.Contains(keys, op.Key) {
+				return requests, "key_overlap"
 			}
-		}
-		if duplicate {
-			break
+			keys = append(keys, op.Key)
 		}
 		requests = append(requests, queue.pop())
 	}
-	return requests
+	return requests, "limit"
 }
 
 type batchWriter interface {
@@ -293,8 +306,10 @@ func finishApply(plan applyPlan, err error) {
 
 func (s *Store) publishApplyPlans(plans []applyPlan) ([]applyPlan, error) {
 	for len(plans) > 0 {
+		started := s.observationStart()
 		var batch tarp.WriteBatch
 		last, documents := packApplyPlans(&batch, plans)
+		s.observePhase("Apply", "pack_commit", started)
 		// Copying the records can take time. Respect cancellation up to the
 		// storage boundary and rebuild only when a request was removed.
 		active := plans[:0]
@@ -385,9 +400,19 @@ func (s *Store) commitApplyBatch(plans []applyPlan, batch *tarp.WriteBatch, last
 
 func (s *Store) prepareApply(ctx context.Context, operations []document.Operation, last document.UpdateTime) (applyPlan, error) {
 	var plan applyPlan
+	var readTime, indexTime, encodeTime time.Duration
+	if s.observer != nil {
+		defer func() {
+			s.observer.ObserveStoragePhase("Apply", "previous_document_read", readTime)
+			s.observer.ObserveStoragePhase("Apply", "index_changes", indexTime)
+			s.observer.ObserveStoragePhase("Apply", "record_encode", encodeTime)
+		}()
+	}
 	for _, op := range operations {
 		key := storageKey(op.Key)
+		started := s.observationStart()
 		current, err := s.readDocument(ctx, op.Key, key)
+		accumulateElapsed(started, &readTime)
 		exists := err == nil
 		if err != nil && !errors.Is(err, document.ErrNotFound) {
 			return applyPlan{}, err
@@ -416,7 +441,10 @@ func (s *Store) prepareApply(ctx context.Context, operations []document.Operatio
 				return applyPlan{}, err
 			}
 		}
-		if err := s.addIndexChanges(ctx, &plan.records, op.Key, previous, newBody, &plan.pendingIndexError); err != nil {
+		started = s.observationStart()
+		err = s.addIndexChanges(ctx, &plan.records, op.Key, previous, newBody, &plan.pendingIndexError)
+		accumulateElapsed(started, &indexTime)
+		if err != nil {
 			return applyPlan{}, err
 		}
 
@@ -435,7 +463,9 @@ func (s *Store) prepareApply(ctx context.Context, operations []document.Operatio
 		if !exists {
 			createTime = *plan.updateTime
 		}
+		started = s.observationStart()
 		record, err := encode(op.Key, createTime, *plan.updateTime, newBody)
+		accumulateElapsed(started, &encodeTime)
 		if err != nil {
 			return applyPlan{}, err
 		}

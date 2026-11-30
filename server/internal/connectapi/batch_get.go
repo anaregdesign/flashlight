@@ -2,6 +2,7 @@ package connectapi
 
 import (
 	"context"
+	"fmt"
 
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
@@ -13,27 +14,41 @@ import (
 
 func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv1.BatchGetRequest]) (*connect.Response[flashlightv1.BatchGetResponse], error) {
 	msg := req.Msg
-	if len(msg.GetKeys()) > document.MaxBatchGetKeys {
+	input := msg.GetKeys()
+	if len(input) > document.MaxBatchGetKeys {
 		return nil, rpcError(document.ErrResourceLimit)
 	}
 	mask, err := readMask(msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	keys := make([]document.Key, len(msg.GetKeys()))
-	for i, key := range msg.GetKeys() {
-		keys[i] = fromKey(key)
+	var sources [document.MaxBatchGetKeys]int
+	keys, err := uniqueBatchGetKeys(input, sources[:len(input)])
+	if err != nil {
+		return nil, rpcError(err)
 	}
 	found, err := h.service.BatchGet(ctx, keys)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	result := &flashlightv1.BatchGetResponse{Results: make([]*flashlightv1.BatchGetResult, 0, len(keys))}
+	result := &flashlightv1.BatchGetResponse{Results: make([]*flashlightv1.BatchGetResult, 0, len(input))}
 	json := usesProtoJSON(req.Header())
 	total := 0
 	if json {
 		total = len(`{"results":[]}`)
 	}
+	appendResult := func(item *flashlightv1.BatchGetResult, size int) bool {
+		total += size
+		if json && len(result.Results) > 0 {
+			total++
+		}
+		if total > MaxMessageBytes {
+			return false
+		}
+		result.Results = append(result.Results, item)
+		return true
+	}
+	var sizes [document.MaxBatchGetKeys]int
 	for entry, err := range found {
 		if err != nil {
 			return nil, rpcError(err)
@@ -44,22 +59,31 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv
 		} else {
 			item.Result = &flashlightv1.BatchGetResult_Missing{Missing: toKey(entry.Key)}
 		}
+		var size int
 		if json {
 			encoded, err := protojson.Marshal(item)
 			if err != nil {
 				return nil, rpcError(err)
 			}
-			total += len(encoded)
-			if len(result.Results) > 0 {
-				total++
-			}
+			size = len(encoded)
 		} else {
-			total += protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(item))
+			size = protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(item))
 		}
-		if total > MaxMessageBytes {
+		sizes[len(result.Results)] = size
+		if !appendResult(item, size) {
 			return nil, rpcError(document.ErrResourceLimit)
 		}
-		result.Results = append(result.Results, item)
+		// Consume repeated slots in order before asking storage for the next
+		// distinct key. Every occurrence still uses the response byte budget.
+		for slot := len(result.Results); slot < len(input) && sources[slot] != slot; slot++ {
+			if err := ctx.Err(); err != nil {
+				return nil, rpcError(err)
+			}
+			first := sources[slot]
+			if !appendResult(result.Results[first], sizes[first]) {
+				return nil, rpcError(document.ErrResourceLimit)
+			}
+		}
 	}
 	// ProtoJSON may add spaces to the response's separators. Close to the
 	// limit, measure the actual list envelope to account for that formatting.
@@ -73,4 +97,25 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv
 		}
 	}
 	return connect.NewResponse(result), nil
+}
+
+// uniqueBatchGetKeys returns keys in order of first appearance and records
+// the original result slot to reuse for each occurrence.
+func uniqueBatchGetKeys(input []*flashlightv1.DocumentKey, sources []int) ([]document.Key, error) {
+	keys := make([]document.Key, 0, len(input))
+	first := make(map[document.Key]int, len(input))
+	for slot, raw := range input {
+		key := fromKey(raw)
+		if !key.Valid() {
+			return nil, fmt.Errorf("key %d is invalid: %w", slot, document.ErrInvalidArgument)
+		}
+		if previous, ok := first[key]; ok {
+			sources[slot] = previous
+			continue
+		}
+		first[key] = slot
+		sources[slot] = slot
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
