@@ -1,6 +1,6 @@
 # Service client setup
 
-**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Use matching Flashlight Server, Protobuf, and SDK versions. The examples use the Server image and Go workspace from the same checkout.
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Use matching Flashlight Server, Protobuf, and SDK versions. For a tagged release, use the SDK install command and Server image tag from the [GitHub release notes](https://github.com/anaregdesign/flashlight/releases). Set `image` to the published tag and run `docker pull "$image"` before the Docker examples.
 
 To import an unreleased SDK from a separate Go module, add its module and the Flashlight `pb` and `sdk` modules to a Go workspace. Run this from a directory without an existing `go.work` file.
 
@@ -10,11 +10,16 @@ go work init /path/to/consumer /path/to/flashlight/pb /path/to/flashlight/sdk
 
 ## Start the Server and build the expiry index
 
-For a fresh database, initialize the volume and start the Server with Admin RPCs enabled. Create the index over Admin RPC while the Server is running. Store `expiry_ms` as an `integer_value` in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
+To test a source checkout, build and tag its image locally.
 
 ```sh
 image=flashlight:local
 docker build --tag "$image" .
+```
+
+For a fresh database, initialize the volume and start the Server with Admin RPCs enabled. Create the index over Admin RPC while the Server is running. Store `expiry_ms` as an `integer_value` in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
+
+```sh
 docker volume create flashlight-data
 
 docker run --rm --entrypoint /usr/local/bin/flashlight-init \
