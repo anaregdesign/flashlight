@@ -10,14 +10,15 @@ The client CA bundle contains one or more PEM CA certificates. Use client trust 
 
 ## Server container
 
-Build the image from a checkout or use a published image that includes mTLS. Initialize the named volume once, then reuse it on each start.
+Build the image from the `main` branch. Initialize the named volume once, then reuse it on each start.
 
 ```sh
 docker build --tag flashlight:local .
 docker volume create flashlight-data
 docker run --rm \
   --mount type=volume,source=flashlight-data,target=/data \
-  flashlight:local init
+  --env FLASHLIGHT_OPERATION=init \
+  flashlight:local
 
 docker run --rm --name flashlight \
   --publish 127.0.0.1:8080:8080 \

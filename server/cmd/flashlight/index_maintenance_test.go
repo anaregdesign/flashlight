@@ -20,10 +20,11 @@ func TestOfflineIndexCommands(t *testing.T) {
 		"FLASHLIGHT_INDEX_NAME":       "by_status_created",
 		"FLASHLIGHT_INDEX_FIELDS":     `[{"path":["status"],"type":"string"},{"path":["created"],"type":"int64"}]`,
 	})
-	if err := run(ctx, []string{"index", "create"}, lookup, &output); err != nil {
+	if err := run(ctx, withTestOperation("index-create", lookup), &output); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"index", "list"}, dbTestEnv(dir), &output); err != nil {
+	listEnv := withTestOperation("index-list", dbTestEnv(dir))
+	if err := run(ctx, listEnv, &output); err != nil {
 		t.Fatal(err)
 	}
 	var got []document.IndexDefinition
@@ -32,14 +33,14 @@ func TestOfflineIndexCommands(t *testing.T) {
 		got[0].Fields[1].Type != document.Int64Field {
 		t.Fatalf("index list = %s, error = %v", output.String(), err)
 	}
-	if err := run(ctx, []string{"index", "rebuild"}, lookup, &output); err != nil {
+	if err := run(ctx, withTestOperation("index-rebuild", lookup), &output); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"index", "drop"}, lookup, &output); err != nil {
+	if err := run(ctx, withTestOperation("index-drop", lookup), &output); err != nil {
 		t.Fatal(err)
 	}
 	output.Reset()
-	if err := run(ctx, []string{"index", "list"}, dbTestEnv(dir), &output); err != nil || output.String() != "[]\n" {
+	if err := run(ctx, listEnv, &output); err != nil || output.String() != "[]\n" {
 		t.Fatalf("index list after drop = %q, error = %v", output.String(), err)
 	}
 }

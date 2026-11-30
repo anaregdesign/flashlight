@@ -15,6 +15,9 @@ const mebibyte = 1 << 20
 // The schema declares every environment variable read by the Flashlight binary.
 // Docker supplies its own data directory and mirrors the native runtime defaults.
 var (
+	startupOperation = variable[Operation]{
+		name: "FLASHLIGHT_OPERATION", meaning: "startup operation", parse: parseOperation, fallback: OperationServe,
+	}
 	dataDir = variable[string]{
 		name: "FLASHLIGHT_DATA_DIR", meaning: "database directory", parse: nonempty, required: true,
 	}

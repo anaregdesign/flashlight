@@ -35,17 +35,21 @@ server=$(docker container inspect --format '{{.Id}}' -- "$server_container")
     || fail 'backup requires a running container with automatic removal disabled'
 
 # Quote each selected entry so a value containing a newline cannot add a
-# setting. Tarp settings are decimal strings and need no unescaping.
+# setting. The expected literals and decimal strings need no unescaping.
 container_env=$(docker container inspect --format '
 {{- if and (eq .Path "/usr/local/bin/flashlight") (not .Args) -}}
     {{- range .Config.Env -}}
         {{- $name := index (split . "=") 0 -}}
-        {{- if eq $name "FLASHLIGHT_DATA_DIR" "FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES" "FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES" "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES" "FLASHLIGHT_TARP_READ_FILE_HANDLES" -}}
+        {{- if eq $name "FLASHLIGHT_OPERATION" "FLASHLIGHT_DATA_DIR" "FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES" "FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES" "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES" "FLASHLIGHT_TARP_READ_FILE_HANDLES" -}}
             {{- printf "%q\n" . -}}
         {{- end -}}
     {{- end -}}
 {{- end -}}' "$server")
-backup_env=(--env FLASHLIGHT_DATA_DIR=/data/db --env FLASHLIGHT_BACKUP_DIR=/archive/image)
+backup_env=(
+    --env FLASHLIGHT_OPERATION=backup
+    --env FLASHLIGHT_DATA_DIR=/data/db
+    --env FLASHLIGHT_BACKUP_DIR=/archive/image
+)
 declare -A seen_settings=()
 server_data=
 while IFS= read -r entry; do
@@ -56,12 +60,18 @@ while IFS= read -r entry; do
     value=${entry#*=}
     [[ ! ${seen_settings[$name]+set} ]] || fail "backup requires a unique $name in the Server environment"
     seen_settings[$name]=1
-    if [[ $name == FLASHLIGHT_DATA_DIR ]]; then
-        server_data=$value
-    else
-        [[ $value =~ ^[0-9]+$ && $value == *[1-9]* ]] || fail "backup requires a positive decimal value for $name"
-        backup_env+=(--env "$entry")
-    fi
+    case $name in
+        FLASHLIGHT_OPERATION)
+            [[ $value == serve ]] || fail 'backup requires FLASHLIGHT_OPERATION=serve on the running container, or the default operation'
+            ;;
+        FLASHLIGHT_DATA_DIR)
+            server_data=$value
+            ;;
+        *)
+            [[ $value =~ ^[0-9]+$ && $value == *[1-9]* ]] || fail "backup requires a positive decimal value for $name"
+            backup_env+=(--env "$entry")
+            ;;
+    esac
 done <<<"$container_env"
 [[ $server_data == /data/db ]] \
     || fail 'backup requires the Flashlight Server entrypoint with FLASHLIGHT_DATA_DIR=/data/db'
@@ -104,13 +114,14 @@ cutoff=$(date -u +%s)
 
 docker run --rm --mount "type=volume,source=$volume,target=/data" \
     --mount "type=bind,source=$generation,target=/archive" \
-    "${backup_env[@]}" "$image" backup
+    "${backup_env[@]}" "$image"
 
 docker start "$server" >/dev/null
 restart_needed=0
 
 verification=$(docker run --rm --mount "type=bind,source=$generation,target=/archive,readonly" \
-    --env FLASHLIGHT_BACKUP_DIR=/archive/image "$image" verify-backup)
+    --env FLASHLIGHT_OPERATION=verify-backup \
+    --env FLASHLIGHT_BACKUP_DIR=/archive/image "$image")
 sequence=$(awk '/^verified backup at sequence [0-9]+ / {print $5}' <<<"$verification")
 [[ $sequence =~ ^[0-9]+$ ]]
 verified=$(date -u +%s)
