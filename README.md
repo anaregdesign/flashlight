@@ -53,23 +53,34 @@ The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. 
 
 `Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. `Put` and `Delete` accept an optional `current_document` precondition that checks existence or the current update time. Use `Check` to apply a required precondition without editing the checked document. A failed precondition leaves the entire batch unapplied. Only `Put` operations return new update times, in input order.
 
-Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the generated ConnectRPC bindings directly. The SDK's `Put` and `Patch` methods convert JSON object strings to typed values and use binary Protobuf by default. Read results expose typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`.
+## Go SDK
+
+Pass a JSON object string to `client.Put` to create or replace a document. Pass a JSON object string and a field mask to `client.Patch` to update selected fields. Use the update time returned by a write to guard a subsequent write.
 
 ```go
+package example
+
 import (
 	"context"
 
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func insertAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
+func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
 	key := sdk.Key{Collection: "accounts", ID: "example"}
-	if _, err := client.Put(ctx, key, `{"active":true}`, sdk.Exists(false)); err != nil {
+	updated, err := client.Put(ctx, key, `{"active":true,"profile":{"name":"Aki"}}`, sdk.Exists(false))
+	if err != nil {
 		return sdk.Document{}, err
 	}
-	return client.Get(ctx, key, sdk.DocumentMask{"active"})
+	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{"profile.name"}, sdk.UpdatedAt(updated))
+	if err != nil {
+		return sdk.Document{}, err
+	}
+	return client.Get(ctx, key, sdk.DocumentMask{"active", "profile.name"})
 }
 ```
+
+The SDK converts JSON to typed values and uses binary Protobuf by default. Reads return typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`. [JSON writes, batches, and transactions](docs/service-client-release.md#write-and-patch-with-json)
 
 ## Recover from an uncertain commit
 

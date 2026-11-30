@@ -32,7 +32,7 @@ docker run --rm --entrypoint /usr/local/bin/flashlight-list-indexes \
   --mount type=volume,source=flashlight-data,target=/data "$image"
 ```
 
-An entry requires a value of the declared type in every field. Paths traverse maps, and only scalar values can complete a tuple. Missing fields, arrays, maps, and other scalar kinds leave the document outside the index. For example, an integer index includes only signed integer values. A null index includes only explicit null values.
+An entry requires a value of the declared type in every field. Paths traverse maps, and only scalar values can complete a tuple. Missing fields, arrays, maps, and other scalar kinds leave the document outside the index. For an SDK JSON write, `12` produces a signed integer that can enter an `INT64` index. `12.0` produces an exact decimal. Use a typed write to populate fields declared as calendar dates or timestamps. A null index includes only explicit null values. [JSON and typed writes](service-client-release.md#write-and-patch-with-json)
 
 Strings use case-sensitive UTF-8 byte order. Booleans sort false before true. Dates sort by calendar day and timestamps by instant. Decimal comparisons are exact, so decimal literals `1.0` and `1e0` sort together. The +0 and −0 representations of a double also sort together.
 

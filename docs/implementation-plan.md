@@ -6,7 +6,7 @@ The [database specification](database-design.md) defines the contract. Track the
 
 | Order | Issue | Verification |
 | --- | --- | --- |
-| 1 | [Document API and SDK](https://github.com/anaregdesign/flashlight/issues/8) | Verify `Get`, `List`, `Put`, `Delete`, and `Apply` through the SDK and Connect. |
+| 1 | [Document API and SDK](https://github.com/anaregdesign/flashlight/issues/8) | Verify typed reads, JSON `Put` and `Patch` in the SDK, and atomic `Apply` over Connect. |
 | 2 | [Uncertain commits and restart](https://github.com/anaregdesign/flashlight/issues/9) | Verify that an unhealthy handle is fenced and acknowledged batches survive process termination. |
 | 3 | [Backup, verification, and restore](https://github.com/anaregdesign/flashlight/issues/10) | Restore a verified backup into a new directory and verify the recovered state. |
 | 4 | [Automatic compaction](https://github.com/anaregdesign/flashlight/issues/11) | Verify automatic reclamation under churn and data survival through full compaction. |
