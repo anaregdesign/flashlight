@@ -5,6 +5,7 @@ package flashlight.v1;
 service DocumentService {
   rpc Get(GetRequest) returns (GetResponse);
   rpc List(ListRequest) returns (ListResponse);
+  rpc Query(QueryRequest) returns (QueryResponse);
   rpc Apply(ApplyRequest) returns (ApplyResponse);
 }
 
@@ -38,6 +39,38 @@ message ListRequest {
 
 message ListResponse {
   // Documents appear in ascending byte order by ID.
+  repeated Document documents = 1;
+  string next_page_token = 2;
+}
+
+message QueryRequest {
+  string collection = 1;
+  string index = 2;
+  // Fixes zero or more leading index fields by equality, in index order.
+  repeated Scalar equal_prefix = 3;
+  // Restricts the first index field after equal_prefix.
+  Range next_range = 4;
+  // Zero selects the server default.
+  uint32 page_size = 5;
+  string page_token = 6;
+}
+
+message Scalar {
+  oneof value {
+    string string_value = 1;
+    int64 int64_value = 2;
+  }
+}
+
+message Range {
+  // A supplied lower bound is inclusive.
+  Scalar lower = 1;
+  // A supplied upper bound is exclusive.
+  Scalar upper = 2;
+}
+
+message QueryResponse {
+  // Documents appear in ascending index tuple order, with IDs breaking ties.
   repeated Document documents = 1;
   string next_page_token = 2;
 }

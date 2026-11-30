@@ -37,6 +37,8 @@ const (
 	DocumentServiceGetProcedure = "/flashlight.v1.DocumentService/Get"
 	// DocumentServiceListProcedure is the fully-qualified name of the DocumentService's List RPC.
 	DocumentServiceListProcedure = "/flashlight.v1.DocumentService/List"
+	// DocumentServiceQueryProcedure is the fully-qualified name of the DocumentService's Query RPC.
+	DocumentServiceQueryProcedure = "/flashlight.v1.DocumentService/Query"
 	// DocumentServiceApplyProcedure is the fully-qualified name of the DocumentService's Apply RPC.
 	DocumentServiceApplyProcedure = "/flashlight.v1.DocumentService/Apply"
 )
@@ -45,6 +47,7 @@ const (
 type DocumentServiceClient interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
+	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 }
 
@@ -71,6 +74,12 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(documentServiceMethods.ByName("List")),
 			connect.WithClientOptions(opts...),
 		),
+		query: connect.NewClient[v1.QueryRequest, v1.QueryResponse](
+			httpClient,
+			baseURL+DocumentServiceQueryProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("Query")),
+			connect.WithClientOptions(opts...),
+		),
 		apply: connect.NewClient[v1.ApplyRequest, v1.ApplyResponse](
 			httpClient,
 			baseURL+DocumentServiceApplyProcedure,
@@ -84,6 +93,7 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type documentServiceClient struct {
 	get   *connect.Client[v1.GetRequest, v1.GetResponse]
 	list  *connect.Client[v1.ListRequest, v1.ListResponse]
+	query *connect.Client[v1.QueryRequest, v1.QueryResponse]
 	apply *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
 }
 
@@ -97,6 +107,11 @@ func (c *documentServiceClient) List(ctx context.Context, req *connect.Request[v
 	return c.list.CallUnary(ctx, req)
 }
 
+// Query calls flashlight.v1.DocumentService.Query.
+func (c *documentServiceClient) Query(ctx context.Context, req *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error) {
+	return c.query.CallUnary(ctx, req)
+}
+
 // Apply calls flashlight.v1.DocumentService.Apply.
 func (c *documentServiceClient) Apply(ctx context.Context, req *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error) {
 	return c.apply.CallUnary(ctx, req)
@@ -106,6 +121,7 @@ func (c *documentServiceClient) Apply(ctx context.Context, req *connect.Request[
 type DocumentServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
+	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 }
 
@@ -128,6 +144,12 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		connect.WithSchema(documentServiceMethods.ByName("List")),
 		connect.WithHandlerOptions(opts...),
 	)
+	documentServiceQueryHandler := connect.NewUnaryHandler(
+		DocumentServiceQueryProcedure,
+		svc.Query,
+		connect.WithSchema(documentServiceMethods.ByName("Query")),
+		connect.WithHandlerOptions(opts...),
+	)
 	documentServiceApplyHandler := connect.NewUnaryHandler(
 		DocumentServiceApplyProcedure,
 		svc.Apply,
@@ -140,6 +162,8 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 			documentServiceGetHandler.ServeHTTP(w, r)
 		case DocumentServiceListProcedure:
 			documentServiceListHandler.ServeHTTP(w, r)
+		case DocumentServiceQueryProcedure:
+			documentServiceQueryHandler.ServeHTTP(w, r)
 		case DocumentServiceApplyProcedure:
 			documentServiceApplyHandler.ServeHTTP(w, r)
 		default:
@@ -157,6 +181,10 @@ func (UnimplementedDocumentServiceHandler) Get(context.Context, *connect.Request
 
 func (UnimplementedDocumentServiceHandler) List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.List is not implemented"))
+}
+
+func (UnimplementedDocumentServiceHandler) Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Query is not implemented"))
 }
 
 func (UnimplementedDocumentServiceHandler) Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error) {
