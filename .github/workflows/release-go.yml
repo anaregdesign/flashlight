@@ -7,17 +7,21 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
 
-  release:
-    name: Verify the tagged Go module and publish a GitHub Release
+  consumer:
+    name: Verify the tagged Go module from a fresh consumer
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
+    outputs:
+      install: ${{ steps.module.outputs.install }}
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
@@ -50,7 +54,15 @@ jobs:
           version="${TAG#*/}"
           repository="github.com/$GITHUB_REPOSITORY"
           selected="${TAG%%/*}"
+          module="$repository/$selected"
           go -C "$consumer" mod init example.com/flashlight-release-check
+
+          # Verify this newly created first-party tag against the GitHub event.
+          # Dependencies still use their normal Go checksum verification.
+          export GONOSUMDB="$module"
+          GOPROXY=direct go -C "$consumer" mod download -json "$module@$version" |
+            jq -e --arg commit "$GITHUB_SHA" --arg ref "refs/tags/$TAG" \
+              '.Origin.Hash == $commit and .Origin.Ref == $ref' >/dev/null
 
           case "$selected" in
             pb)
@@ -66,7 +78,13 @@ jobs:
 
           if [[ "$selected" == server ]]; then
             GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
-            "$consumer/bin/flashlight" -help
+            export FLASHLIGHT_DATA_DIR="$consumer/db"
+            FLASHLIGHT_OPERATION=init "$consumer/bin/flashlight"
+            indexes=$(FLASHLIGHT_OPERATION=index-list "$consumer/bin/flashlight")
+            if [[ "$indexes" != '[]' ]]; then
+              echo 'Expected an empty index list for the initialized database.' >&2
+              exit 1
+            fi
             echo "install=go install $package@$version" >> "$GITHUB_OUTPUT"
           else
             go -C "$consumer" get "$package@$version"
@@ -74,27 +92,17 @@ jobs:
             echo "install=go get $package@$version" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INSTALL: ${{ steps.module.outputs.install }}
-        run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            exit 0
-          fi
-          printf 'Flashlight %s Go module release.\n\n```sh\n%s\n```\n' "${TAG%%/*}" "$INSTALL" |
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --title "$TAG" --latest=false --notes-file -
-
   image:
     name: Publish the server image to GHCR
     if: startsWith(github.ref, 'refs/tags/server/')
-    needs: release
+    needs: consumer
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    outputs:
+      tag: ${{ steps.image.outputs.tag }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -131,3 +139,49 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.image.outputs.version }}
+
+      - name: Verify both published image platforms
+        env:
+          IMAGE: ${{ steps.image.outputs.tag }}
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE" |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
+              index("amd64") != null and index("arm64") != null' >/dev/null
+
+  release:
+    name: Publish a GitHub Release
+    needs: [consumer, image]
+    if: >-
+      ${{
+        !cancelled() && needs.consumer.result == 'success' &&
+        ((startsWith(github.ref, 'refs/tags/server/') && needs.image.result == 'success') ||
+         (!startsWith(github.ref, 'refs/tags/server/') && needs.image.result == 'skipped'))
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      INSTALL: ${{ needs.consumer.outputs.install }}
+      IMAGE: ${{ needs.image.outputs.tag }}
+    steps:
+      - name: Publish GitHub Release
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          latest=--latest=false
+          if [[ "$TAG" == server/* ]]; then
+            latest=--latest
+          fi
+          {
+            printf 'Flashlight %s Go module release.\n\n```sh\n%s\n```\n' "${TAG%%/*}" "$INSTALL"
+            if [[ "$TAG" == server/* ]]; then
+              docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
+              printf '\nMatching Server image for Linux amd64 and arm64.\n\n```sh\ndocker pull %s\n```\n' "$IMAGE"
+              printf '\n[Docker setup](%s/README.md#quick-start-with-docker) · [mTLS setup](%s/docs/mutual-tls.md) · [Index setup](%s/docs/query.md#create-and-maintain-an-index)\n' "$docs" "$docs" "$docs"
+            fi
+          } | gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$TAG" "$latest" --notes-file -
