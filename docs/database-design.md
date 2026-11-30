@@ -79,6 +79,19 @@ Treat a Tarp `Committed` outcome as committed even if the storage operation also
 
 See the [Tarp batch implementation](https://github.com/anaregdesign/tarp/blob/483b40e/write_batch.go), [Tarp durability model](https://github.com/anaregdesign/tarp/blob/483b40e/docs/durability.md), and [Connect protocol](https://connectrpc.com/docs/protocol/).
 
+### Storage engine boundary
+
+| Owner | Responsibility |
+| --- | --- |
+| Flashlight | Own the document model, JSON and revision rules, RPC contracts, and the logical encoding of keys and values. Decide which keys to read, which ranges to scan, and which mutations must commit together. Evaluate document preconditions and translate storage outcomes into RPC results and service recovery behavior. Own maintenance commands and their operational policy, including when to stop the service and how to resume after restore. |
+| Tarp | Own the embedded ordered key-value engine and its physical files, exclusive directory lease, atomic durable batches and their outcomes, committed snapshots, and point and range reads over byte keys. Provide crash recovery, compaction and space reclamation, and backup, verification, and restore primitives. |
+
+For the Query and secondary indexes planned in [Issue #22](https://github.com/anaregdesign/flashlight/issues/22), Flashlight owns field extraction, index definitions, key layout, build and publication, query bounds, and cursors. It groups document and index mutations into one Tarp batch and reads index keys and document values from the same Tarp snapshot. Tarp supplies the atomicity, ordering, and read consistency for those operations.
+
+Backup verification from Tarp describes the stored key-value records. Flashlight owns document-level checks after restore and any document counts it reports. A Tarp live-key count can include index entries and index metadata alongside documents.
+
+When Flashlight needs a missing storage-engine capability or finds a performance limitation attributable to Tarp, open or reuse an [upstream Tarp Issue](https://github.com/anaregdesign/tarp/issues) and link it from the originating Flashlight Issue. Capture the required behavior, the pinned Tarp version, and a reproducer or representative workload where available. For performance, distinguish time spent in Tarp from RPC handling, Flashlight lock wait, key encoding, and excess work caused by Flashlight's access pattern. Include the observed result and the target that the workload needs.
+
 ## 4. Deployment and recovery
 
 The initial service binds to loopback by default and has no database client authentication. For a deployment with separate application hosts, use an explicitly configured listener, TLS, and a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
