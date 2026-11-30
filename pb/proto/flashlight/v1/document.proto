@@ -76,6 +76,7 @@ message QueryResponse {
 }
 
 message ApplyRequest {
+  // Checks and mutations are evaluated against the same committed state.
   // All operations succeed or none are applied. Each key may appear once.
   repeated Operation operations = 1;
 }
@@ -87,6 +88,7 @@ message Operation {
   oneof change {
     Put put = 2;
     Delete delete = 4;
+    CheckRevision check_revision = 5;
   }
 }
 
@@ -103,6 +105,12 @@ message IfAbsent {}
 
 message Delete {
   // Required. The revision must match a version of an existing document.
+  bytes expected_revision = 1;
+}
+
+message CheckRevision {
+  // Required. The revision must match an existing document. The check leaves
+  // the document and its revision unchanged.
   bytes expected_revision = 1;
 }
 

@@ -615,6 +615,7 @@ func (x *QueryResponse) GetNextPageToken() string {
 
 type ApplyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Checks and mutations are evaluated against the same committed state.
 	// All operations succeed or none are applied. Each key may appear once.
 	Operations    []*Operation `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -665,6 +666,7 @@ type Operation struct {
 	//
 	//	*Operation_Put
 	//	*Operation_Delete
+	//	*Operation_CheckRevision
 	Change        isOperation_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -732,6 +734,15 @@ func (x *Operation) GetDelete() *Delete {
 	return nil
 }
 
+func (x *Operation) GetCheckRevision() *CheckRevision {
+	if x != nil {
+		if x, ok := x.Change.(*Operation_CheckRevision); ok {
+			return x.CheckRevision
+		}
+	}
+	return nil
+}
+
 type isOperation_Change interface {
 	isOperation_Change()
 }
@@ -744,9 +755,15 @@ type Operation_Delete struct {
 	Delete *Delete `protobuf:"bytes,4,opt,name=delete,proto3,oneof"`
 }
 
+type Operation_CheckRevision struct {
+	CheckRevision *CheckRevision `protobuf:"bytes,5,opt,name=check_revision,json=checkRevision,proto3,oneof"`
+}
+
 func (*Operation_Put) isOperation_Change() {}
 
 func (*Operation_Delete) isOperation_Change() {}
+
+func (*Operation_CheckRevision) isOperation_Change() {}
 
 type Put struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -921,6 +938,52 @@ func (x *Delete) GetExpectedRevision() []byte {
 	return nil
 }
 
+type CheckRevision struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The revision must match an existing document. The check leaves
+	// the document and its revision unchanged.
+	ExpectedRevision []byte `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CheckRevision) Reset() {
+	*x = CheckRevision{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckRevision) ProtoMessage() {}
+
+func (x *CheckRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckRevision.ProtoReflect.Descriptor instead.
+func (*CheckRevision) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CheckRevision) GetExpectedRevision() []byte {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return nil
+}
+
 type ApplyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// New revisions for Put operations, in request order.
@@ -931,7 +994,7 @@ type ApplyResponse struct {
 
 func (x *ApplyResponse) Reset() {
 	*x = ApplyResponse{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[15]
+	mi := &file_flashlight_v1_document_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -943,7 +1006,7 @@ func (x *ApplyResponse) String() string {
 func (*ApplyResponse) ProtoMessage() {}
 
 func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[15]
+	mi := &file_flashlight_v1_document_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -956,7 +1019,7 @@ func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyResponse.ProtoReflect.Descriptor instead.
 func (*ApplyResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{15}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ApplyResponse) GetRevisions() [][]byte {
@@ -975,7 +1038,7 @@ type CommitOutcomeUnknown struct {
 
 func (x *CommitOutcomeUnknown) Reset() {
 	*x = CommitOutcomeUnknown{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[16]
+	mi := &file_flashlight_v1_document_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1050,7 @@ func (x *CommitOutcomeUnknown) String() string {
 func (*CommitOutcomeUnknown) ProtoMessage() {}
 
 func (x *CommitOutcomeUnknown) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[16]
+	mi := &file_flashlight_v1_document_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1063,7 @@ func (x *CommitOutcomeUnknown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitOutcomeUnknown.ProtoReflect.Descriptor instead.
 func (*CommitOutcomeUnknown) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{16}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{17}
 }
 
 var File_flashlight_v1_document_proto protoreflect.FileDescriptor
@@ -1057,11 +1120,12 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\fApplyRequest\x128\n" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2\x18.flashlight.v1.OperationR\n" +
-	"operations\"\xa2\x01\n" +
+	"operations\"\xe9\x01\n" +
 	"\tOperation\x12,\n" +
 	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12&\n" +
 	"\x03put\x18\x02 \x01(\v2\x12.flashlight.v1.PutH\x00R\x03put\x12/\n" +
-	"\x06delete\x18\x04 \x01(\v2\x15.flashlight.v1.DeleteH\x00R\x06deleteB\b\n" +
+	"\x06delete\x18\x04 \x01(\v2\x15.flashlight.v1.DeleteH\x00R\x06delete\x12E\n" +
+	"\x0echeck_revision\x18\x05 \x01(\v2\x1c.flashlight.v1.CheckRevisionH\x00R\rcheckRevisionB\b\n" +
 	"\x06changeJ\x04\b\x03\x10\x04\"\x96\x01\n" +
 	"\x03Put\x12\x1b\n" +
 	"\tjson_body\x18\x01 \x01(\fR\bjsonBody\x126\n" +
@@ -1071,6 +1135,8 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\n" +
 	"\bIfAbsent\"5\n" +
 	"\x06Delete\x12+\n" +
+	"\x11expected_revision\x18\x01 \x01(\fR\x10expectedRevision\"<\n" +
+	"\rCheckRevision\x12+\n" +
 	"\x11expected_revision\x18\x01 \x01(\fR\x10expectedRevision\"-\n" +
 	"\rApplyResponse\x12\x1c\n" +
 	"\trevisions\x18\x01 \x03(\fR\trevisions\"\x16\n" +
@@ -1094,7 +1160,7 @@ func file_flashlight_v1_document_proto_rawDescGZIP() []byte {
 	return file_flashlight_v1_document_proto_rawDescData
 }
 
-var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_flashlight_v1_document_proto_goTypes = []any{
 	(*DocumentKey)(nil),          // 0: flashlight.v1.DocumentKey
 	(*Document)(nil),             // 1: flashlight.v1.Document
@@ -1111,8 +1177,9 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	(*Put)(nil),                  // 12: flashlight.v1.Put
 	(*IfAbsent)(nil),             // 13: flashlight.v1.IfAbsent
 	(*Delete)(nil),               // 14: flashlight.v1.Delete
-	(*ApplyResponse)(nil),        // 15: flashlight.v1.ApplyResponse
-	(*CommitOutcomeUnknown)(nil), // 16: flashlight.v1.CommitOutcomeUnknown
+	(*CheckRevision)(nil),        // 15: flashlight.v1.CheckRevision
+	(*ApplyResponse)(nil),        // 16: flashlight.v1.ApplyResponse
+	(*CommitOutcomeUnknown)(nil), // 17: flashlight.v1.CommitOutcomeUnknown
 }
 var file_flashlight_v1_document_proto_depIdxs = []int32{
 	0,  // 0: flashlight.v1.Document.key:type_name -> flashlight.v1.DocumentKey
@@ -1128,20 +1195,21 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	0,  // 10: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
 	12, // 11: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
 	14, // 12: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
-	13, // 13: flashlight.v1.Put.if_absent:type_name -> flashlight.v1.IfAbsent
-	2,  // 14: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
-	4,  // 15: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	6,  // 16: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
-	10, // 17: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
-	3,  // 18: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
-	5,  // 19: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	9,  // 20: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
-	15, // 21: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
-	18, // [18:22] is the sub-list for method output_type
-	14, // [14:18] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	15, // 13: flashlight.v1.Operation.check_revision:type_name -> flashlight.v1.CheckRevision
+	13, // 14: flashlight.v1.Put.if_absent:type_name -> flashlight.v1.IfAbsent
+	2,  // 15: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
+	4,  // 16: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
+	6,  // 17: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
+	10, // 18: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
+	3,  // 19: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
+	5,  // 20: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
+	9,  // 21: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
+	16, // 22: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
+	19, // [19:23] is the sub-list for method output_type
+	15, // [15:19] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_v1_document_proto_init() }
@@ -1156,6 +1224,7 @@ func file_flashlight_v1_document_proto_init() {
 	file_flashlight_v1_document_proto_msgTypes[11].OneofWrappers = []any{
 		(*Operation_Put)(nil),
 		(*Operation_Delete)(nil),
+		(*Operation_CheckRevision)(nil),
 	}
 	file_flashlight_v1_document_proto_msgTypes[12].OneofWrappers = []any{
 		(*Put_IfAbsent)(nil),
@@ -1167,7 +1236,7 @@ func file_flashlight_v1_document_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flashlight_v1_document_proto_rawDesc), len(file_flashlight_v1_document_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
