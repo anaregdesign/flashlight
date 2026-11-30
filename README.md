@@ -173,7 +173,7 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 
 ## Development
 
-Use Go 1.26.0 or later and Buf 1.72 or later for Protobuf changes. Commit the generated Go files under `pb/` with their schema changes.
+Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` with their schema changes. [Go release history](https://go.dev/doc/devel/release)
 
 ```sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
