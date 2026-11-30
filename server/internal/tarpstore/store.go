@@ -8,6 +8,7 @@ import (
 	"iter"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
@@ -19,23 +20,41 @@ const (
 	recordHeader   = 1 + document.RevisionBytes
 )
 
+type WriteObserver interface {
+	ObserveWriteWait(time.Duration)
+	ObserveCommit(time.Duration, tarp.Outcome)
+}
+
 type Store struct {
-	db *tarp.DB
+	db       *tarp.DB
+	observer WriteObserver
 
 	mu     sync.RWMutex
 	failed bool
 }
 
 func Open(ctx context.Context, dir string) (*Store, error) {
+	return OpenWithObserver(ctx, dir, nil)
+}
+
+func OpenWithObserver(ctx context.Context, dir string, observer WriteObserver) (*Store, error) {
 	db, err := tarp.OpenContext(ctx, dir, tarp.Options{IndexMode: tarp.IndexBTree})
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, observer: observer}, nil
 }
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+func (s *Store) Stats() tarp.Stats {
+	return s.db.Stats()
+}
+
+func (s *Store) AutoCompactionStatus() tarp.AutoCompactionStatus {
+	return s.db.AutoCompactionStatus()
 }
 
 func (s *Store) Get(ctx context.Context, key document.Key) (document.Document, error) {
@@ -94,7 +113,12 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 }
 
 func (s *Store) Write(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
+	waitStarted := time.Now()
 	s.mu.Lock()
+	if s.observer != nil {
+		wait := time.Since(waitStarted)
+		defer s.observer.ObserveWriteWait(wait)
+	}
 	defer s.mu.Unlock()
 	if s.failed {
 		return nil, document.ErrUnavailable
@@ -125,21 +149,30 @@ func (s *Store) Write(ctx context.Context, operations []document.Operation) ([]d
 		return nil, err
 	}
 
-	if err := s.db.Apply(&batch); err != nil {
+	commitStarted := time.Now()
+	err := s.db.Apply(&batch)
+	duration := time.Since(commitStarted)
+	outcome := tarp.Committed
+	if err != nil {
+		outcome = tarp.NotApplied
 		var operationError *tarp.OpError
 		if errors.As(err, &operationError) {
-			switch operationError.Outcome {
-			case tarp.Committed:
-				s.failed = errors.Is(err, tarp.ErrUnhealthy)
-				return revisions, nil
-			case tarp.Unknown:
-				s.failed = true
-				return nil, document.ErrUnknownCommit
-			}
+			outcome = operationError.Outcome
 		}
+	}
+	if s.observer != nil {
+		s.observer.ObserveCommit(duration, outcome)
+	}
+	switch outcome {
+	case tarp.Committed:
+		s.failed = errors.Is(err, tarp.ErrUnhealthy)
+		return revisions, nil
+	case tarp.Unknown:
+		s.failed = true
+		return nil, document.ErrUnknownCommit
+	default:
 		return nil, storageError(err)
 	}
-	return revisions, nil
 }
 
 func collectionPrefix(collection string) []byte {

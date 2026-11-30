@@ -15,6 +15,7 @@ import (
 
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
@@ -54,16 +55,18 @@ func run(ctx context.Context, args []string) (err error) {
 		return errors.New("a listener outside loopback requires TLS")
 	}
 
-	store, err := tarpstore.Open(ctx, *data)
+	telemetry := metrics.New()
+	store, err := tarpstore.OpenWithObserver(ctx, *data, telemetry)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 
-	mux := http.NewServeMux()
-	path, handler := connectapi.NewHandler(document.NewService(store))
-	mux.Handle(path, handler)
-	server := &http.Server{Addr: *address, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{
+		Addr:              *address,
+		Handler:           newHandler(store, telemetry),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 
 	stopped := make(chan error, 1)
 	go func() {
@@ -89,4 +92,14 @@ func run(ctx context.Context, args []string) (err error) {
 		}
 		return err
 	}
+}
+
+func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler {
+	telemetry.RegisterTarp(store)
+
+	mux := http.NewServeMux()
+	path, handler := connectapi.NewHandler(document.NewService(store), telemetry.Interceptor())
+	mux.Handle(path, handler)
+	mux.Handle("GET /metrics", telemetry.Handler())
+	return mux
 }
