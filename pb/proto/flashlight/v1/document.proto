@@ -5,7 +5,7 @@ package flashlight.v1;
 service DocumentService {
   rpc Get(GetRequest) returns (GetResponse);
   rpc List(ListRequest) returns (ListResponse);
-  rpc Write(WriteRequest) returns (WriteResponse);
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
 }
 
 message DocumentKey {
@@ -42,37 +42,41 @@ message ListResponse {
   string next_page_token = 2;
 }
 
-message WriteRequest {
+message ApplyRequest {
   // All operations succeed or none are applied. Each key may appear once.
-  repeated WriteOperation operations = 1;
+  repeated Operation operations = 1;
 }
 
-message WriteOperation {
+message Operation {
+  reserved 3;
+
   DocumentKey key = 1;
   oneof change {
-    CreateDocument create = 2;
-    ReplaceDocument replace = 3;
-    DeleteDocument delete = 4;
+    Put put = 2;
+    Delete delete = 4;
   }
 }
 
-message CreateDocument {
+message Put {
   bytes json_body = 1;
+  // Required. An expected revision matches a version of an existing document.
+  oneof condition {
+    IfAbsent if_absent = 2;
+    bytes expected_revision = 3;
+  }
 }
 
-message ReplaceDocument {
+message IfAbsent {}
+
+message Delete {
+  // Required. The revision must match a version of an existing document.
   bytes expected_revision = 1;
-  bytes json_body = 2;
 }
 
-message DeleteDocument {
-  bytes expected_revision = 1;
-}
-
-message WriteResponse {
-  // New revisions for creates and replacements, in request order.
+message ApplyResponse {
+  // New revisions for Put operations, in request order.
   repeated bytes revisions = 1;
 }
 
-// Detail on UNAVAILABLE when the server cannot determine whether Write committed.
+// Detail on UNAVAILABLE when the server cannot determine whether Apply committed.
 message CommitOutcomeUnknown {}

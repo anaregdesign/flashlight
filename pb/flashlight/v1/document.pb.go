@@ -337,28 +337,28 @@ func (x *ListResponse) GetNextPageToken() string {
 	return ""
 }
 
-type WriteRequest struct {
+type ApplyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// All operations succeed or none are applied. Each key may appear once.
-	Operations    []*WriteOperation `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
+	Operations    []*Operation `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *WriteRequest) Reset() {
-	*x = WriteRequest{}
+func (x *ApplyRequest) Reset() {
+	*x = ApplyRequest{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *WriteRequest) String() string {
+func (x *ApplyRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*WriteRequest) ProtoMessage() {}
+func (*ApplyRequest) ProtoMessage() {}
 
-func (x *WriteRequest) ProtoReflect() protoreflect.Message {
+func (x *ApplyRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -370,45 +370,44 @@ func (x *WriteRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use WriteRequest.ProtoReflect.Descriptor instead.
-func (*WriteRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use ApplyRequest.ProtoReflect.Descriptor instead.
+func (*ApplyRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *WriteRequest) GetOperations() []*WriteOperation {
+func (x *ApplyRequest) GetOperations() []*Operation {
 	if x != nil {
 		return x.Operations
 	}
 	return nil
 }
 
-type WriteOperation struct {
+type Operation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Key   *DocumentKey           `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// Types that are valid to be assigned to Change:
 	//
-	//	*WriteOperation_Create
-	//	*WriteOperation_Replace
-	//	*WriteOperation_Delete
-	Change        isWriteOperation_Change `protobuf_oneof:"change"`
+	//	*Operation_Put
+	//	*Operation_Delete
+	Change        isOperation_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *WriteOperation) Reset() {
-	*x = WriteOperation{}
+func (x *Operation) Reset() {
+	*x = Operation{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *WriteOperation) String() string {
+func (x *Operation) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*WriteOperation) ProtoMessage() {}
+func (*Operation) ProtoMessage() {}
 
-func (x *WriteOperation) ProtoReflect() protoreflect.Message {
+func (x *Operation) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -420,95 +419,87 @@ func (x *WriteOperation) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use WriteOperation.ProtoReflect.Descriptor instead.
-func (*WriteOperation) Descriptor() ([]byte, []int) {
+// Deprecated: Use Operation.ProtoReflect.Descriptor instead.
+func (*Operation) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *WriteOperation) GetKey() *DocumentKey {
+func (x *Operation) GetKey() *DocumentKey {
 	if x != nil {
 		return x.Key
 	}
 	return nil
 }
 
-func (x *WriteOperation) GetChange() isWriteOperation_Change {
+func (x *Operation) GetChange() isOperation_Change {
 	if x != nil {
 		return x.Change
 	}
 	return nil
 }
 
-func (x *WriteOperation) GetCreate() *CreateDocument {
+func (x *Operation) GetPut() *Put {
 	if x != nil {
-		if x, ok := x.Change.(*WriteOperation_Create); ok {
-			return x.Create
+		if x, ok := x.Change.(*Operation_Put); ok {
+			return x.Put
 		}
 	}
 	return nil
 }
 
-func (x *WriteOperation) GetReplace() *ReplaceDocument {
+func (x *Operation) GetDelete() *Delete {
 	if x != nil {
-		if x, ok := x.Change.(*WriteOperation_Replace); ok {
-			return x.Replace
-		}
-	}
-	return nil
-}
-
-func (x *WriteOperation) GetDelete() *DeleteDocument {
-	if x != nil {
-		if x, ok := x.Change.(*WriteOperation_Delete); ok {
+		if x, ok := x.Change.(*Operation_Delete); ok {
 			return x.Delete
 		}
 	}
 	return nil
 }
 
-type isWriteOperation_Change interface {
-	isWriteOperation_Change()
+type isOperation_Change interface {
+	isOperation_Change()
 }
 
-type WriteOperation_Create struct {
-	Create *CreateDocument `protobuf:"bytes,2,opt,name=create,proto3,oneof"`
+type Operation_Put struct {
+	Put *Put `protobuf:"bytes,2,opt,name=put,proto3,oneof"`
 }
 
-type WriteOperation_Replace struct {
-	Replace *ReplaceDocument `protobuf:"bytes,3,opt,name=replace,proto3,oneof"`
+type Operation_Delete struct {
+	Delete *Delete `protobuf:"bytes,4,opt,name=delete,proto3,oneof"`
 }
 
-type WriteOperation_Delete struct {
-	Delete *DeleteDocument `protobuf:"bytes,4,opt,name=delete,proto3,oneof"`
-}
+func (*Operation_Put) isOperation_Change() {}
 
-func (*WriteOperation_Create) isWriteOperation_Change() {}
+func (*Operation_Delete) isOperation_Change() {}
 
-func (*WriteOperation_Replace) isWriteOperation_Change() {}
-
-func (*WriteOperation_Delete) isWriteOperation_Change() {}
-
-type CreateDocument struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JsonBody      []byte                 `protobuf:"bytes,1,opt,name=json_body,json=jsonBody,proto3" json:"json_body,omitempty"`
+type Put struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	JsonBody []byte                 `protobuf:"bytes,1,opt,name=json_body,json=jsonBody,proto3" json:"json_body,omitempty"`
+	// Required. An expected revision matches a version of an existing document.
+	//
+	// Types that are valid to be assigned to Condition:
+	//
+	//	*Put_IfAbsent
+	//	*Put_ExpectedRevision
+	Condition     isPut_Condition `protobuf_oneof:"condition"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CreateDocument) Reset() {
-	*x = CreateDocument{}
+func (x *Put) Reset() {
+	*x = Put{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CreateDocument) String() string {
+func (x *Put) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CreateDocument) ProtoMessage() {}
+func (*Put) ProtoMessage() {}
 
-func (x *CreateDocument) ProtoReflect() protoreflect.Message {
+func (x *Put) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -520,40 +511,79 @@ func (x *CreateDocument) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CreateDocument.ProtoReflect.Descriptor instead.
-func (*CreateDocument) Descriptor() ([]byte, []int) {
+// Deprecated: Use Put.ProtoReflect.Descriptor instead.
+func (*Put) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *CreateDocument) GetJsonBody() []byte {
+func (x *Put) GetJsonBody() []byte {
 	if x != nil {
 		return x.JsonBody
 	}
 	return nil
 }
 
-type ReplaceDocument struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ExpectedRevision []byte                 `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	JsonBody         []byte                 `protobuf:"bytes,2,opt,name=json_body,json=jsonBody,proto3" json:"json_body,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+func (x *Put) GetCondition() isPut_Condition {
+	if x != nil {
+		return x.Condition
+	}
+	return nil
 }
 
-func (x *ReplaceDocument) Reset() {
-	*x = ReplaceDocument{}
+func (x *Put) GetIfAbsent() *IfAbsent {
+	if x != nil {
+		if x, ok := x.Condition.(*Put_IfAbsent); ok {
+			return x.IfAbsent
+		}
+	}
+	return nil
+}
+
+func (x *Put) GetExpectedRevision() []byte {
+	if x != nil {
+		if x, ok := x.Condition.(*Put_ExpectedRevision); ok {
+			return x.ExpectedRevision
+		}
+	}
+	return nil
+}
+
+type isPut_Condition interface {
+	isPut_Condition()
+}
+
+type Put_IfAbsent struct {
+	IfAbsent *IfAbsent `protobuf:"bytes,2,opt,name=if_absent,json=ifAbsent,proto3,oneof"`
+}
+
+type Put_ExpectedRevision struct {
+	ExpectedRevision []byte `protobuf:"bytes,3,opt,name=expected_revision,json=expectedRevision,proto3,oneof"`
+}
+
+func (*Put_IfAbsent) isPut_Condition() {}
+
+func (*Put_ExpectedRevision) isPut_Condition() {}
+
+type IfAbsent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IfAbsent) Reset() {
+	*x = IfAbsent{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReplaceDocument) String() string {
+func (x *IfAbsent) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReplaceDocument) ProtoMessage() {}
+func (*IfAbsent) ProtoMessage() {}
 
-func (x *ReplaceDocument) ProtoReflect() protoreflect.Message {
+func (x *IfAbsent) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -565,46 +595,33 @@ func (x *ReplaceDocument) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReplaceDocument.ProtoReflect.Descriptor instead.
-func (*ReplaceDocument) Descriptor() ([]byte, []int) {
+// Deprecated: Use IfAbsent.ProtoReflect.Descriptor instead.
+func (*IfAbsent) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *ReplaceDocument) GetExpectedRevision() []byte {
-	if x != nil {
-		return x.ExpectedRevision
-	}
-	return nil
-}
-
-func (x *ReplaceDocument) GetJsonBody() []byte {
-	if x != nil {
-		return x.JsonBody
-	}
-	return nil
-}
-
-type DeleteDocument struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ExpectedRevision []byte                 `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+type Delete struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The revision must match a version of an existing document.
+	ExpectedRevision []byte `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
-func (x *DeleteDocument) Reset() {
-	*x = DeleteDocument{}
+func (x *Delete) Reset() {
+	*x = Delete{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DeleteDocument) String() string {
+func (x *Delete) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DeleteDocument) ProtoMessage() {}
+func (*Delete) ProtoMessage() {}
 
-func (x *DeleteDocument) ProtoReflect() protoreflect.Message {
+func (x *Delete) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -616,40 +633,40 @@ func (x *DeleteDocument) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use DeleteDocument.ProtoReflect.Descriptor instead.
-func (*DeleteDocument) Descriptor() ([]byte, []int) {
+// Deprecated: Use Delete.ProtoReflect.Descriptor instead.
+func (*Delete) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *DeleteDocument) GetExpectedRevision() []byte {
+func (x *Delete) GetExpectedRevision() []byte {
 	if x != nil {
 		return x.ExpectedRevision
 	}
 	return nil
 }
 
-type WriteResponse struct {
+type ApplyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// New revisions for creates and replacements, in request order.
+	// New revisions for Put operations, in request order.
 	Revisions     [][]byte `protobuf:"bytes,1,rep,name=revisions,proto3" json:"revisions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *WriteResponse) Reset() {
-	*x = WriteResponse{}
+func (x *ApplyResponse) Reset() {
+	*x = ApplyResponse{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *WriteResponse) String() string {
+func (x *ApplyResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*WriteResponse) ProtoMessage() {}
+func (*ApplyResponse) ProtoMessage() {}
 
-func (x *WriteResponse) ProtoReflect() protoreflect.Message {
+func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -661,19 +678,19 @@ func (x *WriteResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use WriteResponse.ProtoReflect.Descriptor instead.
-func (*WriteResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use ApplyResponse.ProtoReflect.Descriptor instead.
+func (*ApplyResponse) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *WriteResponse) GetRevisions() [][]byte {
+func (x *ApplyResponse) GetRevisions() [][]byte {
 	if x != nil {
 		return x.Revisions
 	}
 	return nil
 }
 
-// Detail on UNAVAILABLE when the server cannot determine whether Write committed.
+// Detail on UNAVAILABLE when the server cannot determine whether Apply committed.
 type CommitOutcomeUnknown struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -738,31 +755,32 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"m\n" +
 	"\fListResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"M\n" +
-	"\fWriteRequest\x12=\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"H\n" +
+	"\fApplyRequest\x128\n" +
 	"\n" +
-	"operations\x18\x01 \x03(\v2\x1d.flashlight.v1.WriteOperationR\n" +
-	"operations\"\xf6\x01\n" +
-	"\x0eWriteOperation\x12,\n" +
-	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x127\n" +
-	"\x06create\x18\x02 \x01(\v2\x1d.flashlight.v1.CreateDocumentH\x00R\x06create\x12:\n" +
-	"\areplace\x18\x03 \x01(\v2\x1e.flashlight.v1.ReplaceDocumentH\x00R\areplace\x127\n" +
-	"\x06delete\x18\x04 \x01(\v2\x1d.flashlight.v1.DeleteDocumentH\x00R\x06deleteB\b\n" +
-	"\x06change\"-\n" +
-	"\x0eCreateDocument\x12\x1b\n" +
-	"\tjson_body\x18\x01 \x01(\fR\bjsonBody\"[\n" +
-	"\x0fReplaceDocument\x12+\n" +
-	"\x11expected_revision\x18\x01 \x01(\fR\x10expectedRevision\x12\x1b\n" +
-	"\tjson_body\x18\x02 \x01(\fR\bjsonBody\"=\n" +
-	"\x0eDeleteDocument\x12+\n" +
+	"operations\x18\x01 \x03(\v2\x18.flashlight.v1.OperationR\n" +
+	"operations\"\xa2\x01\n" +
+	"\tOperation\x12,\n" +
+	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12&\n" +
+	"\x03put\x18\x02 \x01(\v2\x12.flashlight.v1.PutH\x00R\x03put\x12/\n" +
+	"\x06delete\x18\x04 \x01(\v2\x15.flashlight.v1.DeleteH\x00R\x06deleteB\b\n" +
+	"\x06changeJ\x04\b\x03\x10\x04\"\x96\x01\n" +
+	"\x03Put\x12\x1b\n" +
+	"\tjson_body\x18\x01 \x01(\fR\bjsonBody\x126\n" +
+	"\tif_absent\x18\x02 \x01(\v2\x17.flashlight.v1.IfAbsentH\x00R\bifAbsent\x12-\n" +
+	"\x11expected_revision\x18\x03 \x01(\fH\x00R\x10expectedRevisionB\v\n" +
+	"\tcondition\"\n" +
+	"\n" +
+	"\bIfAbsent\"5\n" +
+	"\x06Delete\x12+\n" +
 	"\x11expected_revision\x18\x01 \x01(\fR\x10expectedRevision\"-\n" +
-	"\rWriteResponse\x12\x1c\n" +
+	"\rApplyResponse\x12\x1c\n" +
 	"\trevisions\x18\x01 \x03(\fR\trevisions\"\x16\n" +
 	"\x14CommitOutcomeUnknown2\xd4\x01\n" +
 	"\x0fDocumentService\x12<\n" +
 	"\x03Get\x12\x19.flashlight.v1.GetRequest\x1a\x1a.flashlight.v1.GetResponse\x12?\n" +
 	"\x04List\x12\x1a.flashlight.v1.ListRequest\x1a\x1b.flashlight.v1.ListResponse\x12B\n" +
-	"\x05Write\x12\x1b.flashlight.v1.WriteRequest\x1a\x1c.flashlight.v1.WriteResponseB\xb9\x01\n" +
+	"\x05Apply\x12\x1b.flashlight.v1.ApplyRequest\x1a\x1c.flashlight.v1.ApplyResponseB\xb9\x01\n" +
 	"\x11com.flashlight.v1B\rDocumentProtoP\x01Z@github.com/anaregdesign/flashlight/pb/flashlight/v1;flashlightv1\xa2\x02\x03FXX\xaa\x02\rFlashlight.V1\xca\x02\rFlashlight\\V1\xe2\x02\x19Flashlight\\V1\\GPBMetadata\xea\x02\x0eFlashlight::V1b\x06proto3"
 
 var (
@@ -785,12 +803,12 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	(*GetResponse)(nil),          // 3: flashlight.v1.GetResponse
 	(*ListRequest)(nil),          // 4: flashlight.v1.ListRequest
 	(*ListResponse)(nil),         // 5: flashlight.v1.ListResponse
-	(*WriteRequest)(nil),         // 6: flashlight.v1.WriteRequest
-	(*WriteOperation)(nil),       // 7: flashlight.v1.WriteOperation
-	(*CreateDocument)(nil),       // 8: flashlight.v1.CreateDocument
-	(*ReplaceDocument)(nil),      // 9: flashlight.v1.ReplaceDocument
-	(*DeleteDocument)(nil),       // 10: flashlight.v1.DeleteDocument
-	(*WriteResponse)(nil),        // 11: flashlight.v1.WriteResponse
+	(*ApplyRequest)(nil),         // 6: flashlight.v1.ApplyRequest
+	(*Operation)(nil),            // 7: flashlight.v1.Operation
+	(*Put)(nil),                  // 8: flashlight.v1.Put
+	(*IfAbsent)(nil),             // 9: flashlight.v1.IfAbsent
+	(*Delete)(nil),               // 10: flashlight.v1.Delete
+	(*ApplyResponse)(nil),        // 11: flashlight.v1.ApplyResponse
 	(*CommitOutcomeUnknown)(nil), // 12: flashlight.v1.CommitOutcomeUnknown
 }
 var file_flashlight_v1_document_proto_depIdxs = []int32{
@@ -798,17 +816,17 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	0,  // 1: flashlight.v1.GetRequest.key:type_name -> flashlight.v1.DocumentKey
 	1,  // 2: flashlight.v1.GetResponse.document:type_name -> flashlight.v1.Document
 	1,  // 3: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
-	7,  // 4: flashlight.v1.WriteRequest.operations:type_name -> flashlight.v1.WriteOperation
-	0,  // 5: flashlight.v1.WriteOperation.key:type_name -> flashlight.v1.DocumentKey
-	8,  // 6: flashlight.v1.WriteOperation.create:type_name -> flashlight.v1.CreateDocument
-	9,  // 7: flashlight.v1.WriteOperation.replace:type_name -> flashlight.v1.ReplaceDocument
-	10, // 8: flashlight.v1.WriteOperation.delete:type_name -> flashlight.v1.DeleteDocument
+	7,  // 4: flashlight.v1.ApplyRequest.operations:type_name -> flashlight.v1.Operation
+	0,  // 5: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
+	8,  // 6: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
+	10, // 7: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
+	9,  // 8: flashlight.v1.Put.if_absent:type_name -> flashlight.v1.IfAbsent
 	2,  // 9: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
 	4,  // 10: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	6,  // 11: flashlight.v1.DocumentService.Write:input_type -> flashlight.v1.WriteRequest
+	6,  // 11: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
 	3,  // 12: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
 	5,  // 13: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	11, // 14: flashlight.v1.DocumentService.Write:output_type -> flashlight.v1.WriteResponse
+	11, // 14: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
 	12, // [12:15] is the sub-list for method output_type
 	9,  // [9:12] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
@@ -822,9 +840,12 @@ func file_flashlight_v1_document_proto_init() {
 		return
 	}
 	file_flashlight_v1_document_proto_msgTypes[7].OneofWrappers = []any{
-		(*WriteOperation_Create)(nil),
-		(*WriteOperation_Replace)(nil),
-		(*WriteOperation_Delete)(nil),
+		(*Operation_Put)(nil),
+		(*Operation_Delete)(nil),
+	}
+	file_flashlight_v1_document_proto_msgTypes[8].OneofWrappers = []any{
+		(*Put_IfAbsent)(nil),
+		(*Put_ExpectedRevision)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
