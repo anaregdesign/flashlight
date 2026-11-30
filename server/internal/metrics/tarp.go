@@ -8,11 +8,13 @@ import (
 type tarpStatsSource interface {
 	Stats() tarp.Stats
 	AutoCompactionStatus() tarp.AutoCompactionStatus
+	Fenced() bool
 }
 
 type tarpSnapshot struct {
 	tarp.Stats
 	tarp.AutoCompactionStatus
+	fenced bool
 }
 
 type tarpMetric struct {
@@ -31,6 +33,12 @@ const (
 )
 
 var tarpMetrics = []tarpMetric{
+	newTarpMetric("flashlight_storage_fenced", "Whether the Flashlight storage handle refuses database requests until restart.", gauge, func(s tarpSnapshot) float64 {
+		if s.fenced {
+			return 1
+		}
+		return 0
+	}),
 	newTarpMetric("tarp_live_keys", "Keys in the live index.", gauge, func(s tarpSnapshot) float64 {
 		return float64(s.LiveKeys)
 	}),
@@ -67,10 +75,10 @@ var tarpMetrics = []tarpMetric{
 	newTarpMetric("tarp_missing_keys_total", "Key lookups absent from the live index since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.MissingKeyLookups)
 	}),
-	newTarpMetric("tarp_write_commits_total", "Nonempty foreground write calls published since open.", counter, func(s tarpSnapshot) float64 {
+	newTarpMetric("tarp_apply_commits_total", "Nonempty foreground batches published since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.WriteCommits)
 	}),
-	newTarpMetric("tarp_written_records_total", "Put and Delete records published since open.", counter, func(s tarpSnapshot) float64 {
+	newTarpMetric("tarp_applied_records_total", "Put and Delete records published since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.WrittenRecords)
 	}),
 	newTarpMetric("tarp_compaction_pending_reclaim_bytes", "Estimated DATA savings in segments eligible for automatic compaction.", gauge, func(s tarpSnapshot) float64 {
@@ -108,6 +116,7 @@ func (c tarpCollector) Collect(ch chan<- prometheus.Metric) {
 	snapshot := tarpSnapshot{
 		Stats:                c.source.Stats(),
 		AutoCompactionStatus: c.source.AutoCompactionStatus(),
+		fenced:               c.source.Fenced(),
 	}
 	for _, metric := range tarpMetrics {
 		ch <- prometheus.MustNewConstMetric(metric.desc, metric.valueType, metric.value(snapshot))

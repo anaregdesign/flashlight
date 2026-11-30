@@ -49,8 +49,8 @@ type Document struct {
 type OperationKind uint8
 
 const (
-	Create OperationKind = iota + 1
-	Replace
+	PutIfAbsent OperationKind = iota + 1
+	PutIfRevisionMatches
 	Delete
 )
 
@@ -63,7 +63,7 @@ type Operation struct {
 
 // Check evaluates an operation against the committed version of its key.
 func (op Operation) Check(current Revision, exists bool) error {
-	if op.Kind == Create {
+	if op.Kind == PutIfAbsent {
 		if exists {
 			return ErrAlreadyExists
 		}

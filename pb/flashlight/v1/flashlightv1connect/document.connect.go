@@ -37,15 +37,15 @@ const (
 	DocumentServiceGetProcedure = "/flashlight.v1.DocumentService/Get"
 	// DocumentServiceListProcedure is the fully-qualified name of the DocumentService's List RPC.
 	DocumentServiceListProcedure = "/flashlight.v1.DocumentService/List"
-	// DocumentServiceWriteProcedure is the fully-qualified name of the DocumentService's Write RPC.
-	DocumentServiceWriteProcedure = "/flashlight.v1.DocumentService/Write"
+	// DocumentServiceApplyProcedure is the fully-qualified name of the DocumentService's Apply RPC.
+	DocumentServiceApplyProcedure = "/flashlight.v1.DocumentService/Apply"
 )
 
 // DocumentServiceClient is a client for the flashlight.v1.DocumentService service.
 type DocumentServiceClient interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	Write(context.Context, *connect.Request[v1.WriteRequest]) (*connect.Response[v1.WriteResponse], error)
+	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 }
 
 // NewDocumentServiceClient constructs a client for the flashlight.v1.DocumentService service. By
@@ -71,10 +71,10 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(documentServiceMethods.ByName("List")),
 			connect.WithClientOptions(opts...),
 		),
-		write: connect.NewClient[v1.WriteRequest, v1.WriteResponse](
+		apply: connect.NewClient[v1.ApplyRequest, v1.ApplyResponse](
 			httpClient,
-			baseURL+DocumentServiceWriteProcedure,
-			connect.WithSchema(documentServiceMethods.ByName("Write")),
+			baseURL+DocumentServiceApplyProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("Apply")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -84,7 +84,7 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type documentServiceClient struct {
 	get   *connect.Client[v1.GetRequest, v1.GetResponse]
 	list  *connect.Client[v1.ListRequest, v1.ListResponse]
-	write *connect.Client[v1.WriteRequest, v1.WriteResponse]
+	apply *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
 }
 
 // Get calls flashlight.v1.DocumentService.Get.
@@ -97,16 +97,16 @@ func (c *documentServiceClient) List(ctx context.Context, req *connect.Request[v
 	return c.list.CallUnary(ctx, req)
 }
 
-// Write calls flashlight.v1.DocumentService.Write.
-func (c *documentServiceClient) Write(ctx context.Context, req *connect.Request[v1.WriteRequest]) (*connect.Response[v1.WriteResponse], error) {
-	return c.write.CallUnary(ctx, req)
+// Apply calls flashlight.v1.DocumentService.Apply.
+func (c *documentServiceClient) Apply(ctx context.Context, req *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error) {
+	return c.apply.CallUnary(ctx, req)
 }
 
 // DocumentServiceHandler is an implementation of the flashlight.v1.DocumentService service.
 type DocumentServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
-	Write(context.Context, *connect.Request[v1.WriteRequest]) (*connect.Response[v1.WriteResponse], error)
+	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 }
 
 // NewDocumentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -128,10 +128,10 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		connect.WithSchema(documentServiceMethods.ByName("List")),
 		connect.WithHandlerOptions(opts...),
 	)
-	documentServiceWriteHandler := connect.NewUnaryHandler(
-		DocumentServiceWriteProcedure,
-		svc.Write,
-		connect.WithSchema(documentServiceMethods.ByName("Write")),
+	documentServiceApplyHandler := connect.NewUnaryHandler(
+		DocumentServiceApplyProcedure,
+		svc.Apply,
+		connect.WithSchema(documentServiceMethods.ByName("Apply")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/flashlight.v1.DocumentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,8 +140,8 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 			documentServiceGetHandler.ServeHTTP(w, r)
 		case DocumentServiceListProcedure:
 			documentServiceListHandler.ServeHTTP(w, r)
-		case DocumentServiceWriteProcedure:
-			documentServiceWriteHandler.ServeHTTP(w, r)
+		case DocumentServiceApplyProcedure:
+			documentServiceApplyHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -159,6 +159,6 @@ func (UnimplementedDocumentServiceHandler) List(context.Context, *connect.Reques
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.List is not implemented"))
 }
 
-func (UnimplementedDocumentServiceHandler) Write(context.Context, *connect.Request[v1.WriteRequest]) (*connect.Response[v1.WriteResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Write is not implemented"))
+func (UnimplementedDocumentServiceHandler) Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Apply is not implemented"))
 }

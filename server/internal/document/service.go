@@ -18,11 +18,11 @@ const (
 	maxPageBodyBytes = (3 << 20) - (64 << 10)
 )
 
-// Store reads committed snapshots and atomically applies validated write requests.
+// Store reads committed snapshots and atomically applies validated operations.
 type Store interface {
 	Get(context.Context, Key) (Document, error)
 	Scan(ctx context.Context, collection, afterID string) iter.Seq2[Document, error]
-	Write(context.Context, []Operation) ([]Revision, error)
+	Apply(context.Context, []Operation) ([]Revision, error)
 }
 
 type Service struct {
@@ -77,7 +77,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	return page, nil
 }
 
-func (s *Service) Write(ctx context.Context, operations []Operation) ([]Revision, error) {
+func (s *Service) Apply(ctx context.Context, operations []Operation) ([]Revision, error) {
 	if len(operations) == 0 {
 		return nil, ErrInvalidArgument
 	}
@@ -95,7 +95,7 @@ func (s *Service) Write(ctx context.Context, operations []Operation) ([]Revision
 		}
 		keys[op.Key] = struct{}{}
 		switch op.Kind {
-		case Create, Replace:
+		case PutIfAbsent, PutIfRevisionMatches:
 			if err := validateBody(op.Body); err != nil {
 				return nil, fmt.Errorf("operation %d has an invalid body: %w", i, err)
 			}
@@ -104,7 +104,7 @@ func (s *Service) Write(ctx context.Context, operations []Operation) ([]Revision
 			return nil, fmt.Errorf("operation %d has an invalid change: %w", i, ErrInvalidArgument)
 		}
 	}
-	return s.store.Write(ctx, operations)
+	return s.store.Apply(ctx, operations)
 }
 
 func encodePageToken(collection, id string) string {

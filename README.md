@@ -1,24 +1,23 @@
 # Flashlight
 
-Flashlight is a single-node document database for server applications. It stores JSON documents in Tarp and exposes a Protobuf API over ConnectRPC. Flint is the first client.
+Flashlight is a single-node document database for server applications. It stores JSON documents in Tarp and exposes a Protobuf API over ConnectRPC.
 
 ## Go modules
 
 | Directory | Responsibility |
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
-| [`sdk/`](sdk) | Go client with `Get`, `List`, and `Write` methods. |
+| [`sdk/`](sdk) | Go client with `Get`, `List`, `Put`, `Delete`, and `Apply` methods. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Tarp storage adapter. |
 
 `pb` is the shared API contract. Both client and server code can use it without depending on each other. The root workspace includes all three modules for local development.
 
 ## Quick start
 
-Use Go 1.26.0 or later. Install Flashlight and start the service with a dedicated data directory whose parent exists.
+Use Go 1.26.0 or later. From a checkout, start Flashlight with a dedicated data directory whose parent exists.
 
 ```sh
-go install github.com/anaregdesign/flashlight/server/cmd/flashlight@v0.0.0
-flashlight -data ./flashlight-data
+go run ./server/cmd/flashlight -data ./flashlight-data
 ```
 
 Flashlight listens on `127.0.0.1:8080` by default. Set `-listen` to change the address. A listener outside numeric loopback requires `-tls-cert` and `-tls-key`. Restrict access to authorized application hosts on a private network. The service relies on the deployment to control access.
@@ -29,19 +28,55 @@ Flashlight listens on `127.0.0.1:8080` by default. Set `-listen` to change the a
 | --- | --- |
 | `Get` | Read a document by collection and ID. |
 | `List` | Read one page of a collection in ID order. |
-| `Write` | Apply conditional creates, replacements, and deletes in one durable batch. Replacements and deletes require the current revision. |
+| `Apply` | Commit conditional `Put` and `Delete` operations as one durable batch. |
+
+`Put` requires either `if_absent` to insert a document or `expected_revision` to replace it. `Delete` requires `expected_revision`. `Apply` returns fresh revisions for its `Put` operations in input order. The Go SDK also exposes single-operation `Put` and `Delete` methods that use `Apply`.
 
 Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the ConnectRPC bindings in `pb` directly. In Connect JSON requests, `jsonBody` contains base64-encoded JSON bytes. This example stores `{"active":true}` and reads it back.
 
 ```sh
-curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Write \
+curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Apply \
   -H 'Content-Type: application/json' \
-  --data '{"operations":[{"key":{"collection":"accounts","id":"example"},"create":{"jsonBody":"eyJhY3RpdmUiOnRydWV9"}}]}'
+  --data '{"operations":[{"key":{"collection":"accounts","id":"example"},"put":{"jsonBody":"eyJhY3RpdmUiOnRydWV9","ifAbsent":{}}}]}'
 
 curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Get \
   -H 'Content-Type: application/json' \
   --data '{"key":{"collection":"accounts","id":"example"}}'
 ```
+
+## Recover from an uncertain commit
+
+A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave the result of `Apply` uncertain. Use `Get` to inspect the current documents before deciding how to proceed. If a revision changed, compute any new operation from the current state.
+
+When storage requires recovery, the server fences the handle and valid API calls return `UNAVAILABLE`. Restart the process against the same data directory. Use a bounded `Get` on a valid key as a readiness check. Connect `OK` or `NOT_FOUND` confirms that the database can serve the request. The `flashlight_storage_fenced` metric is 1 while the process requires a restart.
+
+## Offline backup and restore
+
+Pause dependent applications and stop Flashlight before backing up the database. Keep the backup directory immutable and restrict access to both the database and backup.
+
+```sh
+flashlight backup -data ./flashlight-data -backup ./flashlight-backup
+flashlight verify-backup -backup ./flashlight-backup
+flashlight restore -backup ./flashlight-backup -data ./flashlight-restored
+```
+
+The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live document count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying.
+
+`restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `List` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
+
+## Compaction
+
+Tarp automatically reclaims eligible sealed DATA segments in the background. The default segment target is 256 MiB. A successful `Delete` removes the document from API results immediately. Space reclamation can lag while records are in the active segment or retired files are pinned by a snapshot.
+
+Monitor filesystem free space alongside `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, the compaction metrics, and `Apply` latency. The unlink counter includes metadata. Use actual filesystem free space to judge capacity.
+
+If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, schedule an offline full compaction. Verify a recent backup, arrange enough free space for staged DATA, parity, and metadata, and stop Flashlight before running it.
+
+```sh
+flashlight compact -data ./flashlight-data
+```
+
+Inspect the reported cleanup result before restarting. If space is already constrained, provision staging space before running compaction.
 
 ## Prometheus metrics
 
@@ -58,9 +93,9 @@ scrape_configs:
 | --- | --- |
 | RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
 | RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
-| Batch and page size | `flashlight_write_batch_operations` for decoded writes and `flashlight_list_documents_returned` for successful pages. |
-| Write path | `flashlight_storage_write_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. |
-| Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, cache usage and hit counters, and published commits and records. |
+| Batch and page size | `flashlight_apply_batch_operations` for decoded batches and `flashlight_list_documents_returned` for successful pages. |
+| Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_fenced` reports whether the handle requires recovery. |
+| Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, cache usage and hit counters, `tarp_apply_commits_total`, and `tarp_applied_records_total`. |
 | Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
 
@@ -74,19 +109,13 @@ The application uses bounded method, status, and outcome labels. Tarp counters a
 
 ## Go module releases
 
-Each Go module has its own version tags and installation command.
+Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. The [release workflow](.github/workflows/release-go.yml) checks the tagged source and builds or installs the module in a fresh Go module before creating a GitHub Release.
 
-| Module | Initial tag | Installation |
-| --- | --- | --- |
-| `pb` | `pb/v0.0.0` | `go get github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect@v0.0.0` |
-| `sdk` | `sdk/v0.0.0` | `go get github.com/anaregdesign/flashlight/sdk@v0.0.0` |
-| `server` | `server/v0.0.0` | `go install github.com/anaregdesign/flashlight/server/cmd/flashlight@v0.0.0` |
-
-For a new API version, release `pb` first and pin that version in the SDK and server before tagging them. The [release workflow](.github/workflows/release-go.yml) checks the tagged source and builds or installs the published module in a fresh Go module before creating a GitHub Release. Go resolves the version from the Git tag, so verify the source before pushing it.
+The `v0.0.0` tags use the original `Write` RPC. To migrate, send `Apply` with `Put{if_absent}` for an insertion and `Put{expected_revision}` for a replacement. Send `Delete` with the current revision in the same `Apply` shape. Update clients and servers together. Update dashboards to use the `Apply` RPC label and the batch, lock, and Tarp metric names above. The on-disk encoding is unchanged.
 
 ## Development
 
-Run the server from a checkout with `go -C server run ./cmd/flashlight -data ../flashlight-data`. Use Buf 1.72 or later for Protobuf changes. Commit the generated Go files under `pb/` with their schema changes.
+Use Buf 1.72 or later for Protobuf changes. Commit the generated Go files under `pb/` with their schema changes.
 
 ```sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
@@ -98,7 +127,7 @@ go build ./pb/... ./sdk/... ./server/...
 
 ## Design and roadmap
 
-The [database specification](docs/database-design.md) defines the API, persistence, and Flint integration. The [implementation plan](docs/implementation-plan.md) covers offline recovery tools, Flint integration, and the milestones leading to leaderless high availability.
+The [database specification](docs/database-design.md) defines the API, persistence, and recovery contract. The [implementation plan](docs/implementation-plan.md) tracks the single-node database work in GitHub Issues.
 
 ## License
 

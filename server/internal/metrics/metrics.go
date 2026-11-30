@@ -25,9 +25,9 @@ type Metrics struct {
 	requests       *prometheus.CounterVec
 	duration       *prometheus.HistogramVec
 	inFlight       *prometheus.GaugeVec
-	writeBatch     prometheus.Histogram
+	applyBatch     prometheus.Histogram
 	listSize       prometheus.Histogram
-	writeWait      prometheus.Histogram
+	applyWait      prometheus.Histogram
 	commitDuration prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
 }
@@ -48,9 +48,9 @@ func New() *Metrics {
 			Name: "flashlight_rpc_in_flight",
 			Help: "Unary RPC handler calls currently in progress.",
 		}, []string{"method"}),
-		writeBatch: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:    "flashlight_write_batch_operations",
-			Help:    "Number of operations in each decoded Write request.",
+		applyBatch: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_apply_batch_operations",
+			Help:    "Number of operations in each decoded Apply request.",
 			Buckets: []float64{0, 1, 2, 4, 8, 16, 32},
 		}),
 		listSize: prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -58,9 +58,9 @@ func New() *Metrics {
 			Help:    "Number of documents in each successful List response.",
 			Buckets: []float64{0, 1, 5, 10, 25, 50, 100},
 		}),
-		writeWait: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:    "flashlight_storage_write_lock_wait_seconds",
-			Help:    "Time spent acquiring the store's write lock, in seconds.",
+		applyWait: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_storage_apply_lock_wait_seconds",
+			Help:    "Time spent acquiring the store lock for Apply, in seconds.",
 			Buckets: latencyBuckets,
 		}),
 		commitDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -76,13 +76,13 @@ func New() *Metrics {
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		m.requests, m.duration, m.inFlight, m.writeBatch, m.listSize,
-		m.writeWait, m.commitDuration, m.commitOutcomes,
+		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize,
+		m.applyWait, m.commitDuration, m.commitOutcomes,
 	)
 	for _, procedure := range []string{
 		flashlightv1connect.DocumentServiceGetProcedure,
 		flashlightv1connect.DocumentServiceListProcedure,
-		flashlightv1connect.DocumentServiceWriteProcedure,
+		flashlightv1connect.DocumentServiceApplyProcedure,
 	} {
 		method := methodName(procedure)
 		m.requests.WithLabelValues(method, "ok")
@@ -108,8 +108,8 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 			defer inFlight.Dec()
 
 			started := time.Now()
-			if write, ok := request.Any().(*flashlightv1.WriteRequest); ok {
-				m.writeBatch.Observe(float64(len(write.GetOperations())))
+			if apply, ok := request.Any().(*flashlightv1.ApplyRequest); ok {
+				m.applyBatch.Observe(float64(len(apply.GetOperations())))
 			}
 			response, err := next(ctx, request)
 			m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())
@@ -126,8 +126,8 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 	})
 }
 
-func (m *Metrics) ObserveWriteWait(wait time.Duration) {
-	m.writeWait.Observe(wait.Seconds())
+func (m *Metrics) ObserveApplyWait(wait time.Duration) {
+	m.applyWait.Observe(wait.Seconds())
 }
 
 func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome) {

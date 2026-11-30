@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"fmt"
 
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
@@ -40,11 +41,38 @@ func (c *Client) List(ctx context.Context, collection string, pageSize uint32, p
 	return response.Msg, nil
 }
 
-// Write atomically applies the supplied conditional operations.
-func (c *Client) Write(ctx context.Context, operations ...*flashlightv1.WriteOperation) (*flashlightv1.WriteResponse, error) {
-	response, err := c.documents.Write(ctx, connect.NewRequest(&flashlightv1.WriteRequest{Operations: operations}))
+// Apply atomically applies the supplied conditional operations.
+func (c *Client) Apply(ctx context.Context, operations ...*flashlightv1.Operation) (*flashlightv1.ApplyResponse, error) {
+	response, err := c.documents.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: operations}))
 	if err != nil {
 		return nil, err
 	}
 	return response.Msg, nil
+}
+
+// Put applies one conditional Put and returns the document's new revision.
+func (c *Client) Put(ctx context.Context, collection, id string, put *flashlightv1.Put) ([]byte, error) {
+	response, err := c.Apply(ctx, &flashlightv1.Operation{
+		Key:    &flashlightv1.DocumentKey{Collection: collection, Id: id},
+		Change: &flashlightv1.Operation_Put{Put: put},
+	})
+	if err != nil {
+		return nil, err
+	}
+	revisions := response.GetRevisions()
+	if len(revisions) != 1 {
+		return nil, fmt.Errorf("apply returned %d revisions for one Put", len(revisions))
+	}
+	return revisions[0], nil
+}
+
+// Delete removes one document when its revision matches expectedRevision.
+func (c *Client) Delete(ctx context.Context, collection, id string, expectedRevision []byte) error {
+	_, err := c.Apply(ctx, &flashlightv1.Operation{
+		Key: &flashlightv1.DocumentKey{Collection: collection, Id: id},
+		Change: &flashlightv1.Operation_Delete{
+			Delete: &flashlightv1.Delete{ExpectedRevision: expectedRevision},
+		},
+	})
+	return err
 }
