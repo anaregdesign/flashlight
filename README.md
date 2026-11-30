@@ -55,7 +55,9 @@ The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. 
 
 ## Go SDK
 
-Pass a JSON object string to `client.Put` to create or replace a document. Pass a JSON object string and a field mask to `client.Patch` to update selected fields. Each mask entry is a dot-separated path. Use the update time returned by a write to guard a subsequent write. [Field path syntax](docs/database-design.md#field-masks)
+This example uses the Server and Go SDK from the same checkout. If you use a tagged release, follow the README at its tag. [Go workspace setup](docs/service-client-release.md) · [Releases](https://github.com/anaregdesign/flashlight/releases)
+
+Pass a JSON object string to `client.Put` to create or replace a document. Use a field mask to update selected fields with `client.Patch` or read them with `client.Get`. In the example, `profile.name` traverses a map and the backticks in `` metadata.`display.name` `` select the literal key `display.name` inside `metadata`. Use the update time returned by `Put` to guard the patch. [Field path syntax](docs/database-design.md#field-masks)
 
 ```go
 package example
@@ -68,15 +70,18 @@ import (
 
 func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
 	key := sdk.Key{Collection: "accounts", ID: "example"}
-	updated, err := client.Put(ctx, key, `{"active":true,"profile":{"name":"Aki"}}`, sdk.Exists(false))
+	initial := `{"active":true,"profile":{"name":"Aki"},"metadata":{"display.name":"Aki"}}`
+	updated, err := client.Put(ctx, key, initial, sdk.Exists(false))
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{"profile.name"}, sdk.UpdatedAt(updated))
+	mask := sdk.DocumentMask{"profile.name", "metadata.`display.name`"}
+	rename := `{"profile":{"name":"Aki Tanaka"},"metadata":{"display.name":"Aki T."}}`
+	_, err = client.Patch(ctx, key, rename, mask, sdk.UpdatedAt(updated))
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	return client.Get(ctx, key, sdk.DocumentMask{"active", "profile.name"})
+	return client.Get(ctx, key, mask)
 }
 ```
 
