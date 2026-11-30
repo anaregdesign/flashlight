@@ -171,10 +171,28 @@ func validatePrecondition(condition *flashlightv1.Precondition) error {
 	}
 }
 
-// Put applies one write and returns the document's new update time.
-// Use NewPut or NewPatch to build the write.
-func (c *Client) Put(ctx context.Context, key Key, put Put) (time.Time, error) {
-	updated, err := c.Apply(ctx, PutOperation(key, put))
+// Put inserts or replaces a document from a JSON object and returns its new
+// update time. A nil condition permits either an insertion or a replacement.
+func (c *Client) Put(ctx context.Context, key Key, bodyJSON string, condition *Precondition) (time.Time, error) {
+	operation, err := PutOperation(key, bodyJSON, condition)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return c.applyPut(ctx, operation)
+}
+
+// Patch writes only the fields selected by mask from a JSON object and
+// returns the new update time. A selected field missing from the object is deleted.
+func (c *Client) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
+	operation, err := PatchOperation(key, bodyJSON, mask, condition)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return c.applyPut(ctx, operation)
+}
+
+func (c *Client) applyPut(ctx context.Context, operation Operation) (time.Time, error) {
+	updated, err := c.Apply(ctx, operation)
 	if err != nil {
 		return time.Time{}, err
 	}

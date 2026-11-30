@@ -2,6 +2,7 @@ package sdk_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -59,7 +60,7 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 	t.Cleanup(server.Close)
 	client := sdk.NewClient(server.Client(), server.URL)
 
-	got, err := client.Put(t.Context(), key, sdk.NewPut(body, sdk.Exists(false)))
+	got, err := client.Put(t.Context(), key, `{"active":true}`, sdk.Exists(false))
 	if err != nil || !got.Equal(updated) {
 		t.Fatalf("Put returned %v, %v, want %v", got, err, updated)
 	}
@@ -92,6 +93,9 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 		Body:            body,
 		CurrentDocument: wireExists(false),
 	}
+	receiptBody := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		"issued": {Kind: &flashlightv1.Value_TimestampValue{TimestampValue: timestamppb.New(testTime(1))}},
+	}}
 	operations := []*flashlightv1.Operation{
 		{
 			Key:    &flashlightv1.DocumentKey{Collection: "tokens", Id: "new"},
@@ -111,7 +115,7 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 		},
 		{
 			Key:    &flashlightv1.DocumentKey{Collection: "receipts", Id: "exchange"},
-			Change: &flashlightv1.Operation_Put{Put: wirePut},
+			Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: receiptBody, CurrentDocument: wireExists(false)}},
 		},
 	}
 	wantRequest := &flashlightv1.ApplyRequest{Operations: operations}
@@ -132,11 +136,15 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 	t.Cleanup(server.Close)
 	client := sdk.NewClient(server.Client(), server.URL)
 
+	put, err := sdk.PutOperation(sdk.Key{Collection: "tokens", ID: "new"}, `{"active":true}`, sdk.Exists(false))
+	if err != nil {
+		t.Fatal(err)
+	}
 	response, err := client.Apply(t.Context(),
-		sdk.PutOperation(sdk.Key{Collection: "tokens", ID: "new"}, sdk.NewPut(body, sdk.Exists(false))),
+		put,
 		sdk.CheckOperation(sdk.Key{Collection: "accounts", ID: "active"}, sdk.UpdatedAt(testTime(1))),
 		sdk.DeleteOperation(sdk.Key{Collection: "grants", ID: "one-time"}, sdk.UpdatedAt(testTime(0))),
-		sdk.PutOperation(sdk.Key{Collection: "receipts", ID: "exchange"}, sdk.NewPut(body, sdk.Exists(false))),
+		sdk.TypedPutOperation(sdk.Key{Collection: "receipts", ID: "exchange"}, receiptBody, sdk.Exists(false)),
 	)
 	if err != nil || len(response) != 2 ||
 		!response[0].Equal(wantResponse.UpdateTimes[0].AsTime()) || !response[1].Equal(wantResponse.UpdateTimes[1].AsTime()) {
@@ -177,7 +185,11 @@ func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
 		}
 		return nil, io.ErrUnexpectedEOF
 	})}, server.URL)
-	_, err := client.Apply(t.Context(), sdk.PutOperation(key, sdk.NewPut(body, sdk.Exists(false))))
+	put, err := sdk.PutOperation(key, `{"active":true}`, sdk.Exists(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Apply(t.Context(), put)
 	if err == nil {
 		t.Fatal("Apply acknowledged a lost response")
 	}
@@ -219,7 +231,7 @@ func activeBody(active bool) *flashlightv1.MapValue {
 	}}
 }
 
-func TestSDKChecksTypedPutsAndReturnedUpdateTimes(t *testing.T) {
+func TestSDKChecksWritesAndReturnedUpdateTimes(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "example"}
 	body := activeBody(true)
 	expected := testTime(1)
@@ -238,8 +250,8 @@ func TestSDKChecksTypedPutsAndReturnedUpdateTimes(t *testing.T) {
 	t.Cleanup(server.Close)
 	client := sdk.NewClient(server.Client(), server.URL)
 
-	if _, err := client.Put(t.Context(), key, sdk.NewPut(nil, nil)); connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Put with a missing body returned %v, want invalid argument", err)
+	if _, err := client.Apply(t.Context(), sdk.TypedPutOperation(key, nil, nil)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("typed Put with a missing body returned %v, want invalid argument", err)
 	}
 	if _, err := client.Apply(t.Context(), sdk.Operation{}); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("Apply with a missing operation returned %v, want invalid argument", err)
@@ -247,14 +259,42 @@ func TestSDKChecksTypedPutsAndReturnedUpdateTimes(t *testing.T) {
 	if _, err := client.Apply(t.Context(), sdk.CheckOperation(key, nil)); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("Apply with a missing check precondition returned %v, want invalid argument", err)
 	}
-	if _, err := client.Put(t.Context(), key, sdk.NewPut(body, sdk.UpdatedAt(expected.Add(time.Nanosecond)))); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := client.Put(t.Context(), key, `{"active":true}`, sdk.UpdatedAt(expected.Add(time.Nanosecond))); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("Put with a non-microsecond precondition returned %v, want invalid argument", err)
 	}
-	if _, err := client.Put(t.Context(), key, sdk.NewPut(body, sdk.UpdatedAt(expected))); err == nil {
+	if _, err := client.Put(t.Context(), key, `{"active":true}`, sdk.UpdatedAt(expected)); err == nil {
 		t.Fatal("Put accepted a non-microsecond returned update time")
 	}
 	if count := requests.Load(); count != 1 {
 		t.Fatalf("server received %d calls, want the single valid replacement", count)
+	}
+}
+
+func TestJSONWritesRejectInvalidObjectsBeforeRPC(t *testing.T) {
+	key := sdk.Key{Collection: "items", ID: "example"}
+	mask := sdk.DocumentMask{"active"}
+	var requests atomic.Int32
+	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return nil, errors.New("unexpected RPC for an invalid JSON object")
+	})}, "http://example.invalid")
+
+	for _, body := range []string{"", "{", "[]", "null", "{} {}", `{"active":true,"active":false}`} {
+		if _, err := client.Put(t.Context(), key, body, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("Put with %q returned %v, want invalid argument", body, err)
+		}
+		if _, err := client.Patch(t.Context(), key, body, mask, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("Patch with %q returned %v, want invalid argument", body, err)
+		}
+		if _, err := sdk.PutOperation(key, body, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("PutOperation with %q returned %v, want invalid argument", body, err)
+		}
+		if _, err := sdk.PatchOperation(key, body, mask, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("PatchOperation with %q returned %v, want invalid argument", body, err)
+		}
+	}
+	if count := requests.Load(); count != 0 {
+		t.Fatalf("invalid JSON caused %d RPCs", count)
 	}
 }
 

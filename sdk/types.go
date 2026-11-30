@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -176,39 +177,50 @@ func (condition *Precondition) toProto() *flashlightv1.Precondition {
 	return &condition.message
 }
 
-// Put describes a full or partial write of a typed document body.
-type Put struct {
-	message *flashlightv1.Put
-}
-
-// NewPut builds a full replacement or insertion. A nil condition permits either.
-func NewPut(body *flashlightv1.MapValue, condition *Precondition) Put {
-	return Put{message: &flashlightv1.Put{
-		Body:            body,
-		CurrentDocument: condition.toProto(),
-	}}
-}
-
-// NewPatch builds a write that applies only to the fields selected by mask.
-// A nil condition permits the server to create or update the document.
-func NewPatch(body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) Put {
-	return Put{message: &flashlightv1.Put{
-		Body:            body,
-		CurrentDocument: condition.toProto(),
-		UpdateMask:      &flashlightv1.DocumentMask{FieldPaths: mask},
-	}}
-}
-
 // Operation is a condition or mutation that Apply executes as part of a batch.
 type Operation struct {
 	message *flashlightv1.Operation
 }
 
-// PutOperation creates a conditional insert or replacement in a batch.
-func PutOperation(key Key, put Put) Operation {
+// PutOperation creates a full replacement or insertion from a JSON object.
+// A nil condition permits either.
+func PutOperation(key Key, bodyJSON string, condition *Precondition) (Operation, error) {
+	return jsonWriteOperation(key, bodyJSON, nil, condition)
+}
+
+// PatchOperation applies the fields selected by mask from a JSON object.
+// A selected field missing from the object is deleted.
+func PatchOperation(key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (Operation, error) {
+	return jsonWriteOperation(key, bodyJSON, &flashlightv1.DocumentMask{FieldPaths: mask}, condition)
+}
+
+// TypedPutOperation creates a full replacement or insertion with explicit
+// Protobuf types, including calendar dates and timestamps.
+func TypedPutOperation(key Key, body *flashlightv1.MapValue, condition *Precondition) Operation {
+	return putOperation(key, body, nil, condition)
+}
+
+// TypedPatchOperation applies the fields selected by mask with explicit Protobuf types.
+func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) Operation {
+	return putOperation(key, body, &flashlightv1.DocumentMask{FieldPaths: mask}, condition)
+}
+
+func jsonWriteOperation(key Key, bodyJSON string, mask *flashlightv1.DocumentMask, condition *Precondition) (Operation, error) {
+	body, err := flashlightv1.ParseJSONObject([]byte(bodyJSON))
+	if err != nil {
+		return Operation{}, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("parse document JSON: %w", err))
+	}
+	return putOperation(key, body, mask, condition), nil
+}
+
+func putOperation(key Key, body *flashlightv1.MapValue, mask *flashlightv1.DocumentMask, condition *Precondition) Operation {
 	return Operation{message: &flashlightv1.Operation{
-		Key:    key.toProto(),
-		Change: &flashlightv1.Operation_Put{Put: put.message},
+		Key: key.toProto(),
+		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
+			Body:            body,
+			CurrentDocument: condition.toProto(),
+			UpdateMask:      mask,
+		}},
 	}}
 }
 

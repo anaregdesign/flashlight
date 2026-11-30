@@ -66,10 +66,18 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 			t.Fatalf("callback %d received unexpected snapshot: %v", calls, snapshot)
 		}
 		snapshot[2].Document.UpdateTime = testTime(9) // Callback edits must not change the read guard.
+		create, err := sdk.PutOperation(absent.Key, `{"active":true}`, sdk.Exists(false))
+		if err != nil {
+			return nil, err
+		}
+		patch, err := sdk.PatchOperation(found.Key, `{"active":true}`, sdk.DocumentMask{"active"}, sdk.Exists(true))
+		if err != nil {
+			return nil, err
+		}
 		return []sdk.Operation{
-			sdk.PutOperation(absent.Key, sdk.NewPut(body, sdk.Exists(false))),
+			create,
 			sdk.DeleteOperation(snapshot[4].Key, sdk.UpdatedAt(snapshot[4].Document.UpdateTime)),
-			sdk.PutOperation(found.Key, sdk.NewPatch(body, sdk.DocumentMask{"active"}, sdk.Exists(true))),
+			patch,
 		}, nil
 	})
 	if err != nil || calls != 2 || reads.Load() != 2 || applies.Load() != 2 || len(updated) != 2 ||
