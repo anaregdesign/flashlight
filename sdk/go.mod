@@ -1,6 +1,6 @@
 module github.com/anaregdesign/flashlight/sdk
 
-go 1.26.0
+go 1.26.11
 
 require (
 	connectrpc.com/connect v1.21.1
