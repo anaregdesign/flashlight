@@ -8,21 +8,13 @@ import (
 	"strings"
 )
 
-const (
-	MaxOperations   = 32
-	MaxMessageBytes = 4 << 20
-	DefaultPageSize = 50
-	MaxPageSize     = 100
-
-	// Leave room for base64 expansion and per-document metadata on JSON calls.
-	maxPageBodyBytes = (3 << 20) - (64 << 10)
-)
+const MaxOperations = 32
 
 // Store reads committed snapshots and atomically applies validated operations.
 type Store interface {
 	Get(context.Context, Key) (Document, error)
 	Scan(ctx context.Context, collection, afterID string) iter.Seq2[Document, error]
-	Query(context.Context, Query) (Page, error)
+	Query(context.Context, Query, *Page) error
 	Apply(context.Context, []Operation) ([]Revision, error)
 }
 
@@ -41,43 +33,28 @@ func (s *Service) Get(ctx context.Context, key Key) (Document, error) {
 	return s.store.Get(ctx, key)
 }
 
-type Page struct {
-	Documents []Document
-	NextToken string
-	bodyBytes int
-}
-
-// Add appends a document only when there is room within the count and wire-size budgets.
-func (p *Page) Add(doc Document, limit uint32) bool {
-	if len(p.Documents) >= int(limit) || p.bodyBytes+len(doc.Body) > maxPageBodyBytes {
-		return false
-	}
-	p.Documents = append(p.Documents, doc)
-	p.bodyBytes += len(doc.Body)
-	return true
-}
-
-func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32) (Page, error) {
+func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32, budget PageBudget) (Page, error) {
 	if !validName(collection, MaxCollectionBytes) {
 		return Page{}, ErrInvalidArgument
 	}
-	if pageSize > MaxPageSize {
-		return Page{}, ErrResourceLimit
-	}
-	if pageSize == 0 {
-		pageSize = DefaultPageSize
+	page, err := newPage(pageSize, budget)
+	if err != nil {
+		return Page{}, err
 	}
 	after, err := readPageToken(collection, pageToken)
 	if err != nil {
 		return Page{}, err
 	}
 
-	var page Page
 	for doc, err := range s.store.Scan(ctx, collection, after) {
 		if err != nil {
 			return Page{}, err
 		}
-		if !page.Add(doc, pageSize) {
+		added, err := page.Add(doc)
+		if err != nil {
+			return Page{}, err
+		}
+		if !added {
 			last := page.Documents[len(page.Documents)-1].Key.ID
 			page.NextToken = encodePageToken(collection, last)
 			break

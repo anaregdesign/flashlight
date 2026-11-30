@@ -1,4 +1,4 @@
-package main
+package httpserver
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,48 +14,24 @@ import (
 	"connectrpc.com/connect"
 )
 
-type clientAuthOptions struct {
-	caFile       string
-	documentURIs []string
-	metricsURIs  []string
-}
-
 type clientAuth struct {
 	roots    *x509.CertPool
 	document map[string]struct{}
 	metrics  map[string]struct{}
 }
 
-func (o *clientAuthOptions) bindFlags(flags *flag.FlagSet) {
-	flags.Func("tls-client-ca", "PEM CA bundle used to verify TLS clients", func(path string) error {
-		if path == "" {
-			return errors.New("client CA file path is empty")
-		}
-		o.caFile = path
-		return nil
-	})
-	flags.Func("tls-document-client-uri", "Exact URI SAN allowed to use the Document API (repeatable)", func(uri string) error {
-		o.documentURIs = append(o.documentURIs, uri)
-		return nil
-	})
-	flags.Func("tls-metrics-client-uri", "Exact URI SAN allowed to scrape metrics (repeatable)", func(uri string) error {
-		o.metricsURIs = append(o.metricsURIs, uri)
-		return nil
-	})
-}
-
-func (o clientAuthOptions) load(serverTLS bool) (*clientAuth, error) {
-	if o.caFile == "" && len(o.documentURIs) == 0 && len(o.metricsURIs) == 0 {
+func loadClientAuth(config Config) (*clientAuth, error) {
+	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 {
 		return nil, nil
 	}
-	if !serverTLS || o.caFile == "" || len(o.documentURIs) == 0 {
+	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
 		return nil, errors.New("mTLS requires -tls-cert, -tls-key, -tls-client-ca, and at least one -tls-document-client-uri")
 	}
-	documents, err := parseClientURIs(o.documentURIs)
+	documents, err := parseClientURIs(config.DocumentClientURIs)
 	if err != nil {
 		return nil, fmt.Errorf("-tls-document-client-uri: %w", err)
 	}
-	metrics, err := parseClientURIs(o.metricsURIs)
+	metrics, err := parseClientURIs(config.MetricsClientURIs)
 	if err != nil {
 		return nil, fmt.Errorf("-tls-metrics-client-uri: %w", err)
 	}
@@ -65,7 +40,7 @@ func (o clientAuthOptions) load(serverTLS bool) (*clientAuth, error) {
 			return nil, errors.New("document and metrics client URI allowlists must be disjoint")
 		}
 	}
-	caPEM, err := os.ReadFile(o.caFile)
+	caPEM, err := os.ReadFile(config.ClientCAFile)
 	if err != nil {
 		return nil, fmt.Errorf("read client CA bundle: %w", err)
 	}
@@ -116,14 +91,13 @@ func parseClientCAs(data []byte) (*x509.CertPool, error) {
 	return roots, nil
 }
 
-func (a *clientAuth) tlsConfig() *tls.Config {
-	if a == nil {
-		return nil
+func (a *clientAuth) tlsConfig(certificate tls.Certificate) *tls.Config {
+	config := &tls.Config{Certificates: []tls.Certificate{certificate}}
+	if a != nil {
+		config.ClientAuth = tls.RequireAndVerifyClientCert
+		config.ClientCAs = a.roots
 	}
-	return &tls.Config{
-		ClientAuth: tls.RequireAndVerifyClientCert,
-		ClientCAs:  a.roots,
-	}
+	return config
 }
 
 func (a *clientAuth) protectDocument(next http.Handler) http.Handler {

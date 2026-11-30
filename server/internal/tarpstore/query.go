@@ -101,29 +101,29 @@ type queryWorkObserver interface {
 	ObserveQueryWork(entries, documents int)
 }
 
-func (s *Store) Query(ctx context.Context, request document.Query) (document.Page, error) {
+func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {
 	if err := ctx.Err(); err != nil {
-		return document.Page{}, err
+		return err
 	}
 	if s.Fenced() {
-		return document.Page{}, document.ErrUnavailable
+		return document.ErrUnavailable
 	}
 	idx, ok := s.indexes.find(request.Collection, request.Index)
 	if !ok {
-		return document.Page{}, fmt.Errorf("index %q: %w", request.Index, document.ErrIndexNotReady)
+		return fmt.Errorf("index %q: %w", request.Index, document.ErrIndexNotReady)
 	}
 	prefix := idx.prefix()
 	bounds, err := idx.bounds(prefix, request)
 	if err != nil {
-		return document.Page{}, err
+		return err
 	}
 	lower, err := bounds.resume(idx, prefix, request.PageToken)
 	if err != nil {
-		return document.Page{}, err
+		return err
 	}
 	snapshot, err := s.readSnapshot(ctx)
 	if err != nil {
-		return document.Page{}, err
+		return err
 	}
 	defer snapshot.Close()
 
@@ -131,39 +131,42 @@ func (s *Store) Query(ctx context.Context, request document.Query) (document.Pag
 	if observer, ok := s.observer.(queryWorkObserver); ok {
 		defer func() { observer.ObserveQueryWork(entries, documents) }()
 	}
-	var page document.Page
 	var last []byte
 	for key, err := range snapshot.KeysRange(ctx, lower, bounds.upper) {
 		if err != nil {
-			return document.Page{}, s.storageError(err)
+			return s.storageError(err)
 		}
 		entries++
-		if len(page.Documents) == int(request.PageSize) {
+		if page.Full() {
 			page.NextToken = bounds.token(last)
 			break
 		}
 		id, err := idx.entryID(prefix, key)
 		if err != nil {
-			return document.Page{}, err
+			return err
 		}
 		docKey := document.Key{Collection: request.Collection, ID: id}
 		raw, err := snapshot.GetContext(ctx, storageKey(docKey))
 		documents++
 		if err != nil {
 			if errors.Is(err, tarp.ErrNotFound) {
-				return document.Page{}, errors.New("stored index references a missing document")
+				return errors.New("stored index references a missing document")
 			}
-			return document.Page{}, s.storageError(err)
+			return s.storageError(err)
 		}
 		doc, err := decode(docKey, raw)
 		if err != nil {
-			return document.Page{}, err
+			return err
 		}
-		if !page.Add(doc, request.PageSize) {
+		kept, err := page.Add(doc)
+		if err != nil {
+			return err
+		}
+		if !kept {
 			page.NextToken = bounds.token(last)
 			break
 		}
 		last = key
 	}
-	return page, nil
+	return nil
 }

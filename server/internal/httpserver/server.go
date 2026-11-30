@@ -1,0 +1,165 @@
+// Package httpserver owns the Flashlight HTTP transport and lifecycle.
+package httpserver
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"math"
+	"net"
+	"net/http"
+	"net/netip"
+	"sync/atomic"
+	"time"
+)
+
+// Config defines the listener policy and the admitted RPC workload.
+type Config struct {
+	Address            string
+	TLSCertFile        string
+	TLSKeyFile         string
+	ClientCAFile       string
+	DocumentClientURIs []string
+	MetricsClientURIs  []string
+
+	ReadTimeout     time.Duration
+	WriteTimeout    time.Duration
+	IdleTimeout     time.Duration
+	RequestTimeout  time.Duration
+	MaxInFlight     int
+	MaxMessageBytes int64
+}
+
+// DefaultConfig provides the default listener policy for an encoded RPC limit.
+func DefaultConfig(maxMessageBytes int64) Config {
+	return Config{
+		Address:         "127.0.0.1:8080",
+		ReadTimeout:     15 * time.Second,
+		WriteTimeout:    30 * time.Second,
+		IdleTimeout:     60 * time.Second,
+		RequestTimeout:  20 * time.Second,
+		MaxInFlight:     32,
+		MaxMessageBytes: maxMessageBytes,
+	}
+}
+
+// Routes supplies the application's existing handlers and storage health signal.
+type Routes struct {
+	DocumentPath     string
+	DocumentHandler  http.Handler
+	MetricsHandler   http.Handler
+	Fenced           func() bool
+	ObserveRejection func(string)
+}
+
+// Server serves one instance of the Flashlight HTTP endpoint.
+type Server struct {
+	config    Config
+	auth      *clientAuth
+	tlsConfig *tls.Config
+	draining  atomic.Bool
+}
+
+// New validates the listener policy and reads TLS material before serving.
+func New(config Config) (*Server, error) {
+	if (config.TLSCertFile == "") != (config.TLSKeyFile == "") {
+		return nil, errors.New("provide both -tls-cert and -tls-key")
+	}
+	host, _, err := net.SplitHostPort(config.Address)
+	if err != nil {
+		return nil, err
+	}
+	ip, _ := netip.ParseAddr(host)
+	if config.TLSCertFile == "" && !ip.Unmap().IsLoopback() {
+		return nil, errors.New("a listener outside loopback requires TLS")
+	}
+	if config.ReadTimeout <= 0 || config.WriteTimeout <= 0 || config.IdleTimeout <= 0 || config.RequestTimeout <= 0 {
+		return nil, errors.New("request timeouts must be positive")
+	}
+	if config.MaxInFlight <= 0 {
+		return nil, errors.New("max-in-flight must be positive")
+	}
+	if config.MaxMessageBytes <= 0 || config.MaxMessageBytes > math.MaxInt64-httpFramingAllowance {
+		return nil, errors.New("invalid RPC message size limit")
+	}
+	auth, err := loadClientAuth(config)
+	if err != nil {
+		return nil, err
+	}
+	server := &Server{config: config, auth: auth}
+	if config.TLSCertFile != "" {
+		certificate, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		if err != nil {
+			return nil, err
+		}
+		server.tlsConfig = auth.tlsConfig(certificate)
+	}
+	return server, nil
+}
+
+// Handler registers the application routes with the server's transport policy.
+func (s *Server) Handler(routes Routes) http.Handler {
+	mux := http.NewServeMux()
+	document := limitDocumentRequests(routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
+	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
+	if routes.MetricsHandler != nil {
+		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
+	}
+	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Fenced, &s.draining)))
+	mux.Handle("GET /livez", s.auth.protectHealth(http.HandlerFunc(liveness)))
+	return mux
+}
+
+func liveness(response http.ResponseWriter, request *http.Request) {
+	response.Header().Set("Cache-Control", "no-store")
+	response.WriteHeader(http.StatusNoContent)
+}
+
+// Serve uses the supplied listener until it fails, ctx ends, or storage fences.
+// Construct a new Server for each serving lifecycle.
+func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes, fenced <-chan struct{}) error {
+	server := &http.Server{
+		Addr:              s.config.Address,
+		Handler:           s.Handler(routes),
+		TLSConfig:         s.tlsConfig,
+		ReadHeaderTimeout: min(5*time.Second, s.config.ReadTimeout),
+		ReadTimeout:       s.config.ReadTimeout,
+		WriteTimeout:      s.config.WriteTimeout,
+		IdleTimeout:       s.config.IdleTimeout,
+	}
+	return runHTTP(ctx, server, func() error {
+		if s.tlsConfig != nil {
+			return server.ServeTLS(listener, "", "")
+		}
+		return server.Serve(listener)
+	}, &s.draining, fenced)
+}
+
+// ErrStorageFenced reports a terminal storage fence after HTTP drain.
+var ErrStorageFenced = errors.New("storage is fenced and requires restart")
+
+func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- start() }()
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+	case <-fenced:
+	}
+	draining.Store(true)
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	shutdownErr := server.Shutdown(shutdown)
+	if shutdownErr != nil {
+		shutdownErr = errors.Join(shutdownErr, server.Close())
+	} else if err := <-stopped; !errors.Is(err, http.ErrServerClosed) {
+		shutdownErr = err
+	}
+	select {
+	case <-fenced:
+		return errors.Join(ErrStorageFenced, shutdownErr)
+	default:
+		return shutdownErr
+	}
+}

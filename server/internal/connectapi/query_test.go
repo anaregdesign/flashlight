@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,8 +19,8 @@ import (
 
 func TestCompoundQueryContract(t *testing.T) {
 	const collection = "orders"
-	dir := t.TempDir()
-	store := openTestStore(t, dir)
+	dir := filepath.Join(t.TempDir(), "db")
+	store := initializeTestStore(t, dir)
 	client := testClient(store)
 	items := []struct{ id, body string }{
 		{"a", `{"status":"active","opened":9007199254740992,"reference":"a","customer":{"country":"FR"},"customer.country":"DE"}`},
@@ -165,8 +166,8 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	if err != nil || len(body) != document.MaxBodyBytes {
 		t.Fatalf("fixture length %d, err %v", len(body), err)
 	}
-	dir := t.TempDir()
-	store := openTestStore(t, dir)
+	dir := filepath.Join(t.TempDir(), "db")
+	store := initializeTestStore(t, dir)
 	id := func(i int) string { return fmt.Sprintf("%02d%s", i, strings.Repeat("d", document.MaxIDBytes-2)) }
 	client := testClient(store)
 	for i := range 2 {

@@ -29,7 +29,7 @@ func TestApplyCancellationAtCommitBoundary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 			defer stop()
-			store, err := Open(ctx, t.TempDir())
+			store, err := openTestStore(ctx, t.TempDir(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

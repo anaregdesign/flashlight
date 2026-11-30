@@ -18,8 +18,8 @@ type handler struct {
 func NewHandler(service *document.Service, interceptors ...connect.Interceptor) (string, http.Handler) {
 	return flashlightv1connect.NewDocumentServiceHandler(
 		&handler{service: service},
-		connect.WithReadMaxBytes(document.MaxMessageBytes),
-		connect.WithSendMaxBytes(document.MaxMessageBytes),
+		connect.WithReadMaxBytes(MaxMessageBytes),
+		connect.WithSendMaxBytes(MaxMessageBytes),
 		connect.WithInterceptors(interceptors...),
 	)
 }
@@ -34,16 +34,13 @@ func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.Get
 
 func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.ListRequest]) (*connect.Response[flashlightv1.ListResponse], error) {
 	msg := req.Msg
-	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize())
+	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize(), fitsPageBody)
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	response := &flashlightv1.ListResponse{
-		Documents:     make([]*flashlightv1.Document, len(page.Documents)),
+		Documents:     toDocuments(page.Documents),
 		NextPageToken: page.NextToken,
-	}
-	for i, doc := range page.Documents {
-		response.Documents[i] = toDocument(doc)
 	}
 	return connect.NewResponse(response), nil
 }

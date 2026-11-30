@@ -37,20 +37,8 @@ type Store struct {
 	fenceSignal chan struct{}
 }
 
-func Open(ctx context.Context, dir string) (*Store, error) {
-	return OpenWithObserver(ctx, dir, nil)
-}
-
-func OpenWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
-	return openStore(ctx, dir, observer, tarp.OpenContext)
-}
-
 func OpenExistingWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
-	return openStore(ctx, dir, observer, tarp.OpenExisting)
-}
-
-func openStore(ctx context.Context, dir string, observer ApplyObserver, open func(context.Context, string, tarp.Options) (*tarp.DB, error)) (*Store, error) {
-	db, err := open(ctx, dir, databaseOptions())
+	db, err := tarp.OpenExisting(ctx, dir, databaseOptions())
 	if err != nil {
 		return nil, err
 	}

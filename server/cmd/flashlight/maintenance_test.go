@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -29,6 +28,7 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	backup := filepath.Join(root, "backup")
 	restored := filepath.Join(root, "restored")
 
+	initTestDatabase(t, original)
 	client, _, stop := startMaintenanceTestDB(t, original)
 	audit := []byte(`{"event": "started"}`)
 	payload := []byte(`{ "value": 9007199254740993 }`)
@@ -124,6 +124,7 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 	if _, err := os.Stat(backup); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("backup destination exists after failed source open: %v", err)
 	}
+	initTestDatabase(t, original)
 	_, _, stop := startMaintenanceTestDB(t, original)
 	stop()
 	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); err != nil {
@@ -145,7 +146,8 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 
 func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
 	ctx := t.Context()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "db")
+	initTestDatabase(t, dir)
 	client, store, stop := startMaintenanceTestDB(t, dir)
 	live := maintenancePut("records", "live", []byte(` { "value": 9007199254740993 } `))
 	expired := maintenancePut("cache", "expired", []byte(`{"data":"`+strings.Repeat("x", 32<<10)+`"}`))
@@ -201,11 +203,11 @@ func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
 
 func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.DocumentServiceClient, *tarpstore.Store, func()) {
 	t.Helper()
-	store, err := tarpstore.Open(t.Context(), dir)
+	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newHandler(store, metrics.New(), nil, defaultRequestLimits(), &atomic.Bool{}))
+	server := httptest.NewServer(testServerHandler(t, store, metrics.New()))
 	stop := sync.OnceFunc(func() {
 		server.Close()
 		if err := store.Close(); err != nil {

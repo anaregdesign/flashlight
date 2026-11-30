@@ -82,7 +82,7 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
-			store, err := Open(ctx, dir)
+			store, err := OpenExistingWithObserver(ctx, dir, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,7 +188,7 @@ func TestApplyCrashProcess(t *testing.T) {
 	if dir == "" {
 		return
 	}
-	store, err := Open(t.Context(), dir)
+	store, err := OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

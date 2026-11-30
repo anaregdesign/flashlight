@@ -57,35 +57,24 @@ func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
 	}
 }
 
-func TestServeReleasesResourcesOnCertificateLoadFailure(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	address := listener.Addr().String()
-
+func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "db")
 	initTestDatabase(t, dir)
 	certFile := filepath.Join(root, "missing-cert.pem")
 	keyFile := filepath.Join(root, "missing-key.pem")
-	args := []string{"-data", dir, "-listen", address, "-tls-cert", certFile, "-tls-key", keyFile}
+	args := []string{"-data", dir, "-listen", "127.0.0.1:0", "-tls-cert", certFile, "-tls-key", keyFile}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	err = serve(ctx, args, func(string, string) (net.Listener, error) {
-		return listener, nil
+	err := serve(ctx, args, func(string, string) (net.Listener, error) {
+		t.Error("server attempted to listen before loading its certificate")
+		return nil, errors.New("unexpected listen call")
 	})
 	var pathErr *os.PathError
 	if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Path != certFile {
 		t.Fatalf("serve with a missing certificate returned %v, want missing %s", err, certFile)
 	}
 	assertDirectoryReleased(t, dir)
-	if rebound, err := net.Listen("tcp", address); err != nil {
-		t.Fatalf("rebind listener after TLS startup failure: %v", err)
-	} else if err := rebound.Close(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
