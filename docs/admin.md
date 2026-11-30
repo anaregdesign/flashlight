@@ -35,12 +35,15 @@ docker run -d --name flashlight \
 | RPC | Roles | Use |
 | --- | --- | --- |
 | `GetServerStatus` | Reader, operator | Inspect the fence, filesystem space, write reserve, and automatic compaction state, including pending and pinned DATA. |
-| `ListIndexes` | Reader, operator | Inspect ready index definitions while the Server is running. Use the offline `index-list` operation when the Admin API is disabled or during an outage. |
+| `ListIndexes` | Reader, operator | Inspect ready index definitions while the Server is running. Use `flashlight-list-indexes` on an offline database. |
 | `GetOperation`, `ListOperations` | Reader, operator | Inspect the accepted job, operator URI, timestamps, result, and error classification. |
 | `ListBackups` | Reader, operator | Find verified generations still present on the archive filesystem and check their committed sequence and verification time. |
 | `StartBackup` | Operator | Take a consistent cut through the running Server's DB handle and verify the archived image. |
 | `StartBackupVerification` | Operator | Recheck a known backup by ID. |
 | `StartCompaction` | Operator | Request a key-ordered full checkpoint against the running Server's DB handle. |
+| `StartIndexCreation` | Operator | Build and publish a compound secondary index from an index definition. |
+| `StartIndexRebuild` | Operator | Build a replacement generation while keeping the existing index queryable. |
+| `StartIndexDrop` | Operator | Remove the index from the ready catalog and reclaim its obsolete entries. |
 
 The list RPCs return a continuation token while more results are available. Keep paging through an empty backup page if it still has a continuation token, since the archive retention policy may already have removed some generations.
 
@@ -67,13 +70,15 @@ Flashlight records a job before running it and admits one maintenance job at a t
 
 After a restart, an operation with no recorded result becomes `OPERATION_STATE_INTERRUPTED`. Inspect the recorded error and storage state before scheduling new work. For an uncertain backup publication, verify the known generation before treating it as recoverable. A terminal result with `committed_with_error` indicates that the operation took effect and hit a later error.
 
+Index jobs record the target in `operation.index`. A creation job can fail with `index_exists`, `index_limit`, or `index_incompatible`. Rebuild and drop can fail with `index_not_found`. On an interrupted or uncertain index job, check `ListIndexes` to determine which definition is available before deciding whether to retry. [Index requests and publication behavior](query.md#create-and-maintain-an-index)
+
 Tarp's incremental compaction handles routine reclamation. Before staging a full checkpoint, the compaction job checks the estimated space for rewritten DATA against available space and the write reserve. The backup job samples source and archive headroom before copying. Allow additional space for parity, metadata, verification scratch, quotas, and foreground growth. Measure backup duration, application write p99, and pinned bytes before scheduling either job. Compaction reports logical file bytes unlinked and pinned DATA at the end of the operation. Use the filesystem's free-space measurement for capacity planning. [Tarp maintenance behavior](https://github.com/anaregdesign/tarp/blob/v0.17.0/docs/durability.md#maintenance-capacity-and-backup)
 
 ## Retain and restore a backup
 
 Record the backup ID, committed sequence, and the exact Server image tag or digest used to create it. The verified image is at `/admin/backups/<backup_id>` when `FLASHLIGHT_ADMIN_DIR=/admin`. The operation record is at `/admin/operations/<operation_id>.json`. Backup creation time records when the job was accepted. The committed sequence identifies the captured version, and the verification timestamp records the successful check.
 
-Keep selected generations immutable and retain the operation records for audit and retry lookups. Ensure recovery operators can read the archive and its catalog while the source Server is unavailable. Before pruning a generation, confirm a separately stored copy has been independently verified, stop the Server, and confirm the generation is idle. Use the offline backup script for an offline window or an existing scheduled workflow. [Operations runbook](operations.md#scheduled-off-host-backup)
+Keep selected generations immutable and retain the operation records for audit and retry lookups. Ensure recovery operators can read the archive and its catalog while the source Server is unavailable. Before pruning a generation, confirm a separately stored copy has been independently verified, stop the Server, and confirm the generation is idle. [Backup scheduling](operations.md#scheduled-off-host-backup)
 
 From the recovery environment, use the archived operation records to list available candidates, even while the source Server is stopped. The columns contain the backup ID and last verification time. Choose the desired recovery point and verify its image before restoring it.
 
@@ -100,16 +105,14 @@ backup_id=REPLACE_WITH_VERIFIED_BACKUP_ID
 generation="$archive/backups/$backup_id"
 docker volume create flashlight-restored
 
-docker run --rm \
+docker run --rm --entrypoint /usr/local/bin/flashlight-verify-backup \
   --mount "type=bind,source=$generation,target=/archive,readonly" \
-  --env FLASHLIGHT_OPERATION=verify-backup \
   --env FLASHLIGHT_BACKUP_DIR=/archive \
   "$image"
 
-docker run --rm \
+docker run --rm --entrypoint /usr/local/bin/flashlight-restore \
   --mount "type=bind,source=$generation,target=/archive,readonly" \
   --mount type=volume,source=flashlight-restored,target=/data \
-  --env FLASHLIGHT_OPERATION=restore \
   --env FLASHLIGHT_BACKUP_DIR=/archive \
   "$image"
 ```

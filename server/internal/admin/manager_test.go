@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
 const (
@@ -18,9 +20,12 @@ const (
 )
 
 type testBackend struct {
-	backup  func(context.Context, string) error
-	verify  func(context.Context, string) (BackupInfo, error)
-	compact func(context.Context) (CompactionResult, error)
+	backup      func(context.Context, string) error
+	verify      func(context.Context, string) (BackupInfo, error)
+	compact     func(context.Context) (CompactionResult, error)
+	createIndex func(context.Context, document.IndexDefinition) error
+	rebuild     func(context.Context, string, string) error
+	dropIndex   func(context.Context, string, string) error
 }
 
 func (b testBackend) Backup(ctx context.Context, path string) error {
@@ -31,6 +36,15 @@ func (b testBackend) VerifyBackup(ctx context.Context, path string) (BackupInfo,
 }
 func (b testBackend) Compact(ctx context.Context) (CompactionResult, error) {
 	return b.compact(ctx)
+}
+func (b testBackend) CreateIndex(ctx context.Context, index document.IndexDefinition) error {
+	return b.createIndex(ctx, index)
+}
+func (b testBackend) RebuildIndex(ctx context.Context, collection, name string) error {
+	return b.rebuild(ctx, collection, name)
+}
+func (b testBackend) DropIndex(ctx context.Context, collection, name string) error {
+	return b.dropIndex(ctx, collection, name)
 }
 
 func openTestManager(t *testing.T, dir string, backend Backend) *Manager {
@@ -170,6 +184,91 @@ func TestMaintenanceBackupIdempotencyCatalogAndRestart(t *testing.T) {
 	}
 	if backups, _, err := m.ListBackups("", 1); err != nil || len(backups) != 0 {
 		t.Fatalf("pruned archive was still listed: %+v, %v", backups, err)
+	}
+}
+
+func TestIndexRequestPersistsOrderedDefinitionAndIdempotency(t *testing.T) {
+	dir := t.TempDir()
+	definition := document.IndexDefinition{
+		Collection: "orders", Name: "by-customer-and-total",
+		Fields: []document.IndexField{
+			{Path: []string{"customer", "id"}, Type: document.StringField},
+			{Path: []string{"total"}, Type: document.Int64Field},
+		},
+	}
+	release := make(chan struct{})
+	var executions atomic.Int32
+	backend := testBackend{createIndex: func(ctx context.Context, index document.IndexDefinition) error {
+		executions.Add(1)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-release:
+			if !equalIndex(&index, &definition) {
+				t.Errorf("backend received changed index: %+v", index)
+			}
+			return nil
+		}
+	}}
+	m := openTestManager(t, dir, backend)
+	input := copyIndex(&definition)
+	started, err := m.StartIndex(KindCreateIndex, "create", *input, actor)
+	if err != nil || started.State != StateRunning || !equalIndex(started.Index, &definition) {
+		t.Fatalf("unexpected index acknowledgement: %+v, %v", started, err)
+	}
+	started.Index.Fields[1].Path[0] = "changed-result"
+	input.Fields[0].Path[0] = "changed-input"
+	retry, err := m.StartIndex(KindCreateIndex, "create", definition, actor)
+	if err != nil || retry.ID != started.ID || !equalIndex(retry.Index, &definition) {
+		t.Fatalf("unexpected index retry: %+v, %v", retry, err)
+	}
+	reordered := copyIndex(&definition)
+	reordered.Fields[0], reordered.Fields[1] = reordered.Fields[1], reordered.Fields[0]
+	if _, err := m.StartIndex(KindCreateIndex, "create", *reordered, actor); !errors.Is(err, ErrConflict) {
+		t.Fatalf("reordered fields should conflict, got %v", err)
+	}
+	if _, err := m.Start(KindBackup, "create", "", actor); !errors.Is(err, ErrConflict) {
+		t.Fatalf("same request ID for backup should conflict, got %v", err)
+	}
+	if _, err := m.Start(KindBackup, "backup", "", actor); !errors.Is(err, ErrBusy) {
+		t.Fatalf("backup during index creation should be busy, got %v", err)
+	}
+	close(release)
+	if result := waitTestOperation(t, m, started.ID); result.State != StateSucceeded || !equalIndex(result.Index, &definition) {
+		t.Fatalf("unexpected terminal index record %+v", result)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m = openTestManager(t, dir, backend)
+	retry, err = m.StartIndex(KindCreateIndex, "create", definition, actor)
+	if err != nil || retry.ID != started.ID || retry.State != StateSucceeded || executions.Load() != 1 {
+		t.Fatalf("restarted index operation was not idempotent: %+v, %v", retry, err)
+	}
+}
+
+func TestLargestEscapedIndexRequestCanReopen(t *testing.T) {
+	dir := t.TempDir()
+	m := openTestManager(t, dir, testBackend{createIndex: func(context.Context, document.IndexDefinition) error { return nil }})
+	definition := document.IndexDefinition{Collection: "orders", Name: "escaped"}
+	for _, prefix := range []string{"<", ">", "&", "\x00"} {
+		definition.Fields = append(definition.Fields, document.IndexField{
+			Path: []string{strings.Repeat(prefix, document.MaxFieldPathBytes)}, Type: document.StringField,
+		})
+	}
+	operator := strings.Repeat("<", 2048)
+	started, err := m.StartIndex(KindCreateIndex, "large", definition, operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTestOperation(t, m, started.ID)
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m = openTestManager(t, dir, testBackend{})
+	result, err := m.Get(started.ID)
+	if err != nil || result.State != StateSucceeded || !equalIndex(result.Index, &definition) {
+		t.Fatalf("escaped index request did not survive restart: %v", err)
 	}
 }
 

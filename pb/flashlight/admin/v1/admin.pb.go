@@ -78,6 +78,9 @@ const (
 	OperationKind_OPERATION_KIND_BACKUP        OperationKind = 1
 	OperationKind_OPERATION_KIND_VERIFY_BACKUP OperationKind = 2
 	OperationKind_OPERATION_KIND_COMPACTION    OperationKind = 3
+	OperationKind_OPERATION_KIND_CREATE_INDEX  OperationKind = 4
+	OperationKind_OPERATION_KIND_REBUILD_INDEX OperationKind = 5
+	OperationKind_OPERATION_KIND_DROP_INDEX    OperationKind = 6
 )
 
 // Enum value maps for OperationKind.
@@ -87,12 +90,18 @@ var (
 		1: "OPERATION_KIND_BACKUP",
 		2: "OPERATION_KIND_VERIFY_BACKUP",
 		3: "OPERATION_KIND_COMPACTION",
+		4: "OPERATION_KIND_CREATE_INDEX",
+		5: "OPERATION_KIND_REBUILD_INDEX",
+		6: "OPERATION_KIND_DROP_INDEX",
 	}
 	OperationKind_value = map[string]int32{
 		"OPERATION_KIND_UNSPECIFIED":   0,
 		"OPERATION_KIND_BACKUP":        1,
 		"OPERATION_KIND_VERIFY_BACKUP": 2,
 		"OPERATION_KIND_COMPACTION":    3,
+		"OPERATION_KIND_CREATE_INDEX":  4,
+		"OPERATION_KIND_REBUILD_INDEX": 5,
+		"OPERATION_KIND_DROP_INDEX":    6,
 	}
 )
 
@@ -131,7 +140,7 @@ const (
 	OperationState_OPERATION_STATE_SUCCEEDED   OperationState = 2
 	OperationState_OPERATION_STATE_FAILED      OperationState = 3
 	// The process stopped before recording a definitive result. Inspect the
-	// target backup or current storage state before attempting recovery.
+	// current state of the target before attempting recovery.
 	OperationState_OPERATION_STATE_INTERRUPTED OperationState = 4
 )
 
@@ -546,6 +555,311 @@ func (x *IndexField) GetType() IndexFieldType {
 	return IndexFieldType_INDEX_FIELD_TYPE_UNSPECIFIED
 }
 
+type StartIndexCreationRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. Repeat the same ID and inputs to retrieve an accepted operation.
+	RequestId     string           `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Index         *IndexDefinition `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexCreationRequest) Reset() {
+	*x = StartIndexCreationRequest{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexCreationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexCreationRequest) ProtoMessage() {}
+
+func (x *StartIndexCreationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexCreationRequest.ProtoReflect.Descriptor instead.
+func (*StartIndexCreationRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *StartIndexCreationRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *StartIndexCreationRequest) GetIndex() *IndexDefinition {
+	if x != nil {
+		return x.Index
+	}
+	return nil
+}
+
+type StartIndexCreationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     *Operation             `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexCreationResponse) Reset() {
+	*x = StartIndexCreationResponse{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexCreationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexCreationResponse) ProtoMessage() {}
+
+func (x *StartIndexCreationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexCreationResponse.ProtoReflect.Descriptor instead.
+func (*StartIndexCreationResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StartIndexCreationResponse) GetOperation() *Operation {
+	if x != nil {
+		return x.Operation
+	}
+	return nil
+}
+
+type StartIndexRebuildRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Collection    string                 `protobuf:"bytes,2,opt,name=collection,proto3" json:"collection,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexRebuildRequest) Reset() {
+	*x = StartIndexRebuildRequest{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexRebuildRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexRebuildRequest) ProtoMessage() {}
+
+func (x *StartIndexRebuildRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexRebuildRequest.ProtoReflect.Descriptor instead.
+func (*StartIndexRebuildRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *StartIndexRebuildRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *StartIndexRebuildRequest) GetCollection() string {
+	if x != nil {
+		return x.Collection
+	}
+	return ""
+}
+
+func (x *StartIndexRebuildRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type StartIndexRebuildResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     *Operation             `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexRebuildResponse) Reset() {
+	*x = StartIndexRebuildResponse{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexRebuildResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexRebuildResponse) ProtoMessage() {}
+
+func (x *StartIndexRebuildResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexRebuildResponse.ProtoReflect.Descriptor instead.
+func (*StartIndexRebuildResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *StartIndexRebuildResponse) GetOperation() *Operation {
+	if x != nil {
+		return x.Operation
+	}
+	return nil
+}
+
+type StartIndexDropRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Collection    string                 `protobuf:"bytes,2,opt,name=collection,proto3" json:"collection,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexDropRequest) Reset() {
+	*x = StartIndexDropRequest{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexDropRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexDropRequest) ProtoMessage() {}
+
+func (x *StartIndexDropRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexDropRequest.ProtoReflect.Descriptor instead.
+func (*StartIndexDropRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *StartIndexDropRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *StartIndexDropRequest) GetCollection() string {
+	if x != nil {
+		return x.Collection
+	}
+	return ""
+}
+
+func (x *StartIndexDropRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type StartIndexDropResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     *Operation             `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartIndexDropResponse) Reset() {
+	*x = StartIndexDropResponse{}
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartIndexDropResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartIndexDropResponse) ProtoMessage() {}
+
+func (x *StartIndexDropResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartIndexDropResponse.ProtoReflect.Descriptor instead.
+func (*StartIndexDropResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *StartIndexDropResponse) GetOperation() *Operation {
+	if x != nil {
+		return x.Operation
+	}
+	return nil
+}
+
 type StartBackupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. Repeat the same ID and inputs to retrieve an accepted operation.
@@ -556,7 +870,7 @@ type StartBackupRequest struct {
 
 func (x *StartBackupRequest) Reset() {
 	*x = StartBackupRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[6]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -568,7 +882,7 @@ func (x *StartBackupRequest) String() string {
 func (*StartBackupRequest) ProtoMessage() {}
 
 func (x *StartBackupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[6]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -581,7 +895,7 @@ func (x *StartBackupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBackupRequest.ProtoReflect.Descriptor instead.
 func (*StartBackupRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{6}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StartBackupRequest) GetRequestId() string {
@@ -600,7 +914,7 @@ type StartBackupResponse struct {
 
 func (x *StartBackupResponse) Reset() {
 	*x = StartBackupResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[7]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -612,7 +926,7 @@ func (x *StartBackupResponse) String() string {
 func (*StartBackupResponse) ProtoMessage() {}
 
 func (x *StartBackupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[7]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -625,7 +939,7 @@ func (x *StartBackupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBackupResponse.ProtoReflect.Descriptor instead.
 func (*StartBackupResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{7}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StartBackupResponse) GetOperation() *Operation {
@@ -645,7 +959,7 @@ type StartBackupVerificationRequest struct {
 
 func (x *StartBackupVerificationRequest) Reset() {
 	*x = StartBackupVerificationRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[8]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +971,7 @@ func (x *StartBackupVerificationRequest) String() string {
 func (*StartBackupVerificationRequest) ProtoMessage() {}
 
 func (x *StartBackupVerificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[8]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +984,7 @@ func (x *StartBackupVerificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBackupVerificationRequest.ProtoReflect.Descriptor instead.
 func (*StartBackupVerificationRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{8}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StartBackupVerificationRequest) GetRequestId() string {
@@ -696,7 +1010,7 @@ type StartBackupVerificationResponse struct {
 
 func (x *StartBackupVerificationResponse) Reset() {
 	*x = StartBackupVerificationResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[9]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +1022,7 @@ func (x *StartBackupVerificationResponse) String() string {
 func (*StartBackupVerificationResponse) ProtoMessage() {}
 
 func (x *StartBackupVerificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[9]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +1035,7 @@ func (x *StartBackupVerificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBackupVerificationResponse.ProtoReflect.Descriptor instead.
 func (*StartBackupVerificationResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{9}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StartBackupVerificationResponse) GetOperation() *Operation {
@@ -742,7 +1056,7 @@ type ListBackupsRequest struct {
 
 func (x *ListBackupsRequest) Reset() {
 	*x = ListBackupsRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[10]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -754,7 +1068,7 @@ func (x *ListBackupsRequest) String() string {
 func (*ListBackupsRequest) ProtoMessage() {}
 
 func (x *ListBackupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[10]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +1081,7 @@ func (x *ListBackupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBackupsRequest.ProtoReflect.Descriptor instead.
 func (*ListBackupsRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{10}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListBackupsRequest) GetPageSize() uint32 {
@@ -794,7 +1108,7 @@ type ListBackupsResponse struct {
 
 func (x *ListBackupsResponse) Reset() {
 	*x = ListBackupsResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[11]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +1120,7 @@ func (x *ListBackupsResponse) String() string {
 func (*ListBackupsResponse) ProtoMessage() {}
 
 func (x *ListBackupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[11]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +1133,7 @@ func (x *ListBackupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBackupsResponse.ProtoReflect.Descriptor instead.
 func (*ListBackupsResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{11}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListBackupsResponse) GetBackups() []*Backup {
@@ -850,7 +1164,7 @@ type Backup struct {
 
 func (x *Backup) Reset() {
 	*x = Backup{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[12]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -862,7 +1176,7 @@ func (x *Backup) String() string {
 func (*Backup) ProtoMessage() {}
 
 func (x *Backup) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[12]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -875,7 +1189,7 @@ func (x *Backup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Backup.ProtoReflect.Descriptor instead.
 func (*Backup) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{12}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Backup) GetId() string {
@@ -922,7 +1236,7 @@ type StartCompactionRequest struct {
 
 func (x *StartCompactionRequest) Reset() {
 	*x = StartCompactionRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[13]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -934,7 +1248,7 @@ func (x *StartCompactionRequest) String() string {
 func (*StartCompactionRequest) ProtoMessage() {}
 
 func (x *StartCompactionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[13]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -947,7 +1261,7 @@ func (x *StartCompactionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCompactionRequest.ProtoReflect.Descriptor instead.
 func (*StartCompactionRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{13}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StartCompactionRequest) GetRequestId() string {
@@ -966,7 +1280,7 @@ type StartCompactionResponse struct {
 
 func (x *StartCompactionResponse) Reset() {
 	*x = StartCompactionResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[14]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -978,7 +1292,7 @@ func (x *StartCompactionResponse) String() string {
 func (*StartCompactionResponse) ProtoMessage() {}
 
 func (x *StartCompactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[14]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -991,7 +1305,7 @@ func (x *StartCompactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCompactionResponse.ProtoReflect.Descriptor instead.
 func (*StartCompactionResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{14}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StartCompactionResponse) GetOperation() *Operation {
@@ -1010,7 +1324,7 @@ type GetOperationRequest struct {
 
 func (x *GetOperationRequest) Reset() {
 	*x = GetOperationRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[15]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1022,7 +1336,7 @@ func (x *GetOperationRequest) String() string {
 func (*GetOperationRequest) ProtoMessage() {}
 
 func (x *GetOperationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[15]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1035,7 +1349,7 @@ func (x *GetOperationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOperationRequest.ProtoReflect.Descriptor instead.
 func (*GetOperationRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{15}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetOperationRequest) GetOperationId() string {
@@ -1054,7 +1368,7 @@ type GetOperationResponse struct {
 
 func (x *GetOperationResponse) Reset() {
 	*x = GetOperationResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[16]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1066,7 +1380,7 @@ func (x *GetOperationResponse) String() string {
 func (*GetOperationResponse) ProtoMessage() {}
 
 func (x *GetOperationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[16]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1079,7 +1393,7 @@ func (x *GetOperationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOperationResponse.ProtoReflect.Descriptor instead.
 func (*GetOperationResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{16}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetOperationResponse) GetOperation() *Operation {
@@ -1100,7 +1414,7 @@ type ListOperationsRequest struct {
 
 func (x *ListOperationsRequest) Reset() {
 	*x = ListOperationsRequest{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[17]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1426,7 @@ func (x *ListOperationsRequest) String() string {
 func (*ListOperationsRequest) ProtoMessage() {}
 
 func (x *ListOperationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[17]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1439,7 @@ func (x *ListOperationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperationsRequest.ProtoReflect.Descriptor instead.
 func (*ListOperationsRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{17}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListOperationsRequest) GetPageSize() uint32 {
@@ -1152,7 +1466,7 @@ type ListOperationsResponse struct {
 
 func (x *ListOperationsResponse) Reset() {
 	*x = ListOperationsResponse{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[18]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1164,7 +1478,7 @@ func (x *ListOperationsResponse) String() string {
 func (*ListOperationsResponse) ProtoMessage() {}
 
 func (x *ListOperationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[18]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1177,7 +1491,7 @@ func (x *ListOperationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOperationsResponse.ProtoReflect.Descriptor instead.
 func (*ListOperationsResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{18}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListOperationsResponse) GetOperations() []*Operation {
@@ -1211,14 +1525,16 @@ type Operation struct {
 	//	*Operation_Compaction
 	Result isOperation_Result `protobuf_oneof:"result"`
 	// Verified URI identity of the operator who requested the operation.
-	Actor         string `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`
+	Actor string `protobuf:"bytes,11,opt,name=actor,proto3" json:"actor,omitempty"`
+	// Target of an index operation. Fields are present for creation requests.
+	Index         *IndexDefinition `protobuf:"bytes,12,opt,name=index,proto3" json:"index,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Operation) Reset() {
 	*x = Operation{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[19]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1230,7 +1546,7 @@ func (x *Operation) String() string {
 func (*Operation) ProtoMessage() {}
 
 func (x *Operation) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[19]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1243,7 +1559,7 @@ func (x *Operation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Operation.ProtoReflect.Descriptor instead.
 func (*Operation) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{19}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Operation) GetId() string {
@@ -1334,6 +1650,13 @@ func (x *Operation) GetActor() string {
 	return ""
 }
 
+func (x *Operation) GetIndex() *IndexDefinition {
+	if x != nil {
+		return x.Index
+	}
+	return nil
+}
+
 type isOperation_Result interface {
 	isOperation_Result()
 }
@@ -1361,7 +1684,7 @@ type CompactionResult struct {
 
 func (x *CompactionResult) Reset() {
 	*x = CompactionResult{}
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[20]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1373,7 +1696,7 @@ func (x *CompactionResult) String() string {
 func (*CompactionResult) ProtoMessage() {}
 
 func (x *CompactionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[20]
+	mi := &file_flashlight_admin_v1_admin_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1386,7 +1709,7 @@ func (x *CompactionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactionResult.ProtoReflect.Descriptor instead.
 func (*CompactionResult) Descriptor() ([]byte, []int) {
-	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{20}
+	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CompactionResult) GetUnlinkedBytes() int64 {
@@ -1437,7 +1760,31 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"IndexField\x12\x12\n" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x127\n" +
-	"\x04type\x18\x02 \x01(\x0e2#.flashlight.admin.v1.IndexFieldTypeR\x04type\"3\n" +
+	"\x04type\x18\x02 \x01(\x0e2#.flashlight.admin.v1.IndexFieldTypeR\x04type\"v\n" +
+	"\x19StartIndexCreationRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12:\n" +
+	"\x05index\x18\x02 \x01(\v2$.flashlight.admin.v1.IndexDefinitionR\x05index\"Z\n" +
+	"\x1aStartIndexCreationResponse\x12<\n" +
+	"\toperation\x18\x01 \x01(\v2\x1e.flashlight.admin.v1.OperationR\toperation\"m\n" +
+	"\x18StartIndexRebuildRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1e\n" +
+	"\n" +
+	"collection\x18\x02 \x01(\tR\n" +
+	"collection\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"Y\n" +
+	"\x19StartIndexRebuildResponse\x12<\n" +
+	"\toperation\x18\x01 \x01(\v2\x1e.flashlight.admin.v1.OperationR\toperation\"j\n" +
+	"\x15StartIndexDropRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1e\n" +
+	"\n" +
+	"collection\x18\x02 \x01(\tR\n" +
+	"collection\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"V\n" +
+	"\x16StartIndexDropResponse\x12<\n" +
+	"\toperation\x18\x01 \x01(\v2\x1e.flashlight.admin.v1.OperationR\toperation\"3\n" +
 	"\x12StartBackupRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"S\n" +
@@ -1481,7 +1828,7 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2\x1e.flashlight.admin.v1.OperationR\n" +
 	"operations\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x81\x04\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xbd\x04\n" +
 	"\tOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1500,7 +1847,8 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"compaction\x18\n" +
 	" \x01(\v2%.flashlight.admin.v1.CompactionResultH\x00R\n" +
 	"compaction\x12\x14\n" +
-	"\x05actor\x18\v \x01(\tR\x05actorB\b\n" +
+	"\x05actor\x18\v \x01(\tR\x05actor\x12:\n" +
+	"\x05index\x18\f \x01(\v2$.flashlight.admin.v1.IndexDefinitionR\x05indexB\b\n" +
 	"\x06result\"t\n" +
 	"\x10CompactionResult\x12%\n" +
 	"\x0eunlinked_bytes\x18\x01 \x01(\x03R\runlinkedBytes\x129\n" +
@@ -1508,21 +1856,27 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"\x0eIndexFieldType\x12 \n" +
 	"\x1cINDEX_FIELD_TYPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17INDEX_FIELD_TYPE_STRING\x10\x01\x12\x1a\n" +
-	"\x16INDEX_FIELD_TYPE_INT64\x10\x02*\x8b\x01\n" +
+	"\x16INDEX_FIELD_TYPE_INT64\x10\x02*\xed\x01\n" +
 	"\rOperationKind\x12\x1e\n" +
 	"\x1aOPERATION_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_KIND_BACKUP\x10\x01\x12 \n" +
 	"\x1cOPERATION_KIND_VERIFY_BACKUP\x10\x02\x12\x1d\n" +
-	"\x19OPERATION_KIND_COMPACTION\x10\x03*\xaa\x01\n" +
+	"\x19OPERATION_KIND_COMPACTION\x10\x03\x12\x1f\n" +
+	"\x1bOPERATION_KIND_CREATE_INDEX\x10\x04\x12 \n" +
+	"\x1cOPERATION_KIND_REBUILD_INDEX\x10\x05\x12\x1d\n" +
+	"\x19OPERATION_KIND_DROP_INDEX\x10\x06*\xaa\x01\n" +
 	"\x0eOperationState\x12\x1f\n" +
 	"\x1bOPERATION_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17OPERATION_STATE_RUNNING\x10\x01\x12\x1d\n" +
 	"\x19OPERATION_STATE_SUCCEEDED\x10\x02\x12\x1a\n" +
 	"\x16OPERATION_STATE_FAILED\x10\x03\x12\x1f\n" +
-	"\x1bOPERATION_STATE_INTERRUPTED\x10\x042\xe7\x06\n" +
+	"\x1bOPERATION_STATE_INTERRUPTED\x10\x042\xbd\t\n" +
 	"\fAdminService\x12l\n" +
 	"\x0fGetServerStatus\x12+.flashlight.admin.v1.GetServerStatusRequest\x1a,.flashlight.admin.v1.GetServerStatusResponse\x12`\n" +
-	"\vListIndexes\x12'.flashlight.admin.v1.ListIndexesRequest\x1a(.flashlight.admin.v1.ListIndexesResponse\x12`\n" +
+	"\vListIndexes\x12'.flashlight.admin.v1.ListIndexesRequest\x1a(.flashlight.admin.v1.ListIndexesResponse\x12u\n" +
+	"\x12StartIndexCreation\x12..flashlight.admin.v1.StartIndexCreationRequest\x1a/.flashlight.admin.v1.StartIndexCreationResponse\x12r\n" +
+	"\x11StartIndexRebuild\x12-.flashlight.admin.v1.StartIndexRebuildRequest\x1a..flashlight.admin.v1.StartIndexRebuildResponse\x12i\n" +
+	"\x0eStartIndexDrop\x12*.flashlight.admin.v1.StartIndexDropRequest\x1a+.flashlight.admin.v1.StartIndexDropResponse\x12`\n" +
 	"\vStartBackup\x12'.flashlight.admin.v1.StartBackupRequest\x1a(.flashlight.admin.v1.StartBackupResponse\x12\x84\x01\n" +
 	"\x17StartBackupVerification\x123.flashlight.admin.v1.StartBackupVerificationRequest\x1a4.flashlight.admin.v1.StartBackupVerificationResponse\x12`\n" +
 	"\vListBackups\x12'.flashlight.admin.v1.ListBackupsRequest\x1a(.flashlight.admin.v1.ListBackupsResponse\x12l\n" +
@@ -1545,7 +1899,7 @@ func file_flashlight_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_flashlight_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_flashlight_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_flashlight_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_flashlight_admin_v1_admin_proto_goTypes = []any{
 	(IndexFieldType)(0),                     // 0: flashlight.admin.v1.IndexFieldType
 	(OperationKind)(0),                      // 1: flashlight.admin.v1.OperationKind
@@ -1556,62 +1910,79 @@ var file_flashlight_admin_v1_admin_proto_goTypes = []any{
 	(*ListIndexesResponse)(nil),             // 6: flashlight.admin.v1.ListIndexesResponse
 	(*IndexDefinition)(nil),                 // 7: flashlight.admin.v1.IndexDefinition
 	(*IndexField)(nil),                      // 8: flashlight.admin.v1.IndexField
-	(*StartBackupRequest)(nil),              // 9: flashlight.admin.v1.StartBackupRequest
-	(*StartBackupResponse)(nil),             // 10: flashlight.admin.v1.StartBackupResponse
-	(*StartBackupVerificationRequest)(nil),  // 11: flashlight.admin.v1.StartBackupVerificationRequest
-	(*StartBackupVerificationResponse)(nil), // 12: flashlight.admin.v1.StartBackupVerificationResponse
-	(*ListBackupsRequest)(nil),              // 13: flashlight.admin.v1.ListBackupsRequest
-	(*ListBackupsResponse)(nil),             // 14: flashlight.admin.v1.ListBackupsResponse
-	(*Backup)(nil),                          // 15: flashlight.admin.v1.Backup
-	(*StartCompactionRequest)(nil),          // 16: flashlight.admin.v1.StartCompactionRequest
-	(*StartCompactionResponse)(nil),         // 17: flashlight.admin.v1.StartCompactionResponse
-	(*GetOperationRequest)(nil),             // 18: flashlight.admin.v1.GetOperationRequest
-	(*GetOperationResponse)(nil),            // 19: flashlight.admin.v1.GetOperationResponse
-	(*ListOperationsRequest)(nil),           // 20: flashlight.admin.v1.ListOperationsRequest
-	(*ListOperationsResponse)(nil),          // 21: flashlight.admin.v1.ListOperationsResponse
-	(*Operation)(nil),                       // 22: flashlight.admin.v1.Operation
-	(*CompactionResult)(nil),                // 23: flashlight.admin.v1.CompactionResult
-	(*timestamppb.Timestamp)(nil),           // 24: google.protobuf.Timestamp
+	(*StartIndexCreationRequest)(nil),       // 9: flashlight.admin.v1.StartIndexCreationRequest
+	(*StartIndexCreationResponse)(nil),      // 10: flashlight.admin.v1.StartIndexCreationResponse
+	(*StartIndexRebuildRequest)(nil),        // 11: flashlight.admin.v1.StartIndexRebuildRequest
+	(*StartIndexRebuildResponse)(nil),       // 12: flashlight.admin.v1.StartIndexRebuildResponse
+	(*StartIndexDropRequest)(nil),           // 13: flashlight.admin.v1.StartIndexDropRequest
+	(*StartIndexDropResponse)(nil),          // 14: flashlight.admin.v1.StartIndexDropResponse
+	(*StartBackupRequest)(nil),              // 15: flashlight.admin.v1.StartBackupRequest
+	(*StartBackupResponse)(nil),             // 16: flashlight.admin.v1.StartBackupResponse
+	(*StartBackupVerificationRequest)(nil),  // 17: flashlight.admin.v1.StartBackupVerificationRequest
+	(*StartBackupVerificationResponse)(nil), // 18: flashlight.admin.v1.StartBackupVerificationResponse
+	(*ListBackupsRequest)(nil),              // 19: flashlight.admin.v1.ListBackupsRequest
+	(*ListBackupsResponse)(nil),             // 20: flashlight.admin.v1.ListBackupsResponse
+	(*Backup)(nil),                          // 21: flashlight.admin.v1.Backup
+	(*StartCompactionRequest)(nil),          // 22: flashlight.admin.v1.StartCompactionRequest
+	(*StartCompactionResponse)(nil),         // 23: flashlight.admin.v1.StartCompactionResponse
+	(*GetOperationRequest)(nil),             // 24: flashlight.admin.v1.GetOperationRequest
+	(*GetOperationResponse)(nil),            // 25: flashlight.admin.v1.GetOperationResponse
+	(*ListOperationsRequest)(nil),           // 26: flashlight.admin.v1.ListOperationsRequest
+	(*ListOperationsResponse)(nil),          // 27: flashlight.admin.v1.ListOperationsResponse
+	(*Operation)(nil),                       // 28: flashlight.admin.v1.Operation
+	(*CompactionResult)(nil),                // 29: flashlight.admin.v1.CompactionResult
+	(*timestamppb.Timestamp)(nil),           // 30: google.protobuf.Timestamp
 }
 var file_flashlight_admin_v1_admin_proto_depIdxs = []int32{
 	7,  // 0: flashlight.admin.v1.ListIndexesResponse.indexes:type_name -> flashlight.admin.v1.IndexDefinition
 	8,  // 1: flashlight.admin.v1.IndexDefinition.fields:type_name -> flashlight.admin.v1.IndexField
 	0,  // 2: flashlight.admin.v1.IndexField.type:type_name -> flashlight.admin.v1.IndexFieldType
-	22, // 3: flashlight.admin.v1.StartBackupResponse.operation:type_name -> flashlight.admin.v1.Operation
-	22, // 4: flashlight.admin.v1.StartBackupVerificationResponse.operation:type_name -> flashlight.admin.v1.Operation
-	15, // 5: flashlight.admin.v1.ListBackupsResponse.backups:type_name -> flashlight.admin.v1.Backup
-	24, // 6: flashlight.admin.v1.Backup.created_at:type_name -> google.protobuf.Timestamp
-	24, // 7: flashlight.admin.v1.Backup.verified_at:type_name -> google.protobuf.Timestamp
-	22, // 8: flashlight.admin.v1.StartCompactionResponse.operation:type_name -> flashlight.admin.v1.Operation
-	22, // 9: flashlight.admin.v1.GetOperationResponse.operation:type_name -> flashlight.admin.v1.Operation
-	22, // 10: flashlight.admin.v1.ListOperationsResponse.operations:type_name -> flashlight.admin.v1.Operation
-	1,  // 11: flashlight.admin.v1.Operation.kind:type_name -> flashlight.admin.v1.OperationKind
-	2,  // 12: flashlight.admin.v1.Operation.state:type_name -> flashlight.admin.v1.OperationState
-	24, // 13: flashlight.admin.v1.Operation.started_at:type_name -> google.protobuf.Timestamp
-	24, // 14: flashlight.admin.v1.Operation.finished_at:type_name -> google.protobuf.Timestamp
-	15, // 15: flashlight.admin.v1.Operation.backup:type_name -> flashlight.admin.v1.Backup
-	23, // 16: flashlight.admin.v1.Operation.compaction:type_name -> flashlight.admin.v1.CompactionResult
-	3,  // 17: flashlight.admin.v1.AdminService.GetServerStatus:input_type -> flashlight.admin.v1.GetServerStatusRequest
-	5,  // 18: flashlight.admin.v1.AdminService.ListIndexes:input_type -> flashlight.admin.v1.ListIndexesRequest
-	9,  // 19: flashlight.admin.v1.AdminService.StartBackup:input_type -> flashlight.admin.v1.StartBackupRequest
-	11, // 20: flashlight.admin.v1.AdminService.StartBackupVerification:input_type -> flashlight.admin.v1.StartBackupVerificationRequest
-	13, // 21: flashlight.admin.v1.AdminService.ListBackups:input_type -> flashlight.admin.v1.ListBackupsRequest
-	16, // 22: flashlight.admin.v1.AdminService.StartCompaction:input_type -> flashlight.admin.v1.StartCompactionRequest
-	18, // 23: flashlight.admin.v1.AdminService.GetOperation:input_type -> flashlight.admin.v1.GetOperationRequest
-	20, // 24: flashlight.admin.v1.AdminService.ListOperations:input_type -> flashlight.admin.v1.ListOperationsRequest
-	4,  // 25: flashlight.admin.v1.AdminService.GetServerStatus:output_type -> flashlight.admin.v1.GetServerStatusResponse
-	6,  // 26: flashlight.admin.v1.AdminService.ListIndexes:output_type -> flashlight.admin.v1.ListIndexesResponse
-	10, // 27: flashlight.admin.v1.AdminService.StartBackup:output_type -> flashlight.admin.v1.StartBackupResponse
-	12, // 28: flashlight.admin.v1.AdminService.StartBackupVerification:output_type -> flashlight.admin.v1.StartBackupVerificationResponse
-	14, // 29: flashlight.admin.v1.AdminService.ListBackups:output_type -> flashlight.admin.v1.ListBackupsResponse
-	17, // 30: flashlight.admin.v1.AdminService.StartCompaction:output_type -> flashlight.admin.v1.StartCompactionResponse
-	19, // 31: flashlight.admin.v1.AdminService.GetOperation:output_type -> flashlight.admin.v1.GetOperationResponse
-	21, // 32: flashlight.admin.v1.AdminService.ListOperations:output_type -> flashlight.admin.v1.ListOperationsResponse
-	25, // [25:33] is the sub-list for method output_type
-	17, // [17:25] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	7,  // 3: flashlight.admin.v1.StartIndexCreationRequest.index:type_name -> flashlight.admin.v1.IndexDefinition
+	28, // 4: flashlight.admin.v1.StartIndexCreationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 5: flashlight.admin.v1.StartIndexRebuildResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 6: flashlight.admin.v1.StartIndexDropResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 7: flashlight.admin.v1.StartBackupResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 8: flashlight.admin.v1.StartBackupVerificationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	21, // 9: flashlight.admin.v1.ListBackupsResponse.backups:type_name -> flashlight.admin.v1.Backup
+	30, // 10: flashlight.admin.v1.Backup.created_at:type_name -> google.protobuf.Timestamp
+	30, // 11: flashlight.admin.v1.Backup.verified_at:type_name -> google.protobuf.Timestamp
+	28, // 12: flashlight.admin.v1.StartCompactionResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 13: flashlight.admin.v1.GetOperationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 14: flashlight.admin.v1.ListOperationsResponse.operations:type_name -> flashlight.admin.v1.Operation
+	1,  // 15: flashlight.admin.v1.Operation.kind:type_name -> flashlight.admin.v1.OperationKind
+	2,  // 16: flashlight.admin.v1.Operation.state:type_name -> flashlight.admin.v1.OperationState
+	30, // 17: flashlight.admin.v1.Operation.started_at:type_name -> google.protobuf.Timestamp
+	30, // 18: flashlight.admin.v1.Operation.finished_at:type_name -> google.protobuf.Timestamp
+	21, // 19: flashlight.admin.v1.Operation.backup:type_name -> flashlight.admin.v1.Backup
+	29, // 20: flashlight.admin.v1.Operation.compaction:type_name -> flashlight.admin.v1.CompactionResult
+	7,  // 21: flashlight.admin.v1.Operation.index:type_name -> flashlight.admin.v1.IndexDefinition
+	3,  // 22: flashlight.admin.v1.AdminService.GetServerStatus:input_type -> flashlight.admin.v1.GetServerStatusRequest
+	5,  // 23: flashlight.admin.v1.AdminService.ListIndexes:input_type -> flashlight.admin.v1.ListIndexesRequest
+	9,  // 24: flashlight.admin.v1.AdminService.StartIndexCreation:input_type -> flashlight.admin.v1.StartIndexCreationRequest
+	11, // 25: flashlight.admin.v1.AdminService.StartIndexRebuild:input_type -> flashlight.admin.v1.StartIndexRebuildRequest
+	13, // 26: flashlight.admin.v1.AdminService.StartIndexDrop:input_type -> flashlight.admin.v1.StartIndexDropRequest
+	15, // 27: flashlight.admin.v1.AdminService.StartBackup:input_type -> flashlight.admin.v1.StartBackupRequest
+	17, // 28: flashlight.admin.v1.AdminService.StartBackupVerification:input_type -> flashlight.admin.v1.StartBackupVerificationRequest
+	19, // 29: flashlight.admin.v1.AdminService.ListBackups:input_type -> flashlight.admin.v1.ListBackupsRequest
+	22, // 30: flashlight.admin.v1.AdminService.StartCompaction:input_type -> flashlight.admin.v1.StartCompactionRequest
+	24, // 31: flashlight.admin.v1.AdminService.GetOperation:input_type -> flashlight.admin.v1.GetOperationRequest
+	26, // 32: flashlight.admin.v1.AdminService.ListOperations:input_type -> flashlight.admin.v1.ListOperationsRequest
+	4,  // 33: flashlight.admin.v1.AdminService.GetServerStatus:output_type -> flashlight.admin.v1.GetServerStatusResponse
+	6,  // 34: flashlight.admin.v1.AdminService.ListIndexes:output_type -> flashlight.admin.v1.ListIndexesResponse
+	10, // 35: flashlight.admin.v1.AdminService.StartIndexCreation:output_type -> flashlight.admin.v1.StartIndexCreationResponse
+	12, // 36: flashlight.admin.v1.AdminService.StartIndexRebuild:output_type -> flashlight.admin.v1.StartIndexRebuildResponse
+	14, // 37: flashlight.admin.v1.AdminService.StartIndexDrop:output_type -> flashlight.admin.v1.StartIndexDropResponse
+	16, // 38: flashlight.admin.v1.AdminService.StartBackup:output_type -> flashlight.admin.v1.StartBackupResponse
+	18, // 39: flashlight.admin.v1.AdminService.StartBackupVerification:output_type -> flashlight.admin.v1.StartBackupVerificationResponse
+	20, // 40: flashlight.admin.v1.AdminService.ListBackups:output_type -> flashlight.admin.v1.ListBackupsResponse
+	23, // 41: flashlight.admin.v1.AdminService.StartCompaction:output_type -> flashlight.admin.v1.StartCompactionResponse
+	25, // 42: flashlight.admin.v1.AdminService.GetOperation:output_type -> flashlight.admin.v1.GetOperationResponse
+	27, // 43: flashlight.admin.v1.AdminService.ListOperations:output_type -> flashlight.admin.v1.ListOperationsResponse
+	33, // [33:44] is the sub-list for method output_type
+	22, // [22:33] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_admin_v1_admin_proto_init() }
@@ -1619,7 +1990,7 @@ func file_flashlight_admin_v1_admin_proto_init() {
 	if File_flashlight_admin_v1_admin_proto != nil {
 		return
 	}
-	file_flashlight_admin_v1_admin_proto_msgTypes[19].OneofWrappers = []any{
+	file_flashlight_admin_v1_admin_proto_msgTypes[25].OneofWrappers = []any{
 		(*Operation_Backup)(nil),
 		(*Operation_Compaction)(nil),
 	}
@@ -1629,7 +2000,7 @@ func file_flashlight_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flashlight_admin_v1_admin_proto_rawDesc), len(file_flashlight_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   21,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

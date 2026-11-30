@@ -145,9 +145,13 @@ func indexFieldValue(obj map[string]any, field document.IndexField) (document.Sc
 	}
 }
 
-func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key document.Key, oldBody, newBody []byte) error {
+func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key document.Key, oldBody, newBody []byte, pendingErr *error) error {
+	// Publication also takes the mutation gate, so this catalog stays stable
+	// through the foreground batch commit.
 	indexes := s.indexes[key.Collection]
-	if len(indexes) == 0 {
+	pending := s.pendingIndex
+	building := pending != nil && pending.err == nil && *pendingErr == nil && pending.index.definition.Collection == key.Collection
+	if len(indexes) == 0 && !building {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -170,15 +174,30 @@ func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key
 		if err != nil {
 			return err
 		}
-		if bytes.Equal(oldKey, newKey) {
-			continue
-		}
-		if len(oldKey) != 0 {
-			batch.Delete(oldKey)
-		}
-		if len(newKey) != 0 {
-			batch.Put(newKey, nil)
+		changeIndexEntry(batch, oldKey, newKey)
+	}
+	if building {
+		// An old value may violate a definition that has not been published.
+		// Replacing or deleting it must remain possible during the build.
+		oldKey, _ := pending.index.entryKey(oldObj, key.ID)
+		newKey, err := pending.index.entryKey(newObj, key.ID)
+		if err != nil {
+			*pendingErr = err
+		} else {
+			changeIndexEntry(batch, oldKey, newKey)
 		}
 	}
 	return nil
+}
+
+func changeIndexEntry(batch *tarp.WriteBatch, oldKey, newKey []byte) {
+	if bytes.Equal(oldKey, newKey) {
+		return
+	}
+	if len(oldKey) != 0 {
+		batch.Delete(oldKey)
+	}
+	if len(newKey) != 0 {
+		batch.Put(newKey, nil)
+	}
 }

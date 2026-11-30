@@ -33,21 +33,18 @@ func BenchmarkSelectiveCompoundQuery(b *testing.B) {
 			batch.Reset()
 		}
 	}
-	if err := applyIndexBatch(ctx, db, &batch); err != nil {
-		b.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		b.Fatal(err)
-	}
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := db.Apply(&batch); err != nil {
 		b.Fatal(err)
 	}
 	telemetry := metrics.New()
-	store, err := (Options{}).OpenExistingWithObserver(ctx, dir, telemetry)
+	store, err := newStore(ctx, db, dir, telemetry)
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { closeIndexedTestStore(b, store) })
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
+		b.Fatal(err)
+	}
 	service := document.NewService(store)
 	query := queryStatus("state-5")
 	query.NextRange = &document.QueryRange{
@@ -88,11 +85,9 @@ func BenchmarkIndexedApply(b *testing.B) {
 			dir := filepath.Join(b.TempDir(), "db")
 			store := openIndexedTestStore(b, ctx, dir)
 			if test.indexed {
-				closeIndexedTestStore(b, store)
-				if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+				if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 					b.Fatal(err)
 				}
-				store = openIndexedTestStore(b, ctx, dir)
 			}
 			service := document.NewService(store)
 			padding := strings.Repeat("a", 448)

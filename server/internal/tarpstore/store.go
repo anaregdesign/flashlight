@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,8 +33,11 @@ type Store struct {
 	apply    func(*tarp.WriteBatch) error
 	observer ApplyObserver
 
+	indexMu          sync.RWMutex
 	indexes          indexCatalog
 	indexDefinitions []document.IndexDefinition
+	indexJob         sync.Mutex
+	pendingIndex     *indexBuild // Protected by mutation.
 	mutation         chan struct{}
 	fenced           atomic.Bool
 	fenceSignal      chan struct{}
@@ -156,29 +160,17 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 		return nil, document.ErrUnavailable
 	}
 	waitStarted := time.Now()
-	var waitErr error
-	select {
-	case <-ctx.Done():
-		waitErr = ctx.Err()
-	case <-s.FenceSignal():
-		waitErr = document.ErrUnavailable
-	case s.mutation <- struct{}{}:
-		defer func() { <-s.mutation }()
-	}
+	waitErr := s.acquireMutation(ctx)
 	if s.observer != nil {
 		s.observer.ObserveApplyWait(time.Since(waitStarted))
 	}
 	if waitErr != nil {
 		return nil, waitErr
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if s.Fenced() {
-		return nil, document.ErrUnavailable
-	}
+	defer s.releaseMutation()
 
 	var batch tarp.WriteBatch
+	var pendingErr error
 	revisions := make([]document.Revision, 0, len(operations))
 	for _, op := range operations {
 		current, err := s.lookup(ctx, op.Key)
@@ -195,7 +187,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 		if op.Kind == document.Delete {
 			newBody = nil
 		}
-		if err := s.addIndexChanges(ctx, &batch, op.Key, current.Body, newBody); err != nil {
+		if err := s.addIndexChanges(ctx, &batch, op.Key, current.Body, newBody, &pendingErr); err != nil {
 			return nil, err
 		}
 
@@ -239,12 +231,38 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 	switch outcome {
 	case tarp.Committed:
+		if pendingErr != nil {
+			s.pendingIndex.err = pendingErr
+		}
 		return revisions, nil
 	case tarp.Unknown:
 		return nil, document.ErrUnknownCommit
 	default:
 		return nil, s.storageError(err)
 	}
+}
+
+func (s *Store) acquireMutation(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.FenceSignal():
+		return document.ErrUnavailable
+	case s.mutation <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		s.releaseMutation()
+		return err
+	}
+	if s.Fenced() {
+		s.releaseMutation()
+		return document.ErrUnavailable
+	}
+	return nil
+}
+
+func (s *Store) releaseMutation() {
+	<-s.mutation
 }
 
 func collectionPrefix(collection string) []byte {

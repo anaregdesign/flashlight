@@ -11,8 +11,8 @@ docker build --tag flashlight:local .
 image=flashlight:local
 docker volume create flashlight-data
 docker volume create flashlight-demo-tls
-docker run --rm --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=init "$image"
+docker run --rm --entrypoint /usr/local/bin/flashlight-init \
+  --mount type=volume,source=flashlight-data,target=/data "$image"
 
 docker run --rm --mount type=volume,source=flashlight-demo-tls,target=/tls \
   alpine:3.24 sh -ec '
@@ -35,7 +35,7 @@ docker run -d --restart on-failure:5 --name flashlight \
   "$image"
 ```
 
-The image sets `FLASHLIGHT_DATA_DIR=/data/db` and `FLASHLIGHT_OPERATION=serve`. Reuse the data volume when replacing the container. Pass environment variables to Docker with `--env` or `--env-file` before the image name and end each Flashlight invocation at the image name. Set `FLASHLIGHT_OPERATION` to select a maintenance operation. See the [configuration reference](docs/configuration.md) for all settings and the [mutual TLS setup](docs/mutual-tls.md) for authenticating applications and monitoring clients.
+The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. Reuse the data volume when replacing the container. Place Docker options such as `--env` and `--env-file` before the image name and end each invocation at the image name. See the [configuration reference](docs/configuration.md) and the [mutual TLS setup](docs/mutual-tls.md).
 
 ## API
 
@@ -72,30 +72,28 @@ When storage requires recovery, the Server fences the handle, stops accepting ne
 
 ## Administration
 
-Enable the Admin API with mutual TLS and a dedicated archive mount. Admin readers can inspect storage status, ready secondary indexes, operations, and verified backups. Admin operators can start online backup, backup verification, and full compaction. [Admin API setup and recovery](docs/admin.md)
+Enable the Admin API with mutual TLS and a dedicated archive mount. Admin readers can inspect storage status, ready secondary indexes, operations, and verified backups. Admin operators can create, rebuild, or drop secondary indexes and start backup, backup verification, and full compaction while the Server is running. [Admin API setup and recovery](docs/admin.md)
 
-## Offline backup and restore
+## Verify and restore a backup offline
 
-Pause dependent applications and stop Flashlight before backing up the database. Keep the backup directory immutable and restrict access to both the database and backup.
+Create a backup with `StartBackup`, wait for successful verification, and record its backup ID. The following commands verify a generation on the archive and recover it into a new volume. Set `image` to the release used to create the backup and `generation` to the directory for the recorded backup ID. Keep the archive mounted read-only during recovery.
 
 ```sh
-docker stop --time 30 flashlight
-docker run --rm --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=backup --env FLASHLIGHT_BACKUP_DIR=/data/backup "$image"
-docker start flashlight
-
-docker run --rm --mount type=volume,source=flashlight-data,target=/archive,readonly \
-  --env FLASHLIGHT_OPERATION=verify-backup --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image"
+generation=/srv/flashlight-admin/backups/RECORDED_BACKUP_ID
+docker run --rm --entrypoint /usr/local/bin/flashlight-verify-backup \
+  --mount "type=bind,source=$generation,target=/archive,readonly" \
+  --env FLASHLIGHT_BACKUP_DIR=/archive "$image"
 
 docker volume create flashlight-restored
-docker run --rm --mount type=volume,source=flashlight-data,target=/archive,readonly \
+docker run --rm --entrypoint /usr/local/bin/flashlight-restore \
+  --mount "type=bind,source=$generation,target=/archive,readonly" \
   --mount type=volume,source=flashlight-restored,target=/data \
-  --env FLASHLIGHT_OPERATION=restore --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image"
+  --env FLASHLIGHT_BACKUP_DIR=/archive "$image"
 ```
 
-This example uses the quickstart's image, container, and data volume. The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live storage key count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying. The [operations runbook](docs/operations.md#scheduled-off-host-backup) includes a reference schedule, stale-backup alert, and restore drill.
+The restore destination must be a new directory under an existing parent. `flashlight-verify-backup` reports the committed sequence and live storage key count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying. [Backup scheduling and restore drills](docs/operations.md#scheduled-off-host-backup)
 
-`restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `List` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
+`flashlight-restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `Query` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
 
 ## Compaction
 
@@ -103,15 +101,7 @@ Tarp's automatic incremental compaction handles routine space reclamation on eli
 
 Monitor filesystem free space alongside `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, the compaction metrics, and `Apply` latency. The unlink counter includes metadata. Use actual filesystem free space to judge capacity.
 
-If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, consider a full compaction. Verify a recent backup and arrange enough free space for staged DATA, parity, and metadata. Use `StartCompaction` on an enabled Admin API or stop Flashlight for the offline operation below. [Admin API maintenance](docs/admin.md#inspect-the-service-and-run-maintenance)
-
-```sh
-docker stop --time 30 flashlight
-docker run --rm --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=compact "$image"
-```
-
-Inspect the reported cleanup result, then run `docker start flashlight`. If space is already constrained, provision staging space before running compaction.
+If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, verify a recent backup and arrange enough free space for staged DATA, parity, and metadata. Start a full compaction with `StartCompaction`, then inspect the result with `GetOperation`. [Admin API maintenance](docs/admin.md#inspect-the-service-and-run-maintenance)
 
 ## Prometheus metrics
 
@@ -153,7 +143,7 @@ Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y
 
 Flashlight provides no backward compatibility guarantees during `v0.*.*`. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases. Review the release notes before upgrading.
 
-Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag when running a published image. For v0.2.0, the [service client release guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and revision checks.
+Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [v0.3.0 service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and revision checks.
 
 ## Go modules
 

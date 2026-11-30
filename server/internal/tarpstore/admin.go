@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"sort"
 
 	"github.com/anaregdesign/flashlight/server/internal/admin"
@@ -45,6 +44,8 @@ func (s *Store) AdminListIndexes(collection, afterCollection, afterName string, 
 	if limit <= 0 {
 		return nil
 	}
+	s.indexMu.RLock()
+	defer s.indexMu.RUnlock()
 	start := sort.Search(len(s.indexDefinitions), func(i int) bool {
 		definition := s.indexDefinitions[i]
 		if definition.Collection < collection {
@@ -61,11 +62,7 @@ func (s *Store) AdminListIndexes(collection, afterCollection, afterName string, 
 		if collection != "" && definition.Collection != collection {
 			break
 		}
-		definition.Fields = slices.Clone(definition.Fields)
-		for i := range definition.Fields {
-			definition.Fields[i].Path = slices.Clone(definition.Fields[i].Path)
-		}
-		definitions = append(definitions, definition)
+		definitions = append(definitions, cloneIndexDefinition(definition))
 	}
 	return definitions
 }

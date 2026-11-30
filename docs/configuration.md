@@ -1,37 +1,27 @@
 # Configuration
 
-Flashlight reads settings from the process environment at startup. Run `flashlight` without arguments and set `FLASHLIGHT_OPERATION` to select an operation. The Go configuration schema lives in [`server/internal/config`](../server/internal/config).
+Flashlight reads settings from the process environment at startup. Run the Server and recovery tools without command-line arguments. The Go configuration schema lives in [`server/internal/config`](../server/internal/config).
 
-Each operation reads the settings it uses. Omit optional values to use their default. An explicitly empty value is invalid. Text settings preserve their exact value and require at least one non-whitespace character. Durations use Go syntax such as `500ms`, `20s`, or `1m30s`. Byte sizes and counts are base-10 integers without unit suffixes. Lists use JSON arrays.
+Each binary reads the settings it uses. Omit optional values to use their default. An explicitly empty value is invalid. Text settings preserve their exact value and require at least one non-whitespace character. Durations use Go syntax such as `500ms`, `20s`, or `1m30s`. Byte sizes and counts are base-10 integers without unit suffixes. Lists use JSON arrays.
 
-The Docker image sets `FLASHLIGHT_OPERATION=serve`, `FLASHLIGHT_DATA_DIR=/data/db`, and the listener, HTTP, and Tarp defaults shown below. Use Docker's `--env` or `--env-file` options before the image name to override a setting. Mount TLS files separately and give the container's UID and GID `65532` read access to them.
+The Docker image starts `flashlight` by default and sets `FLASHLIGHT_DATA_DIR=/data/db` and the listener, HTTP, and Tarp defaults shown below. Use Docker's `--env` or `--env-file` options before the image name to override a setting. Mount TLS files separately and give the container's UID and GID `65532` read access to them.
 
-## Database and maintenance
+## Database and recovery tools
 
-`FLASHLIGHT_OPERATION` defaults to `serve`. Set it to one of the following values.
-
-| Value | Behavior |
+| Binary | Behavior |
 | --- | --- |
-| `serve` | Open an existing database and serve the Document API and, when enabled, the Admin API. |
-| `init` | Initialize a new database. |
-| `backup` | Create a backup image from an existing database. |
-| `verify-backup` | Verify a backup image and report its sequence and key count. |
-| `restore` | Restore a backup image into a new database directory. |
-| `compact` | Run full compaction against an existing database. |
-| `index-create` | Create and build a secondary index. |
-| `index-list` | List the database's ready indexes. |
-| `index-rebuild` | Rebuild an existing secondary index. |
-| `index-drop` | Drop an existing secondary index. |
+| `flashlight` | Open an existing database and serve the Document API and, when enabled, the Admin API. |
+| `flashlight-init` | Initialize a new database. |
+| `flashlight-verify-backup` | Verify a backup image and report its sequence and storage key count. |
+| `flashlight-restore` | Restore a backup image into a new database directory. |
+| `flashlight-list-indexes` | Print the ready catalog from a database whose Server is stopped. |
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FLASHLIGHT_DATA_DIR` | Required for a native process except `verify-backup`. `/data/db` in Docker. | Database directory. `init` and `restore` require a new path under an existing parent. `serve`, `backup`, `compact`, and index maintenance require an existing database. |
-| `FLASHLIGHT_BACKUP_DIR` | Required for `backup`, `verify-backup`, and `restore`. | Backup image directory. `backup` creates the directory. `verify-backup` and `restore` read it. |
-| `FLASHLIGHT_INDEX_COLLECTION` | Required for `index-create`, `index-rebuild`, and `index-drop`. | Collection that owns the index. |
-| `FLASHLIGHT_INDEX_NAME` | Required for `index-create`, `index-rebuild`, and `index-drop`. | Secondary index name within that collection. |
-| `FLASHLIGHT_INDEX_FIELDS` | Required for `index-create`. | JSON array of one to four ordered field descriptors with a `path` array and a `type`. See the [index examples](query.md#create-and-maintain-an-index). |
+| `FLASHLIGHT_DATA_DIR` | `/data/db` in Docker. Required natively for all binaries except `flashlight-verify-backup`. | Database directory. Initialize or restore to a new path under an existing parent. The Server and `flashlight-list-indexes` open an existing database. |
+| `FLASHLIGHT_BACKUP_DIR` | Required for `flashlight-verify-backup` and `flashlight-restore`. | Directory containing the existing backup image. |
 
-Stop the serving process before running maintenance that opens the same database. See the [operations runbook](operations.md) for backup, restore, and cutover.
+Use `docker run --entrypoint /usr/local/bin/flashlight-init` to select the initializer within the same image. Use the corresponding binary path for other recovery tools. Use the Admin API for backup, compaction, and secondary index changes. [Operations runbook](operations.md)
 
 ## Listener and TLS
 
@@ -73,7 +63,7 @@ Durations, header bytes, and in-flight count must be positive. The header size c
 
 ## Tarp storage options
 
-These settings apply when serving and when a maintenance operation opens, creates, or restores a database. `verify-backup` reads the backup image independently. Use the same settings when maintaining an existing deployment.
+These settings apply to the Server, `flashlight-init`, `flashlight-restore`, and `flashlight-list-indexes`. Use the deployment's Tarp settings when restoring or inspecting its database.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -83,14 +73,3 @@ These settings apply when serving and when a maintenance operation opens, create
 | `FLASHLIGHT_TARP_READ_FILE_HANDLES` | `256` | Maximum number of reusable DATA handles in Tarp's read pool. Account for other open files when setting the process descriptor limit. |
 
 Each byte size must be at least `1048576` (1 MiB). The handle count must be positive.
-
-## Offline backup script
-
-Run `ops/offline-backup.sh` with these settings in the host process environment. The script checks that the selected container runs the `serve` operation with `FLASHLIGHT_DATA_DIR=/data/db` and mounts the root of a named volume at `/data` without overlays. It passes the running container's Tarp settings to the backup job. See [scheduled off-host backup](operations.md#scheduled-off-host-backup) for an invocation and a cron example.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `FLASHLIGHT_BACKUP_SERVER_CONTAINER` | Required | Persistent Docker container name or ID for the running Server. |
-| `FLASHLIGHT_BACKUP_ARCHIVE_MOUNT` | Required | Absolute path of the mounted archive filesystem that receives backup generations. |
-| `FLASHLIGHT_BACKUP_TEXTFILE_DIR` | Required | Absolute path of the existing node_exporter textfile collector directory. |
-| `FLASHLIGHT_BACKUP_STOP_TIMEOUT_SECONDS` | `30` | Number of seconds Docker waits for the Server to stop, from `1` to `2147483647`. Allow enough time for HTTP drain and database close. |

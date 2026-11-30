@@ -6,19 +6,15 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
 const mebibyte = 1 << 20
 
-// The schema declares every environment variable read by the Flashlight binary.
+// The schema declares every environment variable read by the server and recovery tools.
 // Docker supplies its own data directory and mirrors the native runtime defaults.
 var (
-	startupOperation = variable[Operation]{
-		name: "FLASHLIGHT_OPERATION", meaning: "startup operation", parse: parseOperation, fallback: OperationServe,
-	}
 	dataDir = variable[string]{
 		name: "FLASHLIGHT_DATA_DIR", meaning: "database directory", parse: nonempty, required: true,
 	}
@@ -87,15 +83,6 @@ var (
 	}
 	readFileHandles = variable[int]{
 		name: "FLASHLIGHT_TARP_READ_FILE_HANDLES", meaning: "Tarp reusable DATA read handles", parse: count(math.MaxInt), fallback: 256,
-	}
-	indexCollection = variable[string]{
-		name: "FLASHLIGHT_INDEX_COLLECTION", meaning: "secondary index collection", parse: nonempty, required: true,
-	}
-	indexName = variable[string]{
-		name: "FLASHLIGHT_INDEX_NAME", meaning: "secondary index name", parse: nonempty, required: true,
-	}
-	indexFields = variable[[]document.IndexField]{
-		name: "FLASHLIGHT_INDEX_FIELDS", meaning: "ordered secondary index field definitions", parse: jsonArray[document.IndexField], required: true,
 	}
 )
 
@@ -169,14 +156,16 @@ func LoadBackupDir(lookup Lookup) (string, error) {
 	return path, env.err
 }
 
-func LoadIndex(lookup Lookup, create bool) (document.IndexDefinition, error) {
+type Restore struct {
+	Database  Database
+	BackupDir string
+}
+
+func LoadRestore(lookup Lookup) (Restore, error) {
 	env := environment{lookup: lookup}
-	definition := document.IndexDefinition{
-		Collection: read(&env, indexCollection),
-		Name:       read(&env, indexName),
+	settings := Restore{
+		Database:  env.database(),
+		BackupDir: read(&env, backupDir),
 	}
-	if create {
-		definition.Fields = read(&env, indexFields)
-	}
-	return definition, env.err
+	return settings, env.err
 }

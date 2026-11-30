@@ -13,7 +13,6 @@ import (
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -42,9 +41,6 @@ func TestCompoundQueryContract(t *testing.T) {
 		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: item.id}, item.body))
 	}
 	apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: "other", Id: "outside"}, items[0].body))
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
 	stringField, int64Field := document.StringField, document.Int64Field
 	for _, index := range []document.IndexDefinition{
 		{Collection: collection, Name: "compound", Fields: []document.IndexField{
@@ -56,11 +52,10 @@ func TestCompoundQueryContract(t *testing.T) {
 		{Collection: collection, Name: "nested", Fields: []document.IndexField{{Path: []string{"customer", "country"}, Type: stringField}}},
 		{Collection: collection, Name: "dotted", Fields: []document.IndexField{{Path: []string{"customer.country"}, Type: stringField}}},
 	} {
-		if err := (tarpstore.Options{}).CreateIndex(t.Context(), dir, index); err != nil {
+		if err := store.CreateIndex(t.Context(), index); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store = openTestStore(t, dir)
 	for _, wire := range []struct {
 		name    string
 		options []connect.ClientOption
@@ -173,18 +168,13 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	for i := range 2 {
 		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: id(i)}, string(body)))
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
 	fields := make([]document.IndexField, 0, 4)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		fields = append(fields, document.IndexField{Path: []string{name}, Type: document.StringField})
 	}
-	if err := (tarpstore.Options{}).CreateIndex(t.Context(), dir, document.IndexDefinition{Collection: collection, Name: index, Fields: fields}); err != nil {
+	if err := store.CreateIndex(t.Context(), document.IndexDefinition{Collection: collection, Name: index, Fields: fields}); err != nil {
 		t.Fatal(err)
 	}
-	store = openTestStore(t, dir)
-	client = testClient(store)
 	for i := 2; i < count; i++ {
 		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: id(i)}, string(body)))
 	}

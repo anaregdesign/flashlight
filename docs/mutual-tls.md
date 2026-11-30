@@ -15,9 +15,8 @@ Build the image from the `main` branch. Initialize the named volume once, then r
 ```sh
 docker build --tag flashlight:local .
 docker volume create flashlight-data
-docker run --rm \
+docker run --rm --entrypoint /usr/local/bin/flashlight-init \
   --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=init \
   flashlight:local
 
 docker run --rm --name flashlight \

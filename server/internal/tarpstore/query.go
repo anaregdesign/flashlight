@@ -102,16 +102,11 @@ type queryWorkObserver interface {
 }
 
 func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {
-	if err := ctx.Err(); err != nil {
+	idx, snapshot, err := s.indexSnapshot(ctx, request.Collection, request.Index)
+	if err != nil {
 		return err
 	}
-	if s.Fenced() {
-		return document.ErrUnavailable
-	}
-	idx, ok := s.indexes.find(request.Collection, request.Index)
-	if !ok {
-		return fmt.Errorf("index %q: %w", request.Index, document.ErrIndexNotReady)
-	}
+	defer snapshot.Close()
 	prefix := idx.prefix()
 	bounds, err := idx.bounds(prefix, request)
 	if err != nil {
@@ -121,12 +116,6 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	if err != nil {
 		return err
 	}
-	snapshot, err := s.readSnapshot(ctx)
-	if err != nil {
-		return err
-	}
-	defer snapshot.Close()
-
 	var entries, documents int
 	if observer, ok := s.observer.(queryWorkObserver); ok {
 		defer func() { observer.ObserveQueryWork(entries, documents) }()
@@ -169,4 +158,23 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		last = key
 	}
 	return nil
+}
+
+func (s *Store) indexSnapshot(ctx context.Context, collection, name string) (readyIndex, *tarp.Snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return readyIndex{}, nil, err
+	}
+	if s.Fenced() {
+		return readyIndex{}, nil, document.ErrUnavailable
+	}
+	// Keep the catalog selection and the Tarp snapshot on the same side of
+	// publication. The snapshot pins old entries after the catalog changes.
+	s.indexMu.RLock()
+	defer s.indexMu.RUnlock()
+	idx, ok := s.indexes.find(collection, name)
+	if !ok {
+		return readyIndex{}, nil, fmt.Errorf("index %q: %w", name, document.ErrIndexNotReady)
+	}
+	snapshot, err := s.readSnapshot(ctx)
+	return idx, snapshot, err
 }

@@ -39,6 +39,15 @@ const (
 	// AdminServiceListIndexesProcedure is the fully-qualified name of the AdminService's ListIndexes
 	// RPC.
 	AdminServiceListIndexesProcedure = "/flashlight.admin.v1.AdminService/ListIndexes"
+	// AdminServiceStartIndexCreationProcedure is the fully-qualified name of the AdminService's
+	// StartIndexCreation RPC.
+	AdminServiceStartIndexCreationProcedure = "/flashlight.admin.v1.AdminService/StartIndexCreation"
+	// AdminServiceStartIndexRebuildProcedure is the fully-qualified name of the AdminService's
+	// StartIndexRebuild RPC.
+	AdminServiceStartIndexRebuildProcedure = "/flashlight.admin.v1.AdminService/StartIndexRebuild"
+	// AdminServiceStartIndexDropProcedure is the fully-qualified name of the AdminService's
+	// StartIndexDrop RPC.
+	AdminServiceStartIndexDropProcedure = "/flashlight.admin.v1.AdminService/StartIndexDrop"
 	// AdminServiceStartBackupProcedure is the fully-qualified name of the AdminService's StartBackup
 	// RPC.
 	AdminServiceStartBackupProcedure = "/flashlight.admin.v1.AdminService/StartBackup"
@@ -63,6 +72,9 @@ const (
 type AdminServiceClient interface {
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	ListIndexes(context.Context, *connect.Request[v1.ListIndexesRequest]) (*connect.Response[v1.ListIndexesResponse], error)
+	StartIndexCreation(context.Context, *connect.Request[v1.StartIndexCreationRequest]) (*connect.Response[v1.StartIndexCreationResponse], error)
+	StartIndexRebuild(context.Context, *connect.Request[v1.StartIndexRebuildRequest]) (*connect.Response[v1.StartIndexRebuildResponse], error)
+	StartIndexDrop(context.Context, *connect.Request[v1.StartIndexDropRequest]) (*connect.Response[v1.StartIndexDropResponse], error)
 	StartBackup(context.Context, *connect.Request[v1.StartBackupRequest]) (*connect.Response[v1.StartBackupResponse], error)
 	StartBackupVerification(context.Context, *connect.Request[v1.StartBackupVerificationRequest]) (*connect.Response[v1.StartBackupVerificationResponse], error)
 	ListBackups(context.Context, *connect.Request[v1.ListBackupsRequest]) (*connect.Response[v1.ListBackupsResponse], error)
@@ -92,6 +104,24 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+AdminServiceListIndexesProcedure,
 			connect.WithSchema(adminServiceMethods.ByName("ListIndexes")),
+			connect.WithClientOptions(opts...),
+		),
+		startIndexCreation: connect.NewClient[v1.StartIndexCreationRequest, v1.StartIndexCreationResponse](
+			httpClient,
+			baseURL+AdminServiceStartIndexCreationProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("StartIndexCreation")),
+			connect.WithClientOptions(opts...),
+		),
+		startIndexRebuild: connect.NewClient[v1.StartIndexRebuildRequest, v1.StartIndexRebuildResponse](
+			httpClient,
+			baseURL+AdminServiceStartIndexRebuildProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("StartIndexRebuild")),
+			connect.WithClientOptions(opts...),
+		),
+		startIndexDrop: connect.NewClient[v1.StartIndexDropRequest, v1.StartIndexDropResponse](
+			httpClient,
+			baseURL+AdminServiceStartIndexDropProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("StartIndexDrop")),
 			connect.WithClientOptions(opts...),
 		),
 		startBackup: connect.NewClient[v1.StartBackupRequest, v1.StartBackupResponse](
@@ -137,6 +167,9 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 type adminServiceClient struct {
 	getServerStatus         *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
 	listIndexes             *connect.Client[v1.ListIndexesRequest, v1.ListIndexesResponse]
+	startIndexCreation      *connect.Client[v1.StartIndexCreationRequest, v1.StartIndexCreationResponse]
+	startIndexRebuild       *connect.Client[v1.StartIndexRebuildRequest, v1.StartIndexRebuildResponse]
+	startIndexDrop          *connect.Client[v1.StartIndexDropRequest, v1.StartIndexDropResponse]
 	startBackup             *connect.Client[v1.StartBackupRequest, v1.StartBackupResponse]
 	startBackupVerification *connect.Client[v1.StartBackupVerificationRequest, v1.StartBackupVerificationResponse]
 	listBackups             *connect.Client[v1.ListBackupsRequest, v1.ListBackupsResponse]
@@ -153,6 +186,21 @@ func (c *adminServiceClient) GetServerStatus(ctx context.Context, req *connect.R
 // ListIndexes calls flashlight.admin.v1.AdminService.ListIndexes.
 func (c *adminServiceClient) ListIndexes(ctx context.Context, req *connect.Request[v1.ListIndexesRequest]) (*connect.Response[v1.ListIndexesResponse], error) {
 	return c.listIndexes.CallUnary(ctx, req)
+}
+
+// StartIndexCreation calls flashlight.admin.v1.AdminService.StartIndexCreation.
+func (c *adminServiceClient) StartIndexCreation(ctx context.Context, req *connect.Request[v1.StartIndexCreationRequest]) (*connect.Response[v1.StartIndexCreationResponse], error) {
+	return c.startIndexCreation.CallUnary(ctx, req)
+}
+
+// StartIndexRebuild calls flashlight.admin.v1.AdminService.StartIndexRebuild.
+func (c *adminServiceClient) StartIndexRebuild(ctx context.Context, req *connect.Request[v1.StartIndexRebuildRequest]) (*connect.Response[v1.StartIndexRebuildResponse], error) {
+	return c.startIndexRebuild.CallUnary(ctx, req)
+}
+
+// StartIndexDrop calls flashlight.admin.v1.AdminService.StartIndexDrop.
+func (c *adminServiceClient) StartIndexDrop(ctx context.Context, req *connect.Request[v1.StartIndexDropRequest]) (*connect.Response[v1.StartIndexDropResponse], error) {
+	return c.startIndexDrop.CallUnary(ctx, req)
 }
 
 // StartBackup calls flashlight.admin.v1.AdminService.StartBackup.
@@ -189,6 +237,9 @@ func (c *adminServiceClient) ListOperations(ctx context.Context, req *connect.Re
 type AdminServiceHandler interface {
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	ListIndexes(context.Context, *connect.Request[v1.ListIndexesRequest]) (*connect.Response[v1.ListIndexesResponse], error)
+	StartIndexCreation(context.Context, *connect.Request[v1.StartIndexCreationRequest]) (*connect.Response[v1.StartIndexCreationResponse], error)
+	StartIndexRebuild(context.Context, *connect.Request[v1.StartIndexRebuildRequest]) (*connect.Response[v1.StartIndexRebuildResponse], error)
+	StartIndexDrop(context.Context, *connect.Request[v1.StartIndexDropRequest]) (*connect.Response[v1.StartIndexDropResponse], error)
 	StartBackup(context.Context, *connect.Request[v1.StartBackupRequest]) (*connect.Response[v1.StartBackupResponse], error)
 	StartBackupVerification(context.Context, *connect.Request[v1.StartBackupVerificationRequest]) (*connect.Response[v1.StartBackupVerificationResponse], error)
 	ListBackups(context.Context, *connect.Request[v1.ListBackupsRequest]) (*connect.Response[v1.ListBackupsResponse], error)
@@ -214,6 +265,24 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		AdminServiceListIndexesProcedure,
 		svc.ListIndexes,
 		connect.WithSchema(adminServiceMethods.ByName("ListIndexes")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceStartIndexCreationHandler := connect.NewUnaryHandler(
+		AdminServiceStartIndexCreationProcedure,
+		svc.StartIndexCreation,
+		connect.WithSchema(adminServiceMethods.ByName("StartIndexCreation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceStartIndexRebuildHandler := connect.NewUnaryHandler(
+		AdminServiceStartIndexRebuildProcedure,
+		svc.StartIndexRebuild,
+		connect.WithSchema(adminServiceMethods.ByName("StartIndexRebuild")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceStartIndexDropHandler := connect.NewUnaryHandler(
+		AdminServiceStartIndexDropProcedure,
+		svc.StartIndexDrop,
+		connect.WithSchema(adminServiceMethods.ByName("StartIndexDrop")),
 		connect.WithHandlerOptions(opts...),
 	)
 	adminServiceStartBackupHandler := connect.NewUnaryHandler(
@@ -258,6 +327,12 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceGetServerStatusHandler.ServeHTTP(w, r)
 		case AdminServiceListIndexesProcedure:
 			adminServiceListIndexesHandler.ServeHTTP(w, r)
+		case AdminServiceStartIndexCreationProcedure:
+			adminServiceStartIndexCreationHandler.ServeHTTP(w, r)
+		case AdminServiceStartIndexRebuildProcedure:
+			adminServiceStartIndexRebuildHandler.ServeHTTP(w, r)
+		case AdminServiceStartIndexDropProcedure:
+			adminServiceStartIndexDropHandler.ServeHTTP(w, r)
 		case AdminServiceStartBackupProcedure:
 			adminServiceStartBackupHandler.ServeHTTP(w, r)
 		case AdminServiceStartBackupVerificationProcedure:
@@ -285,6 +360,18 @@ func (UnimplementedAdminServiceHandler) GetServerStatus(context.Context, *connec
 
 func (UnimplementedAdminServiceHandler) ListIndexes(context.Context, *connect.Request[v1.ListIndexesRequest]) (*connect.Response[v1.ListIndexesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.admin.v1.AdminService.ListIndexes is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) StartIndexCreation(context.Context, *connect.Request[v1.StartIndexCreationRequest]) (*connect.Response[v1.StartIndexCreationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.admin.v1.AdminService.StartIndexCreation is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) StartIndexRebuild(context.Context, *connect.Request[v1.StartIndexRebuildRequest]) (*connect.Response[v1.StartIndexRebuildResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.admin.v1.AdminService.StartIndexRebuild is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) StartIndexDrop(context.Context, *connect.Request[v1.StartIndexDropRequest]) (*connect.Response[v1.StartIndexDropResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.admin.v1.AdminService.StartIndexDrop is not implemented"))
 }
 
 func (UnimplementedAdminServiceHandler) StartBackup(context.Context, *connect.Request[v1.StartBackupRequest]) (*connect.Response[v1.StartBackupResponse], error) {

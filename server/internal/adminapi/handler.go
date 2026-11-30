@@ -88,18 +88,26 @@ func (h *handler) StartCompaction(ctx context.Context, req *connect.Request[admi
 }
 
 func (h *handler) start(ctx context.Context, kind admin.Kind, requestID, backupID string) (*adminv1.Operation, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, rpcError(err)
-	}
-	actor := h.actor(ctx)
-	if actor == "" {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("operator identity required"))
+	actor, err := h.operator(ctx)
+	if err != nil {
+		return nil, err
 	}
 	operation, err := h.manager.Start(kind, requestID, backupID, actor)
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	return toOperation(operation), nil
+}
+
+func (h *handler) operator(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", rpcError(err)
+	}
+	actor := h.actor(ctx)
+	if actor == "" {
+		return "", connect.NewError(connect.CodePermissionDenied, errors.New("operator identity required"))
+	}
+	return actor, nil
 }
 
 func (h *handler) GetOperation(_ context.Context, req *connect.Request[adminv1.GetOperationRequest]) (*connect.Response[adminv1.GetOperationResponse], error) {

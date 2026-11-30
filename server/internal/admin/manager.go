@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
 type Kind string
@@ -23,6 +25,9 @@ const (
 	KindBackup       Kind = "backup"
 	KindVerifyBackup Kind = "verify_backup"
 	KindCompaction   Kind = "compaction"
+	KindCreateIndex  Kind = "create_index"
+	KindRebuildIndex Kind = "rebuild_index"
+	KindDropIndex    Kind = "drop_index"
 )
 
 type State string
@@ -43,6 +48,10 @@ var (
 	ErrInsufficientSpace = errors.New("insufficient maintenance space")
 	ErrUncertain         = errors.New("maintenance publication outcome is unknown")
 	ErrCommitted         = errors.New("maintenance committed with an error")
+	ErrIndexExists       = errors.New("index already exists")
+	ErrIndexNotFound     = errors.New("index not found")
+	ErrIndexIncompatible = errors.New("stored document cannot be indexed")
+	ErrIndexLimit        = errors.New("collection index limit reached")
 )
 
 type BackupInfo struct {
@@ -68,7 +77,8 @@ type Operation struct {
 	Actor      string
 	Kind       Kind
 	State      State
-	BackupID   string `json:",omitempty"`
+	BackupID   string                    `json:",omitempty"`
+	Index      *document.IndexDefinition `json:",omitempty"`
 	StartedAt  time.Time
 	FinishedAt time.Time         `json:",omitzero"`
 	ErrorCode  string            `json:",omitempty"`
@@ -93,6 +103,9 @@ type Backend interface {
 	Backup(ctx context.Context, destination string) error
 	VerifyBackup(ctx context.Context, source string) (BackupInfo, error)
 	Compact(ctx context.Context) (CompactionResult, error)
+	CreateIndex(ctx context.Context, index document.IndexDefinition) error
+	RebuildIndex(ctx context.Context, collection, name string) error
+	DropIndex(ctx context.Context, collection, name string) error
 }
 
 type requestKey struct {
@@ -188,22 +201,33 @@ func Open(dir string, backend Backend) (_ *Manager, err error) {
 // Start accepts a job locally. Client cancellation cannot cancel durable
 // maintenance or transform a retry into another execution.
 func (m *Manager) Start(kind Kind, requestID, backupID, actor string) (Operation, error) {
-	if !validRequestID(requestID) || !validActor(actor) || !validTarget(kind, backupID) {
+	return m.start(Operation{Kind: kind, RequestID: requestID, BackupID: backupID, Actor: actor})
+}
+
+// StartIndex accepts a live index job. Rebuild and drop use only the index name
+// and collection. Creation records the ordered field definition as well.
+func (m *Manager) StartIndex(kind Kind, requestID string, index document.IndexDefinition, actor string) (Operation, error) {
+	return m.start(Operation{Kind: kind, RequestID: requestID, Index: &index, Actor: actor})
+}
+
+func (m *Manager) start(op Operation) (Operation, error) {
+	if !validRequestID(op.RequestID) || !validActor(op.Actor) || !validTarget(op.Kind, op.BackupID, op.Index) {
 		return Operation{}, ErrInvalidArgument
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := requestKey{actor: actor, id: requestID}
+	key := requestKey{actor: op.Actor, id: op.RequestID}
 	if id, exists := m.requests[key]; exists {
-		op := m.operations[id]
-		if op.Kind != kind || (kind == KindVerifyBackup && op.BackupID != backupID) {
+		previous := m.operations[id]
+		if previous.Kind != op.Kind || (op.Kind == KindVerifyBackup && previous.BackupID != op.BackupID) ||
+			!equalIndex(previous.Index, op.Index) {
 			return Operation{}, ErrConflict
 		}
-		return copyOperation(op), nil
+		return copyOperation(previous), nil
 	}
-	if m.ctx.Err() != nil || m.persistErr != nil || (m.uncertain && kind != KindVerifyBackup) {
+	if m.ctx.Err() != nil || m.persistErr != nil || (m.uncertain && op.Kind != KindVerifyBackup) {
 		return Operation{}, ErrUnavailable
 	}
 	if m.active {
@@ -212,20 +236,19 @@ func (m *Manager) Start(kind Kind, requestID, backupID, actor string) (Operation
 
 	now := time.Now().UTC()
 	createdAt := now
-	if kind == KindVerifyBackup {
-		source, exists := m.operations[backupID]
+	if op.Kind == KindVerifyBackup {
+		source, exists := m.operations[op.BackupID]
 		if !exists || source.Kind != KindBackup {
 			return Operation{}, ErrNotFound
 		}
 		createdAt = source.StartedAt
 	}
-	id := m.nextID(now)
-	if kind == KindBackup {
-		backupID = id
-	}
-	op := Operation{
-		ID: id, RequestID: requestID, Actor: actor, Kind: kind,
-		State: StateRunning, BackupID: backupID, StartedAt: now,
+	op.ID = m.nextID(now)
+	op.State = StateRunning
+	op.StartedAt = now
+	op.Index = copyIndex(op.Index)
+	if op.Kind == KindBackup {
+		op.BackupID = op.ID
 	}
 	if err := writeOperation(m.operationDir, op); err != nil {
 		m.persistErr = err
@@ -236,7 +259,7 @@ func (m *Manager) Start(kind Kind, requestID, backupID, actor string) (Operation
 	m.requests[key] = op.ID
 	m.active = true
 	m.worker.Go(func() { m.run(op, createdAt) })
-	return op, nil
+	return copyOperation(op), nil
 }
 
 func (m *Manager) Get(id string) (Operation, error) {
@@ -326,6 +349,12 @@ func (m *Manager) run(op Operation, createdAt time.Time) {
 		if err == nil || errors.Is(err, ErrCommitted) || result != (CompactionResult{}) {
 			op.Compaction = &result
 		}
+	case KindCreateIndex:
+		err = m.backend.CreateIndex(m.ctx, *op.Index)
+	case KindRebuildIndex:
+		err = m.backend.RebuildIndex(m.ctx, op.Index.Collection, op.Index.Name)
+	case KindDropIndex:
+		err = m.backend.DropIndex(m.ctx, op.Index.Collection, op.Index.Name)
 	}
 
 	op.State, op.ErrorCode = outcome(err)
@@ -392,6 +421,14 @@ func outcome(err error) (State, string) {
 		return StateFailed, "deadline_exceeded"
 	case errors.Is(err, ErrInsufficientSpace):
 		return StateFailed, "insufficient_space"
+	case errors.Is(err, ErrIndexExists):
+		return StateFailed, "index_exists"
+	case errors.Is(err, ErrIndexNotFound):
+		return StateFailed, "index_not_found"
+	case errors.Is(err, ErrIndexIncompatible):
+		return StateFailed, "index_incompatible"
+	case errors.Is(err, ErrIndexLimit):
+		return StateFailed, "index_limit"
 	case errors.Is(err, os.ErrNotExist):
 		return StateFailed, "image_not_found"
 	case errors.Is(err, ErrUnavailable):
@@ -444,12 +481,17 @@ func validActor(actor string) bool {
 		strings.IndexFunc(actor, func(ch rune) bool { return unicode.IsControl(ch) || unicode.IsSpace(ch) }) < 0
 }
 
-func validTarget(kind Kind, backupID string) bool {
+func validTarget(kind Kind, backupID string, index *document.IndexDefinition) bool {
 	switch kind {
 	case KindBackup, KindCompaction:
-		return backupID == ""
+		return backupID == "" && index == nil
 	case KindVerifyBackup:
-		return validID(backupID)
+		return validID(backupID) && index == nil
+	case KindCreateIndex:
+		return backupID == "" && index != nil && index.Validate() == nil
+	case KindRebuildIndex, KindDropIndex:
+		return backupID == "" && index != nil && len(index.Fields) == 0 &&
+			document.ValidateIndexName(index.Collection, index.Name) == nil
 	default:
 		return false
 	}
@@ -483,6 +525,7 @@ func finishTime(start time.Time) time.Time {
 }
 
 func copyOperation(op Operation) Operation {
+	op.Index = copyIndex(op.Index)
 	if op.Backup != nil {
 		copy := *op.Backup
 		op.Backup = &copy
@@ -492,4 +535,26 @@ func copyOperation(op Operation) Operation {
 		op.Compaction = &copy
 	}
 	return op
+}
+
+func copyIndex(index *document.IndexDefinition) *document.IndexDefinition {
+	if index == nil {
+		return nil
+	}
+	result := *index
+	result.Fields = slices.Clone(index.Fields)
+	for i := range result.Fields {
+		result.Fields[i].Path = slices.Clone(result.Fields[i].Path)
+	}
+	return &result
+}
+
+func equalIndex(a, b *document.IndexDefinition) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Collection == b.Collection && a.Name == b.Name &&
+		slices.EqualFunc(a.Fields, b.Fields, func(a, b document.IndexField) bool {
+			return a.Type == b.Type && slices.Equal(a.Path, b.Path)
+		})
 }

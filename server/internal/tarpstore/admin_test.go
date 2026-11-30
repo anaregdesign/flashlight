@@ -19,10 +19,10 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	if err := options.Initialize(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := options.CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	store := openIndexedTestStore(t, ctx, dir)
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	store := openIndexedTestStore(t, ctx, dir)
 	service := document.NewService(store)
 	key := fixtureKey("one")
 	const oldBody = `{"status":"pending","created":1}`
@@ -75,6 +75,7 @@ func TestAdminIndexDefinitionsAreOrderedAndIndependent(t *testing.T) {
 	if err := options.Initialize(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
+	store := openIndexedTestStore(t, ctx, dir)
 	for _, key := range []document.Key{
 		{Collection: "orders", ID: "z"},
 		{Collection: "orders", ID: "a"},
@@ -82,11 +83,10 @@ func TestAdminIndexDefinitionsAreOrderedAndIndependent(t *testing.T) {
 	} {
 		definition := fixtureIndex
 		definition.Collection, definition.Name = key.Collection, key.ID
-		if err := options.CreateIndex(ctx, dir, definition); err != nil {
+		if err := store.CreateIndex(ctx, definition); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store := openIndexedTestStore(t, ctx, dir)
 	definitions := store.AdminListIndexes("", "", "", 3)
 	var keys []string
 	for _, definition := range definitions {
