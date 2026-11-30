@@ -41,13 +41,16 @@ type Store struct {
 	indexDefinitions []document.IndexDefinition
 	indexJob         sync.Mutex
 	pendingIndex     *indexBuild // Protected by mutation.
+	applyQueue       applyQueue
 	mutation         chan struct{}
 	fenced           atomic.Bool
 	fenceSignal      chan struct{}
 }
 
 func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, observer Observer) (*Store, error) {
-	db, err := tarp.OpenExisting(ctx, dir, o.tarpOptions())
+	options := o.tarpOptions()
+	options.CommitTelemetry = observer != nil
+	db, err := tarp.OpenExisting(ctx, dir, options)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +91,10 @@ func (s *Store) Close() error {
 
 func (s *Store) Stats() tarp.Stats {
 	return s.db.Stats()
+}
+
+func (s *Store) CommitStats() tarp.CommitStats {
+	return s.db.CommitStats()
 }
 
 func (s *Store) AutoCompactionStatus() tarp.AutoCompactionStatus {
@@ -220,148 +227,6 @@ func (s *Store) readSnapshot(ctx context.Context) (*tarp.TypedSnapshot[[]byte, *
 	return snapshot, nil
 }
 
-func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*document.UpdateTime, error) {
-	if s.Fenced() {
-		return nil, document.ErrUnavailable
-	}
-	waitStarted := time.Now()
-	waitErr := s.acquireMutation(ctx)
-	if s.observer != nil {
-		s.observer.ObserveApplyWait(time.Since(waitStarted))
-	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	prepareStarted := s.observationStart()
-	var prepareDuration time.Duration
-	var documentRecords, batchRecords, metadataRecords int
-	defer func() {
-		if !prepareStarted.IsZero() {
-			prepareDuration = time.Since(prepareStarted)
-		}
-		s.releaseMutation()
-		if s.observer != nil {
-			s.observer.ObserveStoragePhase("Apply", "prepare", prepareDuration)
-			if batchRecords > 0 {
-				s.observer.ObserveApplyRecords(documentRecords, batchRecords-documentRecords-metadataRecords, metadataRecords)
-			}
-		}
-	}()
-
-	// The document values, indexes, and timestamp high-water use different
-	// encodings but must publish in one Tarp commit.
-	var batch tarp.WriteBatch
-	var pendingErr error
-	var batchUpdateTime *document.UpdateTime
-	for _, op := range operations {
-		key := storageKey(op.Key)
-		current, err := s.readDocument(ctx, op.Key, key)
-		exists := err == nil
-		if err != nil && !errors.Is(err, document.ErrNotFound) {
-			return nil, err
-		}
-		var createTime, currentUpdateTime document.UpdateTime
-		if exists {
-			createTime = document.UpdateTime(current.GetCreateTime().AsTime().UnixMicro())
-			currentUpdateTime = document.UpdateTime(current.GetUpdateTime().AsTime().UnixMicro())
-		}
-		if err := op.Check(currentUpdateTime, exists); err != nil {
-			return nil, err
-		}
-		if op.Kind == document.Check || op.Kind == document.Delete && !exists {
-			continue
-		}
-		var previous *flashlightv1.MapValue
-		if exists {
-			previous = &flashlightv1.MapValue{Fields: current.GetFields()}
-		}
-		newBody := op.Body
-		if op.Kind == document.Delete {
-			newBody = nil
-		} else if op.UpdateMask != nil {
-			newBody, err = mergeDocumentBody(op, previous)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if err := s.addIndexChanges(ctx, &batch, op.Key, previous, newBody, &pendingErr); err != nil {
-			return nil, err
-		}
-
-		documentRecords++
-		if op.Kind == document.Delete {
-			batch.Delete(key)
-			continue
-		}
-		if batchUpdateTime == nil {
-			updateTime, err := s.nextUpdateTime()
-			if err != nil {
-				return nil, err
-			}
-			batchUpdateTime = &updateTime
-		}
-		if !exists {
-			createTime = *batchUpdateTime
-		}
-		record, err := encode(op.Key, createTime, *batchUpdateTime, newBody)
-		if err != nil {
-			return nil, err
-		}
-		batch.Put(key, record)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if batch.Len() == 0 {
-		return batchUpdateTime, nil
-	}
-	if batchUpdateTime != nil {
-		batch.Put(updateTimeKey, encodeUpdateTime(*batchUpdateTime))
-		metadataRecords = 1
-	}
-
-	if s.observer != nil {
-		batchRecords = batch.Len()
-		prepareDuration = time.Since(prepareStarted)
-		prepareStarted = time.Time{}
-	}
-	commitStarted := time.Now()
-	err := s.apply(&batch)
-	duration := time.Since(commitStarted)
-	outcome := tarp.Committed
-	if err != nil {
-		outcome = tarp.NotApplied
-		// An unhealthy handle may wrap an earlier uncertain operation.
-		// Tarp reports this batch's own outcome as a top-level OpError.
-		if operationError, ok := err.(*tarp.OpError); ok {
-			outcome = operationError.Outcome
-		}
-	}
-	if outcome == tarp.Unknown || errors.Is(err, tarp.ErrUnhealthy) {
-		s.fence()
-	}
-	if s.observer != nil {
-		s.observer.ObserveCommit(duration, outcome)
-		if err != nil {
-			s.observer.ObserveStorageWriteError(err)
-		}
-	}
-	switch outcome {
-	case tarp.Committed:
-		if batchUpdateTime != nil {
-			s.lastUpdateTime = *batchUpdateTime
-		}
-		if pendingErr != nil {
-			s.pendingIndex.err = pendingErr
-		}
-		return batchUpdateTime, nil
-	case tarp.Unknown:
-		return nil, document.ErrUnknownCommit
-	default:
-		return nil, s.storageError(err)
-	}
-}
-
 func mergeDocumentBody(op document.Operation, previous *flashlightv1.MapValue) (*flashlightv1.MapValue, error) {
 	merged, err := op.UpdateMask.Merge(previous, op.Body)
 	if err != nil {
@@ -404,15 +269,15 @@ func storageKey(key document.Key) []byte {
 	return append(collectionPrefix(key.Collection), key.ID...)
 }
 
-func (s *Store) nextUpdateTime() (document.UpdateTime, error) {
+func (s *Store) nextUpdateTime(last document.UpdateTime) (document.UpdateTime, error) {
 	now := s.now().UTC()
 	if now.Year() < 1 || now.Year() > 9999 {
 		return 0, fmt.Errorf("clock is outside the supported timestamp range: %w", document.ErrUnavailable)
 	}
-	if s.lastUpdateTime == document.MaxUpdateTime {
+	if last == document.MaxUpdateTime {
 		return 0, fmt.Errorf("database update time exhausted: %w", document.ErrResourceLimit)
 	}
-	return max(document.UpdateTime(now.UnixMicro()), s.lastUpdateTime+1), nil
+	return max(document.UpdateTime(now.UnixMicro()), last+1), nil
 }
 
 func encodeUpdateTime(updateTime document.UpdateTime) []byte {

@@ -21,6 +21,10 @@ Use a new output directory for each run. Omit `BENCH_OUTPUT_DIR` to have the run
 
 Run `go run ./sdk/cmd/flashlight-bench -help` for workload options. The runner accepts those flags after the scenario, except the connection and setup controls it manages. Workers start their next operation after the previous one completes. Clients finish outstanding operations when the scheduled duration ends.
 
+Use `-query-write-percent=0` for read-only Query measurements. The default allocates 20% of indexed Query actions to updates.
+
+For `hot-transaction`, use `-transaction-concurrency` to bound SDK concurrency for transactions drawn from the hot set while keeping `-workers` fixed. The transaction latency includes time spent waiting for a limiter slot. Transactions drawn from the full key range continue through the ordinary SDK path.
+
 The workload accepts gzip responses by default. Compare an otherwise identical run with `-response-gzip=false` when investigating the cost of response compression.
 
 | Environment variable | Default | Purpose |
@@ -36,7 +40,7 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 
 ## Output
 
-- `workload.json` has the measurement timestamps, client latency, throughput, and errors. Fixture creation and warmup complete before the measured workload starts.
+- `workload.json` has the measurement timestamps, client latency, throughput, and errors. `response_body_bytes` records the HTTP payload consumed by the client by RPC after transport framing and before Connect decompression. `client_process_cpu_seconds` records user and system CPU time on Linux and macOS. Fixture creation and warmup complete before the measured workload starts.
 - `prometheus-before.json` and `prometheus-after.json` contain the actual samples from the last quiet scrape before starting the workload and a fresh scrape after all requests drain.
 - `prometheus.json` contains scrape health, counter changes, histogram and summary deltas, classic histogram quantiles, and a timeline of selected resource metrics. Histogram sums, means, and percentiles use the metric's native unit. The file includes the PromQL expressions used to derive the percentiles and fetch the timeline. Percentiles use Prometheus histogram interpolation. The workload report has client-side latency percentiles.
 - `environment.txt` records the checkout state, toolchain, runtime, images, workload arguments, and settings. Log files capture the setup and container outputs.

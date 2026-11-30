@@ -23,29 +23,31 @@ import (
 )
 
 type options struct {
-	endpoint       string
-	ca             string
-	cert           string
-	key            string
-	adminCert      string
-	adminKey       string
-	scenario       string
-	collection     string
-	workers        int
-	documents      int
-	payloadBytes   int
-	batchSize      int
-	pageSize       int
-	hotKeys        int
-	seed           uint64
-	duration       time.Duration
-	warmup         time.Duration
-	requestTimeout time.Duration
-	setupTimeout   time.Duration
-	setupOnly      bool
-	skipSetup      bool
-	responseGzip   bool
-	startGate      string
+	endpoint          string
+	ca                string
+	cert              string
+	key               string
+	adminCert         string
+	adminKey          string
+	scenario          string
+	collection        string
+	workers           int
+	documents         int
+	payloadBytes      int
+	batchSize         int
+	pageSize          int
+	hotKeys           int
+	queryWritePercent int
+	txConcurrency     int
+	seed              uint64
+	duration          time.Duration
+	warmup            time.Duration
+	requestTimeout    time.Duration
+	setupTimeout      time.Duration
+	setupOnly         bool
+	skipSetup         bool
+	responseGzip      bool
+	startGate         string
 }
 
 func parseOptions(args []string, stderr io.Writer) (options, error) {
@@ -66,6 +68,8 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.IntVar(&c.batchSize, "batch-size", 16, "size of each batch in ingestion, BatchGet, and fixture setup (1 to 32)")
 	flags.IntVar(&c.pageSize, "page-size", 25, "maximum documents requested per List or Query page (1 to 100)")
 	flags.IntVar(&c.hotKeys, "hot-keys", 8, "hot inventory keys for hot-transaction (at least 2)")
+	flags.IntVar(&c.queryWritePercent, "query-write-percent", 20, "percentage of indexed Query actions that patch indexed fields (0 to 100)")
+	flags.IntVar(&c.txConcurrency, "transaction-concurrency", 0, "concurrent SDK transactions in the hot key group (0 uses the default SDK path)")
 	flags.Uint64Var(&c.seed, "seed", 1, "random seed for workload selection and fixture payloads")
 	flags.DurationVar(&c.duration, "duration", 15*time.Second, "time to start measured operations")
 	flags.DurationVar(&c.warmup, "warmup", 3*time.Second, "unmeasured warmup duration")
@@ -113,8 +117,14 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		c.scenario == "hot-transaction" && c.documents < 2 {
 		return c, errors.New("workers, documents, payload-bytes, batch-size, page-size or hot-keys are outside the supported range")
 	}
+	if c.queryWritePercent < 0 || c.queryWritePercent > 100 {
+		return c, errors.New("query-write-percent must be between 0 and 100")
+	}
 	if c.duration <= 0 || c.warmup < 0 || c.requestTimeout <= 0 || c.setupTimeout <= 0 {
 		return c, errors.New("duration, request-timeout and setup-timeout must be positive, and warmup must be nonnegative")
+	}
+	if c.txConcurrency < 0 || c.txConcurrency > 0 && c.scenario != "hot-transaction" {
+		return c, errors.New("transaction-concurrency must be nonnegative and applies only to hot-transaction")
 	}
 	return c, nil
 }
@@ -144,12 +154,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("document client: %w", err)
 	}
+	wire := newResponseByteTransport(documentHTTP.Transport.(*http.Transport))
+	documentHTTP.Transport = wire
 	defer documentHTTP.CloseIdleConnections()
 	var clientOptions []connect.ClientOption
 	if !c.responseGzip {
 		clientOptions = append(clientOptions, connect.WithAcceptCompression("gzip", nil, nil))
 	}
 	client := sdk.NewClient(documentHTTP, c.endpoint, clientOptions...)
+	var hotTransactions transactionRunner = client
+	if c.txConcurrency > 0 {
+		hotTransactions, err = sdk.NewTransactionLimiter(client, c.txConcurrency)
+		if err != nil {
+			return err
+		}
+	}
 	if !c.skipSetup {
 		setupCtx, cancel := context.WithTimeout(ctx, c.setupTimeout)
 		err := prepareFixture(setupCtx, c, client, stderr)
@@ -161,7 +180,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	runID := strconv.FormatInt(time.Now().UnixNano(), 36)
 	if c.warmup > 0 {
 		fmt.Fprintf(stderr, "warming up %s for %s\n", c.scenario, c.warmup)
-		measure(ctx, c, client, runID+"-warmup", c.warmup)
+		measure(ctx, c, client, hotTransactions, runID+"-warmup", c.warmup)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -173,7 +192,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	fmt.Fprintf(stderr, "measuring %s for %s with %d workers\n", c.scenario, c.duration, c.workers)
-	result := measure(ctx, c, client, runID, c.duration)
+	baselineBytes := wire.bytesSince(nil)
+	startCPU, hasCPU := processCPU()
+	result := measure(ctx, c, client, hotTransactions, runID, c.duration)
+	if endCPU, ok := processCPU(); hasCPU && ok {
+		seconds := (endCPU - startCPU).Seconds()
+		result.ClientProcessCPUSeconds = &seconds
+	}
+	result.ResponseBodyBytes = wire.bytesSince(baselineBytes)
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(result); err != nil {

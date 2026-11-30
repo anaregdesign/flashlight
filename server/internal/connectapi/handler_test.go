@@ -413,7 +413,8 @@ func TestApplyAndListLimits(t *testing.T) {
 }
 
 func TestApplyEncodedRequestLimit(t *testing.T) {
-	client := testClient(newTestStore(t))
+	store := newTestStore(t)
+	client := testClient(store)
 	body := largeFixtureBody(0)
 	request := &flashlightv1.ApplyRequest{}
 	for i := range connectapi.MaxMessageBytes / document.MaxBodyBytes {
@@ -431,6 +432,9 @@ func TestApplyEncodedRequestLimit(t *testing.T) {
 	}
 	last.Body = documenttest.Object(largeFixtureBody(1 - over))
 	_, err := client.Apply(t.Context(), connect.NewRequest(request))
+	requireCode(t, err, connect.CodeResourceExhausted)
+	gzipClient := testClient(store, connect.WithSendGzip())
+	_, err = gzipClient.Apply(t.Context(), connect.NewRequest(request))
 	requireCode(t, err, connect.CodeResourceExhausted)
 }
 

@@ -11,23 +11,27 @@ import (
 )
 
 type report struct {
-	Scenario       string                     `json:"scenario"`
-	Collection     string                     `json:"collection"`
-	Workers        int                        `json:"workers"`
-	Documents      int                        `json:"documents"`
-	PayloadBytes   int                        `json:"payload_bytes"`
-	BatchSize      int                        `json:"batch_size"`
-	PageSize       int                        `json:"page_size"`
-	HotKeys        int                        `json:"hot_keys"`
-	ResponseGzip   bool                       `json:"response_gzip"`
-	Seed           uint64                     `json:"seed"`
-	StartedAt      time.Time                  `json:"started_at"`
-	FinishedAt     time.Time                  `json:"finished_at"`
-	TargetSeconds  float64                    `json:"target_seconds"`
-	ElapsedSeconds float64                    `json:"elapsed_seconds"`
-	Attempts       int64                      `json:"attempts"`
-	Successes      int64                      `json:"successes"`
-	Operations     map[string]operationReport `json:"operations"`
+	Scenario                string                     `json:"scenario"`
+	Collection              string                     `json:"collection"`
+	Workers                 int                        `json:"workers"`
+	Documents               int                        `json:"documents"`
+	PayloadBytes            int                        `json:"payload_bytes"`
+	BatchSize               int                        `json:"batch_size"`
+	PageSize                int                        `json:"page_size"`
+	HotKeys                 int                        `json:"hot_keys"`
+	QueryWritePercent       int                        `json:"query_write_percent"`
+	TransactionConcurrency  int                        `json:"transaction_concurrency,omitempty"`
+	ResponseGzip            bool                       `json:"response_gzip"`
+	Seed                    uint64                     `json:"seed"`
+	StartedAt               time.Time                  `json:"started_at"`
+	FinishedAt              time.Time                  `json:"finished_at"`
+	TargetSeconds           float64                    `json:"target_seconds"`
+	ElapsedSeconds          float64                    `json:"elapsed_seconds"`
+	Attempts                int64                      `json:"attempts"`
+	Successes               int64                      `json:"successes"`
+	Operations              map[string]operationReport `json:"operations"`
+	ClientProcessCPUSeconds *float64                   `json:"client_process_cpu_seconds,omitempty"`
+	ResponseBodyBytes       map[string]uint64          `json:"response_body_bytes"`
 }
 
 type operationReport struct {
@@ -72,7 +76,8 @@ func newReport(c options, duration time.Duration) report {
 	return report{
 		Scenario: c.scenario, Collection: c.collection, Workers: c.workers, Documents: documents,
 		PayloadBytes: c.payloadBytes, BatchSize: c.batchSize, PageSize: c.pageSize, HotKeys: c.hotKeys,
-		ResponseGzip: c.responseGzip, Seed: c.seed, TargetSeconds: duration.Seconds(),
+		QueryWritePercent:      c.queryWritePercent,
+		TransactionConcurrency: c.txConcurrency, ResponseGzip: c.responseGzip, Seed: c.seed, TargetSeconds: duration.Seconds(),
 		Operations: make(map[string]operationReport),
 	}
 }

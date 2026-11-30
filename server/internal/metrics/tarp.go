@@ -1,12 +1,15 @@
 package metrics
 
 import (
+	"time"
+
 	"github.com/anaregdesign/tarp"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type tarpStatsSource interface {
 	Stats() tarp.Stats
+	CommitStats() tarp.CommitStats
 	AutoCompactionStatus() tarp.AutoCompactionStatus
 	Fenced() bool
 }
@@ -30,6 +33,12 @@ func newTarpMetric(name, help string, valueType prometheus.ValueType, value func
 const (
 	gauge   = prometheus.GaugeValue
 	counter = prometheus.CounterValue
+)
+
+var tarpCommitPhases = prometheus.NewDesc(
+	"tarp_commit_phase_duration_seconds",
+	"Time spent in Tarp foreground commit phases by write path and outcome.",
+	[]string{"phase", "path", "outcome"}, nil,
 )
 
 var tarpMetrics = []tarpMetric{
@@ -113,6 +122,7 @@ func (c tarpCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, metric := range tarpMetrics {
 		ch <- metric.desc
 	}
+	ch <- tarpCommitPhases
 }
 
 func (c tarpCollector) Collect(ch chan<- prometheus.Metric) {
@@ -123,5 +133,14 @@ func (c tarpCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	for _, metric := range tarpMetrics {
 		ch <- prometheus.MustNewConstMetric(metric.desc, metric.valueType, metric.value(snapshot))
+	}
+	commits := c.source.CommitStats()
+	for _, series := range commits.Series {
+		buckets := make(map[float64]uint64, len(commits.Bounds))
+		for i, bound := range commits.Bounds {
+			buckets[bound.Seconds()] = series.Buckets[i]
+		}
+		ch <- prometheus.MustNewConstHistogram(tarpCommitPhases, series.Count,
+			float64(series.TotalNanoseconds)/float64(time.Second), buckets, series.Phase, series.Path, series.Outcome)
 	}
 }

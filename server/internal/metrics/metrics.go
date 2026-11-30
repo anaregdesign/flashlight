@@ -33,6 +33,7 @@ type Metrics struct {
 	querySize      prometheus.Histogram
 	applyWait      prometheus.Histogram
 	commitDuration prometheus.Histogram
+	commitRequests prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
 	admission      *prometheus.CounterVec
 	storageWrite   storageWriteMetrics
@@ -81,6 +82,11 @@ func New() *Metrics {
 			Help:    "Time spent applying a batch to Tarp, in seconds.",
 			Buckets: latencyBuckets,
 		}),
+		commitRequests: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_storage_commit_requests",
+			Help:    "Number of logical Apply requests submitted in each Tarp commit attempt.",
+			Buckets: []float64{1, 2, 3, 4, 5, 6, 7, 8},
+		}),
 		commitOutcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_storage_commit_outcomes_total",
 			Help: "Tarp batch apply attempts by commit outcome.",
@@ -98,7 +104,7 @@ func New() *Metrics {
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize, m.querySize,
-		m.applyWait, m.commitDuration, m.commitOutcomes, m.admission,
+		m.applyWait, m.commitDuration, m.commitRequests, m.commitOutcomes, m.admission,
 	)
 	for _, procedure := range documentProcedures {
 		method := methodName(procedure)
@@ -159,8 +165,9 @@ func (m *Metrics) ObserveAdmissionRejection(reason string) {
 	m.admission.WithLabelValues(reason).Inc()
 }
 
-func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome) {
+func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome, requests int) {
 	m.commitDuration.Observe(duration.Seconds())
+	m.commitRequests.Observe(float64(requests))
 	m.commitOutcomes.WithLabelValues(commitOutcome(outcome)).Inc()
 }
 
