@@ -112,7 +112,7 @@ type Query struct {
 	PageToken   string
 }
 
-func (s *Service) Query(ctx context.Context, query Query) (Page, error) {
+func (s *Service) Query(ctx context.Context, query Query, budget PageBudget) (Page, error) {
 	if err := ValidateIndexName(query.Collection, query.Index); err != nil {
 		return Page{}, err
 	}
@@ -121,11 +121,12 @@ func (s *Service) Query(ctx context.Context, query Query) (Page, error) {
 		(query.NextRange != nil && query.NextRange.Lower == nil && query.NextRange.Upper == nil) {
 		return Page{}, ErrInvalidArgument
 	}
-	if query.PageSize > MaxPageSize {
-		return Page{}, ErrResourceLimit
+	page, err := newPage(query.PageSize, budget)
+	if err != nil {
+		return Page{}, err
 	}
-	if query.PageSize == 0 {
-		query.PageSize = DefaultPageSize
+	if err := s.store.Query(ctx, query, &page); err != nil {
+		return Page{}, err
 	}
-	return s.store.Query(ctx, query)
+	return page, nil
 }

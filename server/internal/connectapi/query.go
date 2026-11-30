@@ -34,16 +34,13 @@ func (h *handler) Query(ctx context.Context, request *connect.Request[flashlight
 			return nil, rpcError(err)
 		}
 	}
-	page, err := h.service.Query(ctx, query)
+	page, err := h.service.Query(ctx, query, fitsPageBody)
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	response := &flashlightv1.QueryResponse{
-		Documents:     make([]*flashlightv1.Document, len(page.Documents)),
+		Documents:     toDocuments(page.Documents),
 		NextPageToken: page.NextToken,
-	}
-	for i, doc := range page.Documents {
-		response.Documents[i] = toDocument(doc)
 	}
 	return connect.NewResponse(response), nil
 }

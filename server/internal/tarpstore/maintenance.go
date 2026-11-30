@@ -4,12 +4,33 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/anaregdesign/tarp"
 )
 
 func databaseOptions() tarp.Options {
 	return tarp.Options{IndexMode: tarp.IndexBTree}
+}
+
+// Initialize creates a database in a new directory under an existing parent.
+func Initialize(ctx context.Context, dir string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return fmt.Errorf("create database directory: %w", err)
+	}
+	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	if err != nil {
+		// Preserve the newly created directory for inspection if initialization
+		// fails after Tarp starts writing its files.
+		return fmt.Errorf("initialize database: %w", err)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("close initialized database: %w", err)
+	}
+	return nil
 }
 
 func Backup(ctx context.Context, dataDir, backupDir string) (err error) {
@@ -36,11 +57,11 @@ func Restore(ctx context.Context, backupDir, dataDir string) error {
 		return destinationError(err)
 	}
 
-	db, err := tarp.OpenExisting(ctx, dataDir, options)
+	store, err := OpenExistingWithObserver(ctx, dataDir, nil)
 	if err != nil {
 		return fmt.Errorf("restored database was published but could not be reopened: %w", err)
 	}
-	if err := db.Close(); err != nil {
+	if err := store.Close(); err != nil {
 		return fmt.Errorf("restored database was reopened but could not be closed cleanly: %w", err)
 	}
 	return nil
@@ -58,8 +79,9 @@ func Compact(ctx context.Context, dataDir string) (result tarp.CompactResult, er
 }
 
 func destinationError(err error) error {
-	var op *tarp.OpError
-	if errors.As(err, &op) && op.Outcome == tarp.Unknown {
+	// A source health error can wrap an earlier uncertain operation. Tarp
+	// reports this call's own publication outcome as a top-level OpError.
+	if op, ok := err.(*tarp.OpError); ok && op.Outcome == tarp.Unknown {
 		return fmt.Errorf("inspect the destination before retrying uncertain publication: %w", err)
 	}
 	return err

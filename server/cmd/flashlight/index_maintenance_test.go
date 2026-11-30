@@ -7,19 +7,12 @@ import (
 	"testing"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
 func TestOfflineIndexCommands(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
-	store, err := tarpstore.Open(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	initTestDatabase(t, dir)
 	var output bytes.Buffer
 	flags := []string{"-data", dir, "-collection", "orders", "-name", "by_status_created"}
 	create := append([]string{"create"}, flags...)

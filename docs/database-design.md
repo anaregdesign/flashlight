@@ -67,11 +67,12 @@ Use the Go standard library for application logic and operations. Flashlight use
 | Component | Responsibility |
 | --- | --- |
 | Document model and application use cases | Express keys, documents, revisions, and conditional operation semantics in Go. Define the storage interface where the use cases consume it. |
-| ConnectRPC adapter | Convert between Protobuf and Go types, enforce transport limits, and map application errors to Connect status codes. |
-| Tarp adapter | Encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. |
-| `server/cmd/flashlight` | Assemble dependencies, parse configuration, and run the service and offline maintenance commands. |
+| `internal/connectapi` | Convert between Protobuf and Go types, apply wire message and response budgets, and map application errors to Connect status codes. |
+| `internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
+| `internal/tarpstore` | Initialize the database, encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. Run offline storage maintenance. |
+| `server/cmd/flashlight` | Assemble dependencies, parse CLI inputs, dispatch maintenance commands and present results, own the listener and database handle, and handle process signals and exit status. |
 
-Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. The command assembles the service with explicit constructor calls. Each component's constructor takes its dependencies as typed parameters. Request processing, storage rules, and lifecycle remain in their owning packages.
+Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. The command assembles the service with explicit constructor calls. It passes handlers and health callbacks to the HTTP server, and the Connect adapter supplies the response byte budget to the document service. This lets the application and storage layers apply pagination without depending on the wire encoding.
 
 One process owns a Tarp directory. Use a document key prefix and length-prefixed collection component followed by the ID bytes. This gives each collection a contiguous key range and preserves ID order within it. Store the revision and original JSON bytes together. Keep the on-disk encoding version independent of the RPC version.
 

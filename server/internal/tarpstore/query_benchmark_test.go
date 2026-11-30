@@ -43,7 +43,7 @@ func BenchmarkSelectiveCompoundQuery(b *testing.B) {
 		b.Fatal(err)
 	}
 	telemetry := metrics.New()
-	store, err := OpenWithObserver(ctx, dir, telemetry)
+	store, err := OpenExistingWithObserver(ctx, dir, telemetry)
 	if err != nil {
 		b.Fatal(err)
 	}

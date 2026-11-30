@@ -1,6 +1,7 @@
 package tarpstore
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -17,6 +18,14 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/tarp"
 )
+
+func openTestStore(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
+	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	if err != nil {
+		return nil, err
+	}
+	return newStore(ctx, db, observer)
+}
 
 func TestApplyOutcomesAndFence(t *testing.T) {
 	cause := errors.New("private-storage-error")
@@ -38,7 +47,7 @@ func TestApplyOutcomesAndFence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			telemetry := metrics.New()
-			store, err := OpenWithObserver(t.Context(), t.TempDir(), telemetry)
+			store, err := openTestStore(t.Context(), t.TempDir(), telemetry)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
@@ -40,14 +39,7 @@ func runMaintenance(ctx context.Context, command string, args []string, output i
 
 	switch command {
 	case "init":
-		if err := os.Mkdir(dataDir, 0700); err != nil {
-			return fmt.Errorf("create database directory: %w", err)
-		}
-		store, err := tarpstore.Open(ctx, dataDir)
-		if err != nil {
-			return fmt.Errorf("initialize database: %w", err)
-		}
-		return store.Close()
+		return tarpstore.Initialize(ctx, dataDir)
 	case "backup":
 		return tarpstore.Backup(ctx, dataDir, backupDir)
 	case "verify-backup":

@@ -56,7 +56,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if indexCount(t, ctx, store.db, partial.index(partial.Pending)) != indexBatchSize {
 		t.Fatal("expected a completed batch in the unpublished generation")
 	}
-	if _, err := service.Query(ctx, queryStatus("pending")); !errors.Is(err, document.ErrIndexNotReady) {
+	if _, err := service.Query(ctx, queryStatus("pending"), nil); !errors.Is(err, document.ErrIndexNotReady) {
 		t.Fatalf("query published a partial index: %v", err)
 	}
 	lastKey := fixtureKey(fmt.Sprintf("order-%03d", indexBatchSize))
@@ -114,7 +114,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	}
 	store = openIndexedTestStore(t, ctx, dir)
 	service = document.NewService(store)
-	if _, err := service.Query(ctx, q); !errors.Is(err, document.ErrInvalidArgument) {
+	if _, err := service.Query(ctx, q, nil); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("rebuild did not invalidate the cursor: %v", err)
 	}
 	if indexCount(t, ctx, store.db, interrupted.index(interrupted.Pending)) != 0 || indexCount(t, ctx, store.db, ready.index(ready.Ready)) != 0 {
@@ -141,7 +141,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
-	if _, err := document.NewService(store).Query(ctx, q); !errors.Is(err, document.ErrIndexNotReady) {
+	if _, err := document.NewService(store).Query(ctx, q, nil); !errors.Is(err, document.ErrIndexNotReady) {
 		t.Fatalf("dropped index remains ready: %v", err)
 	}
 	lower, upper := tarp.PrefixRange(indexNameKey(indexEntryPrefix, fixtureIndex.Collection, fixtureIndex.Name))
@@ -154,7 +154,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	}
 	store = openIndexedTestStore(t, ctx, dir)
 	q.PageToken = currentPage.NextToken
-	if _, err := document.NewService(store).Query(ctx, q); !errors.Is(err, document.ErrInvalidArgument) {
+	if _, err := document.NewService(store).Query(ctx, q, nil); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("drop and recreate did not invalidate the cursor: %v", err)
 	}
 }
@@ -263,7 +263,7 @@ func queryStatus(status string) document.Query {
 
 func openIndexedTestStore(t testing.TB, ctx context.Context, dir string) *Store {
 	t.Helper()
-	store, err := Open(ctx, dir)
+	store, err := openTestStore(ctx, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func mustApply(t testing.TB, service *document.Service, ops ...document.Operatio
 
 func mustQuery(t testing.TB, service *document.Service, query document.Query) document.Page {
 	t.Helper()
-	result, err := service.Query(t.Context(), query)
+	result, err := service.Query(t.Context(), query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestIndexCatalogLimitsAndUnsupportedFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store, err := Open(ctx, dir); err == nil {
+	if store, err := OpenExistingWithObserver(ctx, dir, nil); err == nil {
 		closeIndexedTestStore(t, store)
 		t.Fatal("unsupported index metadata opened for writes")
 	}
@@ -367,5 +367,14 @@ func TestIndexCatalogLimitsAndUnsupportedFormat(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatalf("unsupported metadata left the lease held or modified existing index: %v", err)
+	}
+	// The physical backup remains valid for Tarp, but Flashlight cannot use it.
+	backupDir := filepath.Join(t.TempDir(), "backup")
+	if err := Backup(ctx, dir, backupDir); err != nil {
+		t.Fatal(err)
+	}
+	restoredDir := filepath.Join(t.TempDir(), "restored")
+	if err := Restore(ctx, backupDir, restoredDir); err == nil || !strings.Contains(err.Error(), "unsupported index metadata version") {
+		t.Fatalf("Restore reported success for an unsupported catalog: %v", err)
 	}
 }

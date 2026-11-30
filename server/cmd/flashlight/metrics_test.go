@@ -3,19 +3,32 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/server/internal/connectapi"
+	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
+func testServerHandler(t *testing.T, store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler {
+	t.Helper()
+	server, err := httpserver.New(httpserver.DefaultConfig(connectapi.MaxMessageBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server.Handler(serverRoutes(store, telemetry))
+}
+
 func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 	telemetry := metrics.New()
-	store, err := tarpstore.OpenWithObserver(t.Context(), t.TempDir(), telemetry)
+	dir := filepath.Join(t.TempDir(), "db")
+	initTestDatabase(t, dir)
+	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, telemetry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +37,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	mux := newHandler(store, telemetry, nil, defaultRequestLimits(), &atomic.Bool{})
+	mux := testServerHandler(t, store, telemetry)
 
 	request := func(method, path, body string, status int) string {
 		t.Helper()

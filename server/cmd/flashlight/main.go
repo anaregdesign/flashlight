@@ -7,16 +7,13 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
-	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
@@ -43,15 +40,60 @@ func run(ctx context.Context, args []string) error {
 }
 
 func serve(ctx context.Context, args []string, listen func(string, string) (net.Listener, error)) (err error) {
+	data, config, err := parseServeArgs(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	server, err := httpserver.New(config)
+	if err != nil {
+		return err
+	}
+
+	telemetry := metrics.New()
+	store, err := tarpstore.OpenExistingWithObserver(ctx, data, telemetry)
+	if err != nil {
+		return fmt.Errorf("open existing database: %w", err)
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+
+	listener, err := listen("tcp", config.Address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	return server.Serve(ctx, listener, serverRoutes(store, telemetry), store.FenceSignal())
+}
+
+func parseServeArgs(args []string) (string, httpserver.Config, error) {
 	flags := flag.NewFlagSet("flashlight", flag.ContinueOnError)
 	data := flags.String("data", "", "Path to the database directory (required)")
-	address := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
-	cert := flags.String("tls-cert", "", "Path to the TLS certificate")
-	key := flags.String("tls-key", "", "Path to the TLS private key")
-	var authOptions clientAuthOptions
-	authOptions.bindFlags(flags)
-	limits := defaultRequestLimits()
-	limits.bindFlags(flags)
+	config := httpserver.DefaultConfig(connectapi.MaxMessageBytes)
+	flags.StringVar(&config.Address, "listen", config.Address, "HTTP listen address")
+	flags.StringVar(&config.TLSCertFile, "tls-cert", "", "Path to the TLS certificate")
+	flags.StringVar(&config.TLSKeyFile, "tls-key", "", "Path to the TLS private key")
+	flags.Func("tls-client-ca", "PEM CA bundle used to verify TLS clients", func(path string) error {
+		if path == "" {
+			return errors.New("client CA file path is empty")
+		}
+		config.ClientCAFile = path
+		return nil
+	})
+	flags.Func("tls-document-client-uri", "Exact URI SAN allowed to use the Document API (repeatable)", func(uri string) error {
+		config.DocumentClientURIs = append(config.DocumentClientURIs, uri)
+		return nil
+	})
+	flags.Func("tls-metrics-client-uri", "Exact URI SAN allowed to scrape metrics (repeatable)", func(uri string) error {
+		config.MetricsClientURIs = append(config.MetricsClientURIs, uri)
+		return nil
+	})
+	flags.DurationVar(&config.ReadTimeout, "read-timeout", config.ReadTimeout, "Maximum time to read an HTTP request including its body")
+	flags.DurationVar(&config.WriteTimeout, "write-timeout", config.WriteTimeout, "Maximum time for an HTTP response")
+	flags.DurationVar(&config.IdleTimeout, "idle-timeout", config.IdleTimeout, "Maximum idle keep-alive time")
+	flags.DurationVar(&config.RequestTimeout, "request-timeout", config.RequestTimeout, "Maximum time a document request may wait before or during cancellable work")
+	flags.IntVar(&config.MaxInFlight, "max-in-flight", config.MaxInFlight, "Maximum number of admitted document requests")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: flashlight -data DB [server options]")
 		fmt.Fprintln(flags.Output(), "       flashlight init -data NEW_DB")
@@ -63,104 +105,23 @@ func serve(ctx context.Context, args []string, listen func(string, string) (net.
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
+		return "", httpserver.Config{}, err
 	}
 	if *data == "" || flags.NArg() != 0 {
-		return errors.New("provide the database directory with -data")
+		return "", httpserver.Config{}, errors.New("provide the database directory with -data")
 	}
-	if (*cert == "") != (*key == "") {
-		return errors.New("provide both -tls-cert and -tls-key")
-	}
-	host, _, err := net.SplitHostPort(*address)
-	if err != nil {
-		return err
-	}
-	ip, _ := netip.ParseAddr(host)
-	if *cert == "" && !ip.Unmap().IsLoopback() {
-		return errors.New("a listener outside loopback requires TLS")
-	}
-	if err := limits.validate(); err != nil {
-		return err
-	}
-	auth, err := authOptions.load(*cert != "")
-	if err != nil {
-		return err
-	}
-
-	telemetry := metrics.New()
-	store, err := tarpstore.OpenExistingWithObserver(ctx, *data, telemetry)
-	if err != nil {
-		return fmt.Errorf("open existing database: %w", err)
-	}
-	defer func() { err = errors.Join(err, store.Close()) }()
-
-	var draining atomic.Bool
-	server := &http.Server{
-		Addr:              *address,
-		Handler:           newHandler(store, telemetry, auth, limits, &draining),
-		TLSConfig:         auth.tlsConfig(),
-		ReadHeaderTimeout: min(5*time.Second, limits.readTimeout),
-		ReadTimeout:       limits.readTimeout,
-		WriteTimeout:      limits.writeTimeout,
-		IdleTimeout:       limits.idleTimeout,
-	}
-	listener, err := listen("tcp", server.Addr)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-
-	return runHTTP(ctx, server, func() error {
-		if *cert != "" {
-			return server.ServeTLS(listener, *cert, *key)
-		}
-		return server.Serve(listener)
-	}, &draining, store.FenceSignal())
+	return *data, config, nil
 }
 
-var errStorageFenced = errors.New("storage is fenced and requires restart")
-
-func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}) error {
-	stopped := make(chan error, 1)
-	go func() { stopped <- start() }()
-	select {
-	case err := <-stopped:
-		return err
-	case <-ctx.Done():
-	case <-fenced:
-	}
-	draining.Store(true)
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	shutdownErr := server.Shutdown(shutdown)
-	if shutdownErr != nil {
-		shutdownErr = errors.Join(shutdownErr, server.Close())
-	} else if err := <-stopped; !errors.Is(err, http.ErrServerClosed) {
-		shutdownErr = err
-	}
-	select {
-	case <-fenced:
-		return errors.Join(errStorageFenced, shutdownErr)
-	default:
-		return shutdownErr
-	}
-}
-
-func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics, auth *clientAuth, limits requestLimits, draining *atomic.Bool) http.Handler {
+func serverRoutes(store *tarpstore.Store, telemetry *metrics.Metrics) httpserver.Routes {
 	telemetry.RegisterTarp(store)
-
-	mux := http.NewServeMux()
 	service := document.NewService(store)
 	path, handler := connectapi.NewHandler(service, telemetry.Interceptor())
-	mux.Handle(path, auth.protectDocument(limitDocumentRequests(handler, telemetry, limits, draining)))
-	mux.Handle("GET /metrics", auth.protectMetrics(telemetry.Handler()))
-	mux.Handle("GET /readyz", auth.protectHealth(readiness(store.Fenced, draining)))
-	mux.Handle("GET /livez", auth.protectHealth(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		response.Header().Set("Cache-Control", "no-store")
-		response.WriteHeader(http.StatusNoContent)
-	})))
-	return mux
+	return httpserver.Routes{
+		DocumentPath:     path,
+		DocumentHandler:  handler,
+		MetricsHandler:   telemetry.Handler(),
+		Fenced:           store.Fenced,
+		ObserveRejection: telemetry.ObserveAdmissionRejection,
+	}
 }

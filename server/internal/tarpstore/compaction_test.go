@@ -143,7 +143,7 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	finalRevision := apply(putIfRevision(stableKey, finalBody, stableRevision))[0]
 	stop()
 
-	reopened, err := Open(ctx, dir)
+	reopened, err := OpenExistingWithObserver(ctx, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,11 @@
 - Choose the simplest correct interface and data model for current requirements. Make breaking changes when they improve the design.
 - Reject unsupported on-disk formats before modifying data.
 
+## Command boundary
+
+- Keep `server/cmd/flashlight` focused on flags, command dispatch and output, explicit dependency assembly, resource ownership, and process signals and exit handling.
+- Put HTTP authentication, admission, probes, and graceful drain in `server/internal/httpserver`. Keep Protobuf conversion and RPC transport rules in `server/internal/connectapi`, document behavior in `server/internal/document`, and database initialization and persistence in `server/internal/tarpstore`.
+
 ## Tarp storage boundary
 
 - Keep document semantics, Query and secondary index rules, and storage orchestration in Flashlight. Use Tarp for ordered key-value storage, atomic durable batches, snapshots, recovery, compaction, and backup and restore.

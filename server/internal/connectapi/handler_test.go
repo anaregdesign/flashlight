@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,8 +20,8 @@ import (
 )
 
 func TestConditionalApplyAndReopen(t *testing.T) {
-	dir := t.TempDir()
-	store := openTestStore(t, dir)
+	dir := filepath.Join(t.TempDir(), "db")
+	store := initializeTestStore(t, dir)
 	client := testClient(store)
 	ctx := t.Context()
 	body := " { \"number\": 90071992547409931234567890 } "
@@ -92,7 +93,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 }
 
 func TestApplyReturnsPutRevisionsInOrder(t *testing.T) {
-	client := testClient(openTestStore(t, t.TempDir()))
+	client := testClient(newTestStore(t))
 	items := &flashlightv1.DocumentKey{Collection: "items", Id: "old"}
 	first := &flashlightv1.DocumentKey{Collection: "items", Id: "z"}
 	second := &flashlightv1.DocumentKey{Collection: "items2", Id: "a"}
@@ -115,7 +116,7 @@ func TestApplyReturnsPutRevisionsInOrder(t *testing.T) {
 }
 
 func TestListCursor(t *testing.T) {
-	store := openTestStore(t, t.TempDir())
+	store := newTestStore(t)
 	client := testClient(store)
 	ctx := t.Context()
 	for _, id := range []string{"z", "a-", "a"} {
@@ -143,7 +144,7 @@ func TestListCursor(t *testing.T) {
 }
 
 func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
-	store := openTestStore(t, t.TempDir())
+	store := newTestStore(t)
 	collection := strings.Repeat("c", document.MaxCollectionBytes)
 	idSuffix := strings.Repeat("i", document.MaxIDBytes-2)
 	body := `{"payload":"` + strings.Repeat("x", document.MaxBodyBytes-len(`{"payload":""}`)) + `"}`
@@ -165,7 +166,7 @@ func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
 		{name: "ProtoJSON", json: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			options := []connect.ClientOption{connect.WithReadMaxBytes(document.MaxMessageBytes)}
+			options := []connect.ClientOption{connect.WithReadMaxBytes(connectapi.MaxMessageBytes)}
 			if test.json {
 				options = append(options, connect.WithProtoJSON())
 			}
@@ -204,7 +205,7 @@ func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
 }
 
 func TestApplyRejectsInvalidJSONObjects(t *testing.T) {
-	client := testClient(openTestStore(t, t.TempDir()))
+	client := testClient(newTestStore(t))
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "doc"}
 	for _, body := range []string{`{"nested":[{"duplicate":1,"duplicate":2}]}`, `{} {}`, `[]`} {
 		_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{
@@ -217,7 +218,7 @@ func TestApplyRejectsInvalidJSONObjects(t *testing.T) {
 }
 
 func TestApplyConditionsAndStatus(t *testing.T) {
-	client := testClient(openTestStore(t, t.TempDir()))
+	client := testClient(newTestStore(t))
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "doc"}
 	missing := &flashlightv1.DocumentKey{Collection: "items", Id: "missing"}
 	revision := apply(t, client, putIfAbsent(key, `{}`))[0]
@@ -257,7 +258,7 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 }
 
 func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
-	_, handler := connectapi.NewHandler(document.NewService(openTestStore(t, t.TempDir())))
+	_, handler := connectapi.NewHandler(document.NewService(newTestStore(t)))
 	body := `{"operations":[{"key":{"collection":"items","id":"doc"},"put":{"jsonBody":"e30=","ifAbsent":{},"expectedRevision":"AAAAAAAAAAAAAAAAAAAAAA=="}}]}`
 	request := httptest.NewRequest(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
@@ -270,7 +271,7 @@ func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 }
 
 func TestApplyAndListLimits(t *testing.T) {
-	client := testClient(openTestStore(t, t.TempDir()))
+	client := testClient(newTestStore(t))
 	collection := strings.Repeat("x", document.MaxCollectionBytes)
 	id := strings.Repeat("y", document.MaxIDBytes)
 	key := &flashlightv1.DocumentKey{Collection: collection, Id: id}
@@ -308,18 +309,18 @@ func TestApplyAndListLimits(t *testing.T) {
 }
 
 func TestApplyEncodedRequestLimit(t *testing.T) {
-	client := testClient(openTestStore(t, t.TempDir()))
+	client := testClient(newTestStore(t))
 	body := `{"v":"` + strings.Repeat("z", document.MaxBodyBytes-len(`{"v":""}`)) + `"}`
 	request := &flashlightv1.ApplyRequest{}
-	for i := range document.MaxMessageBytes / document.MaxBodyBytes {
+	for i := range connectapi.MaxMessageBytes / document.MaxBodyBytes {
 		key := &flashlightv1.DocumentKey{Collection: "items", Id: fmt.Sprintf("id-%02d", i)}
 		request.Operations = append(request.Operations, putIfAbsent(key, body))
 	}
 	last := request.Operations[len(request.Operations)-1].GetPut()
-	over := proto.Size(request) - document.MaxMessageBytes
+	over := proto.Size(request) - connectapi.MaxMessageBytes
 	last.JsonBody = []byte(body[:len(body)-len(`"}`)-over] + `"}`)
-	if size := proto.Size(request); size != document.MaxMessageBytes {
-		t.Fatalf("encoded request has %d bytes, want %d", size, document.MaxMessageBytes)
+	if size := proto.Size(request); size != connectapi.MaxMessageBytes {
+		t.Fatalf("encoded request has %d bytes, want %d", size, connectapi.MaxMessageBytes)
 	}
 	if _, err := client.Apply(t.Context(), connect.NewRequest(request)); err != nil {
 		t.Fatal(err)
@@ -352,9 +353,22 @@ func (unknownCommitStore) Apply(context.Context, []document.Operation) ([]docume
 	return nil, document.ErrUnknownCommit
 }
 
+func newTestStore(t *testing.T) *tarpstore.Store {
+	t.Helper()
+	return initializeTestStore(t, filepath.Join(t.TempDir(), "db"))
+}
+
+func initializeTestStore(t *testing.T, dir string) *tarpstore.Store {
+	t.Helper()
+	if err := tarpstore.Initialize(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	return openTestStore(t, dir)
+}
+
 func openTestStore(t *testing.T, dir string) *tarpstore.Store {
 	t.Helper()
-	store, err := tarpstore.Open(t.Context(), dir)
+	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

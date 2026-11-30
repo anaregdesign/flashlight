@@ -1,4 +1,4 @@
-package main
+package httpserver
 
 import (
 	"bufio"
@@ -15,14 +15,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
+const testMessageBytes = 4 << 20
+const testHTTPBodyBytes = testMessageBytes + httpFramingAllowance
+
 func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
-	telemetry := metrics.New()
-	limits := defaultRequestLimits()
-	limits.maxInFlight = 1
+	rejections := make(map[string]int)
+	observeRejection := func(reason string) { rejections[reason]++ }
+	limits := DefaultConfig(testMessageBytes)
+	limits.MaxInFlight = 1
 	var draining atomic.Bool
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
@@ -31,7 +33,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 		close(entered)
 		<-release
 		w.WriteHeader(http.StatusNoContent)
-	}), telemetry, limits, &draining)
+	}), observeRejection, limits, &draining)
 	active := make(chan int, 1)
 	go func() {
 		response := httptest.NewRecorder()
@@ -52,7 +54,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 		code   string
 	}{
 		{name: "overloaded", status: http.StatusTooManyRequests, code: "resource_exhausted"},
-		{name: "oversized body", length: maxHTTPBodyBytes + 1, status: http.StatusTooManyRequests, code: "resource_exhausted"},
+		{name: "oversized body", length: testHTTPBodyBytes + 1, status: http.StatusTooManyRequests, code: "resource_exhausted"},
 		{name: "draining", drain: true, status: http.StatusServiceUnavailable, code: "unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,24 +73,22 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 	if result := <-active; result != http.StatusNoContent {
 		t.Fatalf("admitted request status = %d", result)
 	}
-	response := httptest.NewRecorder()
-	telemetry.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	for _, reason := range []string{"body_limit", "draining", "overloaded"} {
-		if sample := fmt.Sprintf(`flashlight_rpc_admission_rejections_total{reason=%q} 1`, reason); !strings.Contains(response.Body.String(), sample) {
-			t.Errorf("missing rejection counter %s", sample)
+		if count := rejections[reason]; count != 1 {
+			t.Errorf("rejection count for %s = %d, want 1", reason, count)
 		}
 	}
 }
 
 func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
-	limits := defaultRequestLimits()
-	limits.requestTimeout = 45 * time.Millisecond
+	limits := DefaultConfig(testMessageBytes)
+	limits.RequestTimeout = 45 * time.Millisecond
 	var draining atomic.Bool
 	observed := make(chan error, 1)
 	handler := limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		<-request.Context().Done()
 		observed <- request.Context().Err()
-	}), metrics.New(), limits, &draining)
+	}), nil, limits, &draining)
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil))
 	if err := <-observed; !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("request context ended with %v", err)
@@ -97,25 +97,25 @@ func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
 	handler = limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		read, err := io.Copy(io.Discard, request.Body)
 		var limit *http.MaxBytesError
-		if read != maxHTTPBodyBytes || !errors.As(err, &limit) {
+		if read != testHTTPBodyBytes || !errors.As(err, &limit) {
 			t.Errorf("streamed %d bytes with %v, want transport limit", read, err)
 		}
-	}), metrics.New(), defaultRequestLimits(), &draining)
-	request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(make([]byte, maxHTTPBodyBytes+1)))
+	}), nil, DefaultConfig(testMessageBytes), &draining)
+	request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(make([]byte, testHTTPBodyBytes+1)))
 	request.ContentLength = -1
 	handler.ServeHTTP(httptest.NewRecorder(), request)
 }
 
 func TestHTTP1OverloadReturnsWithoutWaitingForAnUnreadBody(t *testing.T) {
-	limits := defaultRequestLimits()
-	limits.maxInFlight = 1
+	limits := DefaultConfig(testMessageBytes)
+	limits.MaxInFlight = 1
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	handler := limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		close(entered)
 		<-release
 		w.WriteHeader(http.StatusNoContent)
-	}), metrics.New(), limits, &atomic.Bool{})
+	}), nil, limits, &atomic.Bool{})
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	defer unblock()
@@ -236,7 +236,7 @@ func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
 	}
 	select {
 	case err := <-stopped:
-		if !errors.Is(err, errStorageFenced) {
+		if !errors.Is(err, ErrStorageFenced) {
 			t.Fatalf("supervisor exit = %v", err)
 		}
 	case <-ctx.Done():
