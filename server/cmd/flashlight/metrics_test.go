@@ -1,0 +1,77 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/server/internal/metrics"
+	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+)
+
+func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
+	telemetry := metrics.New()
+	store, err := tarpstore.OpenWithObserver(t.Context(), t.TempDir(), telemetry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	mux := newHandler(store, telemetry)
+
+	request := func(method, path, body string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Connect-Protocol-Version", "1")
+		}
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, res.Code, status, res.Body)
+		}
+		return res.Body.String()
+	}
+
+	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"create":{"jsonBody":"e30="}}]}`
+	request(http.MethodPost, flashlightv1connect.DocumentServiceWriteProcedure, body, http.StatusOK)
+	request(http.MethodPost, flashlightv1connect.DocumentServiceWriteProcedure, body, http.StatusConflict)
+	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
+	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{"key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
+
+	for range 2 {
+		scrape := request(http.MethodGet, "/metrics", "", http.StatusOK)
+		if strings.Contains(scrape, "private-collection") || strings.Contains(scrape, "private-id") {
+			t.Error("scrape contained a collection or document ID")
+		}
+		lines := strings.Split(scrape, "\n")
+		for _, want := range []string{
+			`flashlight_rpc_requests_total{code="ok",method="Write"} 1`,
+			`flashlight_rpc_requests_total{code="already_exists",method="Write"} 1`,
+			`flashlight_rpc_requests_total{code="not_found",method="Get"} 1`,
+			`flashlight_rpc_duration_seconds_count{method="Write"} 2`,
+			`flashlight_rpc_in_flight{method="Write"} 0`,
+			"flashlight_write_batch_operations_sum 2",
+			"flashlight_list_documents_returned_sum 1",
+			"flashlight_storage_write_lock_wait_seconds_count 2",
+			"flashlight_storage_commit_duration_seconds_count 1",
+			`flashlight_storage_commit_outcomes_total{outcome="committed"} 1`,
+			`flashlight_storage_commit_outcomes_total{outcome="unknown"} 0`,
+			"tarp_live_keys 1",
+			"tarp_write_commits_total 1",
+			"tarp_written_records_total 1",
+			"tarp_compaction_last_error 0",
+		} {
+			if !slices.Contains(lines, want) {
+				t.Errorf("scrape missing %q", want)
+			}
+		}
+	}
+}

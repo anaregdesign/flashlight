@@ -15,11 +15,12 @@ type handler struct {
 	service *document.Service
 }
 
-func NewHandler(service *document.Service) (string, http.Handler) {
+func NewHandler(service *document.Service, interceptors ...connect.Interceptor) (string, http.Handler) {
 	return flashlightv1connect.NewDocumentServiceHandler(
 		&handler{service: service},
 		connect.WithReadMaxBytes(document.MaxMessageBytes),
 		connect.WithSendMaxBytes(document.MaxMessageBytes),
+		connect.WithInterceptors(interceptors...),
 	)
 }
 

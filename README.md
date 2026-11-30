@@ -43,6 +43,35 @@ curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Ge
   --data '{"key":{"collection":"accounts","id":"example"}}'
 ```
 
+## Prometheus metrics
+
+The server built from `main` exposes `GET /metrics` on the same listener as its API. The default target is `127.0.0.1:8080`. For a TLS listener, use `scheme: https` and configure Prometheus to trust the server certificate. Apply the API's private network restrictions to the metrics endpoint.
+
+```yaml
+scrape_configs:
+  - job_name: flashlight
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+```
+
+| Area | Metrics |
+| --- | --- |
+| RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
+| RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
+| Batch and page size | `flashlight_write_batch_operations` for decoded writes and `flashlight_list_documents_returned` for successful pages. |
+| Write path | `flashlight_storage_write_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. |
+| Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, cache usage and hit counters, and published commits and records. |
+| Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
+| Runtime | Go runtime metrics and process metrics on supported platforms. |
+
+Calculate p95 handler latency by method with PromQL.
+
+```promql
+histogram_quantile(0.95, sum by (le, method) (rate(flashlight_rpc_duration_seconds_bucket[5m])))
+```
+
+The application uses bounded method, status, and outcome labels. Tarp counters are cumulative since the database was opened. Selected DATA bytes measure committed segment lengths.
+
 ## Go module releases
 
 Each Go module has its own version tags and installation command.

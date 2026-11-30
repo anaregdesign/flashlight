@@ -1,0 +1,151 @@
+package metrics
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/tarp"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+var latencyBuckets = []float64{
+	0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025,
+	0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
+}
+
+type Metrics struct {
+	registry       *prometheus.Registry
+	requests       *prometheus.CounterVec
+	duration       *prometheus.HistogramVec
+	inFlight       *prometheus.GaugeVec
+	writeBatch     prometheus.Histogram
+	listSize       prometheus.Histogram
+	writeWait      prometheus.Histogram
+	commitDuration prometheus.Histogram
+	commitOutcomes *prometheus.CounterVec
+}
+
+func New() *Metrics {
+	m := &Metrics{
+		registry: prometheus.NewRegistry(),
+		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "flashlight_rpc_requests_total",
+			Help: "Completed unary RPC handler calls by method and Connect status code.",
+		}, []string{"method", "code"}),
+		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "flashlight_rpc_duration_seconds",
+			Help:    "Time spent handling unary RPCs after decoding, in seconds.",
+			Buckets: latencyBuckets,
+		}, []string{"method"}),
+		inFlight: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "flashlight_rpc_in_flight",
+			Help: "Unary RPC handler calls currently in progress.",
+		}, []string{"method"}),
+		writeBatch: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_write_batch_operations",
+			Help:    "Number of operations in each decoded Write request.",
+			Buckets: []float64{0, 1, 2, 4, 8, 16, 32},
+		}),
+		listSize: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_list_documents_returned",
+			Help:    "Number of documents in each successful List response.",
+			Buckets: []float64{0, 1, 5, 10, 25, 50, 100},
+		}),
+		writeWait: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_storage_write_lock_wait_seconds",
+			Help:    "Time spent acquiring the store's write lock, in seconds.",
+			Buckets: latencyBuckets,
+		}),
+		commitDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_storage_commit_duration_seconds",
+			Help:    "Time spent applying a batch to Tarp, in seconds.",
+			Buckets: latencyBuckets,
+		}),
+		commitOutcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "flashlight_storage_commit_outcomes_total",
+			Help: "Tarp batch apply attempts by commit outcome.",
+		}, []string{"outcome"}),
+	}
+	m.registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		m.requests, m.duration, m.inFlight, m.writeBatch, m.listSize,
+		m.writeWait, m.commitDuration, m.commitOutcomes,
+	)
+	for _, procedure := range []string{
+		flashlightv1connect.DocumentServiceGetProcedure,
+		flashlightv1connect.DocumentServiceListProcedure,
+		flashlightv1connect.DocumentServiceWriteProcedure,
+	} {
+		method := methodName(procedure)
+		m.requests.WithLabelValues(method, "ok")
+		m.duration.WithLabelValues(method)
+		m.inFlight.WithLabelValues(method)
+	}
+	for _, outcome := range []tarp.Outcome{tarp.Committed, tarp.NotApplied, tarp.Unknown} {
+		m.commitOutcomes.WithLabelValues(commitOutcome(outcome))
+	}
+	return m
+}
+
+func (m *Metrics) Handler() http.Handler {
+	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+}
+
+func (m *Metrics) Interceptor() connect.Interceptor {
+	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
+			method := methodName(request.Spec().Procedure)
+			inFlight := m.inFlight.WithLabelValues(method)
+			inFlight.Inc()
+			defer inFlight.Dec()
+
+			started := time.Now()
+			if write, ok := request.Any().(*flashlightv1.WriteRequest); ok {
+				m.writeBatch.Observe(float64(len(write.GetOperations())))
+			}
+			response, err := next(ctx, request)
+			m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())
+
+			code := "ok"
+			if err != nil {
+				code = connect.CodeOf(err).String()
+			} else if list, ok := response.Any().(*flashlightv1.ListResponse); ok {
+				m.listSize.Observe(float64(len(list.GetDocuments())))
+			}
+			m.requests.WithLabelValues(method, code).Inc()
+			return response, err
+		}
+	})
+}
+
+func (m *Metrics) ObserveWriteWait(wait time.Duration) {
+	m.writeWait.Observe(wait.Seconds())
+}
+
+func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome) {
+	m.commitDuration.Observe(duration.Seconds())
+	m.commitOutcomes.WithLabelValues(commitOutcome(outcome)).Inc()
+}
+
+func commitOutcome(outcome tarp.Outcome) string {
+	switch outcome {
+	case tarp.Committed:
+		return "committed"
+	case tarp.NotApplied:
+		return "not_applied"
+	default:
+		return "unknown"
+	}
+}
+
+func methodName(procedure string) string {
+	return strings.TrimPrefix(procedure, "/"+flashlightv1connect.DocumentServiceName+"/")
+}
