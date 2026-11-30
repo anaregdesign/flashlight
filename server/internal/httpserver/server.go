@@ -3,7 +3,6 @@ package httpserver
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"math"
 	"net"
@@ -21,6 +20,7 @@ type Config struct {
 	ClientCAFile            string
 	DocumentClientURIs      []string
 	MetricsClientURIs       []string
+	ProbeClientURIs         []string
 	AdminReaderClientURIs   []string
 	AdminOperatorClientURIs []string
 
@@ -49,10 +49,10 @@ type Routes struct {
 
 // Server serves one instance of the Flashlight HTTP endpoint.
 type Server struct {
-	config    Config
-	auth      *clientAuth
-	tlsConfig *tls.Config
-	draining  atomic.Bool
+	config   Config
+	auth     *clientAuth
+	tlsFiles *tlsFiles
+	draining atomic.Bool
 }
 
 // New validates the listener policy and reads TLS material before serving.
@@ -87,11 +87,10 @@ func New(config Config) (*Server, error) {
 	}
 	server := &Server{config: config, auth: auth}
 	if config.TLSCertFile != "" {
-		certificate, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		server.tlsFiles, err = newTLSFiles(config)
 		if err != nil {
 			return nil, err
 		}
-		server.tlsConfig = auth.tlsConfig(certificate)
 	}
 	return server, nil
 }
@@ -124,15 +123,20 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 	server := &http.Server{
 		Addr:              s.config.Address,
 		Handler:           s.Handler(routes),
-		TLSConfig:         s.tlsConfig,
 		ReadHeaderTimeout: min(s.config.ReadHeaderTimeout, s.config.ReadTimeout),
 		ReadTimeout:       s.config.ReadTimeout,
 		WriteTimeout:      s.config.WriteTimeout,
 		IdleTimeout:       s.config.IdleTimeout,
 		MaxHeaderBytes:    s.config.MaxHeaderBytes,
 	}
+	if s.tlsFiles != nil {
+		server.TLSConfig = s.tlsFiles.configForServer(server)
+		watchContext, stopWatch := context.WithCancel(ctx)
+		defer stopWatch()
+		go s.tlsFiles.watch(watchContext)
+	}
 	return runHTTP(ctx, server, func() error {
-		if s.tlsConfig != nil {
+		if s.tlsFiles != nil {
 			return server.ServeTLS(listener, "", "")
 		}
 		return server.Serve(listener)

@@ -1,6 +1,6 @@
 # Configuration
 
-Flashlight reads settings from the process environment at startup. Run the Server and recovery tools without command-line arguments. The Go configuration schema lives in [`server/internal/config`](../server/internal/config).
+Flashlight reads settings from the process environment at startup. Run the Server, probe, and recovery tools without command-line arguments. The Go configuration schema lives in [`server/internal/config`](../server/internal/config).
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Environment settings, defaults, and command behavior can change. Use the configuration reference for the image or binary you run.
 
@@ -20,7 +20,7 @@ The Docker image starts `flashlight` by default and sets `FLASHLIGHT_DATA_DIR=/d
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FLASHLIGHT_DATA_DIR` | `/data/db` in Docker. Required natively for all binaries except `flashlight-verify-backup`. | Database directory. Initialize or restore to a new path under an existing parent. The Server and `flashlight-list-indexes` open an existing database. |
+| `FLASHLIGHT_DATA_DIR` | `/data/db` in Docker. Required natively by the Server, initializer, restore tool, and index lister. | Database directory. Initialize or restore to a new path under an existing parent. The Server and `flashlight-list-indexes` open an existing database. |
 | `FLASHLIGHT_BACKUP_DIR` | Required for `flashlight-verify-backup` and `flashlight-restore`. | Directory containing the existing backup image. |
 
 Use `docker run --entrypoint /usr/local/bin/flashlight-init` to select the initializer within the same image. Use the corresponding binary path for other recovery tools. Use the Admin API for backup, compaction, and secondary index changes. [Operations runbook](operations.md)
@@ -35,8 +35,22 @@ Use `docker run --entrypoint /usr/local/bin/flashlight-init` to select the initi
 | `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Unset | Path to a PEM CA bundle that trusts client certificates. Set it with the server certificate, server key, and Document API identities to enable mutual TLS. |
 | `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | `[]` | JSON array of exact URI SAN strings authorized for the Document API. Mutual TLS requires at least one. |
 | `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | `[]` | JSON array of exact URI SAN strings authorized to scrape `/metrics` with mutual TLS. An empty list disables scraping in mutual TLS mode. |
+| `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | `[]` | JSON array of exact URI SAN strings authorized only for `/readyz` and `/livez` with mutual TLS. |
 
-Keep all configured allowlists disjoint. Document and metrics identities can access the health probes. Use `[]` for an empty list. See the [mutual TLS setup](mutual-tls.md) for examples and certificate rotation.
+Keep all configured allowlists disjoint. Document and metrics identities can also access the health probes. Use `[]` for an empty list. Flashlight checks the configured TLS files every five seconds. A valid update applies to new handshakes. Restart the Server to change settings such as the file paths or URI allowlists. [Mutual TLS setup and rotation](mutual-tls.md)
+
+## HTTPS readiness probe
+
+Run `flashlight-probe` from the host or as `/usr/local/bin/flashlight-probe` inside the image. It requires all four settings, uses a two-second request timeout, and exits successfully only after a verified mTLS HTTPS response with status 204.
+
+| Variable | Meaning |
+| --- | --- |
+| `FLASHLIGHT_PROBE_URL` | Full HTTPS URL ending in `/readyz`. The server certificate must cover the URL hostname or IP address. |
+| `FLASHLIGHT_PROBE_CA_FILE` | PEM CA bundle to verify the server certificate. |
+| `FLASHLIGHT_PROBE_CERT_FILE` | PEM probe client certificate chain. |
+| `FLASHLIGHT_PROBE_KEY_FILE` | PEM private key for the probe client. |
+
+Use a dedicated health-only client identity for the probe. [Docker Compose and Kubernetes examples](mutual-tls.md)
 
 ## Admin API
 

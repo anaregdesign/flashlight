@@ -6,7 +6,7 @@ Flashlight serves `flashlight.admin.v1.AdminService` over ConnectRPC on the same
 
 ## Enable the service
 
-Configure the server TLS certificate and key, the client CA bundle, and the Document API allowlist. Add Admin reader or operator allowlists as JSON arrays of exact certificate URI SANs. Keep the Document, metrics, Admin reader, and Admin operator allowlists disjoint. Issue a separate client certificate with one role URI for each identity and use a private network for the listener. Application and metrics identities continue to serve as probe identities. [Mutual TLS setup](mutual-tls.md)
+Configure the server TLS certificate and key, the client CA bundle, and the Document API allowlist. Add Admin reader or operator allowlists as JSON arrays of exact certificate URI SANs. Keep the Document, metrics, probe, Admin reader, and Admin operator allowlists disjoint. Issue a separate client certificate with one role URI for each identity and use a private network for the listener. Rotate Admin client credentials through the deployment PKI. [Mutual TLS setup and rotation](mutual-tls.md)
 
 Mount a persistent archive filesystem with directory sync, atomic rename, and exclusive locking support. Place it in a failure domain independent of the database host. Give container UID and GID `65532` access to write its dedicated directory. The image prepares `/admin` as a mount point. The configured directory must already exist, and its resolved path must be separate from the database directory. An explicitly enabled Admin API that cannot open its directory prevents Server startup. [Configuration reference](configuration.md#admin-api)
 
