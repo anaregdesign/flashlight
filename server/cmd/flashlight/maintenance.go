@@ -3,45 +3,35 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
+	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
-func runMaintenance(ctx context.Context, command string, args []string, output io.Writer) error {
-	flags := flag.NewFlagSet("flashlight "+command, flag.ContinueOnError)
-	var dataDir string
+func runMaintenance(ctx context.Context, command string, lookup config.Lookup, output io.Writer) error {
+	var database config.Database
+	var err error
 	if command != "verify-backup" {
-		flags.StringVar(&dataDir, "data", "", "Path to the database directory (required)")
+		database, err = config.LoadDatabase(lookup)
+		if err != nil {
+			return err
+		}
 	}
 	var backupDir string
-	needsBackup := command == "backup" || command == "verify-backup" || command == "restore"
-	if needsBackup {
-		flags.StringVar(&backupDir, "backup", "", "Path to the backup directory (required)")
-	}
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
+	if command == "backup" || command == "verify-backup" || command == "restore" {
+		backupDir, err = config.LoadBackupDir(lookup)
+		if err != nil {
+			return err
 		}
-		return err
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected argument to %s: %q", command, flags.Arg(0))
-	}
-	if command != "verify-backup" && dataDir == "" {
-		return errors.New("provide the database directory with -data")
-	}
-	if needsBackup && backupDir == "" {
-		return errors.New("provide the backup directory with -backup")
 	}
 
 	switch command {
 	case "init":
-		return tarpstore.Initialize(ctx, dataDir)
+		return database.Options.Initialize(ctx, database.DataDir)
 	case "backup":
-		return tarpstore.Backup(ctx, dataDir, backupDir)
+		return database.Options.Backup(ctx, database.DataDir, backupDir)
 	case "verify-backup":
 		info, err := tarpstore.VerifyBackup(ctx, backupDir)
 		if err != nil {
@@ -50,9 +40,9 @@ func runMaintenance(ctx context.Context, command string, args []string, output i
 		_, err = fmt.Fprintf(output, "verified backup at sequence %d with %d live keys\n", info.LastUserSequence, info.LiveKeys)
 		return err
 	case "restore":
-		return tarpstore.Restore(ctx, backupDir, dataDir)
+		return database.Options.Restore(ctx, backupDir, database.DataDir)
 	case "compact":
-		result, err := tarpstore.Compact(ctx, dataDir)
+		result, err := database.Options.Compact(ctx, database.DataDir)
 		if err != nil && result.UnlinkedBytes == 0 && result.PinnedRetiredDataBytes == 0 {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
@@ -17,7 +18,12 @@ import (
 
 func testServerHandler(t *testing.T, store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler {
 	t.Helper()
-	server, err := httpserver.New(httpserver.DefaultConfig(connectapi.MaxMessageBytes))
+	settings, err := config.LoadServer(dbTestEnv("unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.HTTP.MaxMessageBytes = connectapi.MaxMessageBytes
+	server, err := httpserver.New(settings.HTTP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +34,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 	telemetry := metrics.New()
 	dir := filepath.Join(t.TempDir(), "db")
 	initTestDatabase(t, dir)
-	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, telemetry)
+	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, telemetry)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,10 +20,14 @@ import (
 const testMessageBytes = 4 << 20
 const testHTTPBodyBytes = testMessageBytes + httpFramingAllowance
 
+func testAdmissionConfig() Config {
+	return Config{MaxInFlight: 4, MaxMessageBytes: testMessageBytes, RequestTimeout: time.Second}
+}
+
 func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 	rejections := make(map[string]int)
 	observeRejection := func(reason string) { rejections[reason]++ }
-	limits := DefaultConfig(testMessageBytes)
+	limits := testAdmissionConfig()
 	limits.MaxInFlight = 1
 	var draining atomic.Bool
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -81,7 +85,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 }
 
 func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
-	limits := DefaultConfig(testMessageBytes)
+	limits := testAdmissionConfig()
 	limits.RequestTimeout = 45 * time.Millisecond
 	var draining atomic.Bool
 	observed := make(chan error, 1)
@@ -100,14 +104,14 @@ func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
 		if read != testHTTPBodyBytes || !errors.As(err, &limit) {
 			t.Errorf("streamed %d bytes with %v, want transport limit", read, err)
 		}
-	}), nil, DefaultConfig(testMessageBytes), &draining)
+	}), nil, testAdmissionConfig(), &draining)
 	request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(make([]byte, testHTTPBodyBytes+1)))
 	request.ContentLength = -1
 	handler.ServeHTTP(httptest.NewRecorder(), request)
 }
 
 func TestHTTP1OverloadReturnsWithoutWaitingForAnUnreadBody(t *testing.T) {
-	limits := DefaultConfig(testMessageBytes)
+	limits := testAdmissionConfig()
 	limits.MaxInFlight = 1
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
@@ -184,7 +188,7 @@ func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
 	defer cancel()
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- runHTTP(ctx, server, func() error { return server.Serve(listener) }, &draining, fence)
+		stopped <- runHTTP(ctx, server, func() error { return server.Serve(listener) }, &draining, fence, time.Second)
 	}()
 	client := &http.Client{Timeout: 2 * time.Second}
 	defer client.CloseIdleConnections()

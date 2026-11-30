@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,15 +21,13 @@ import (
 func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	dir := t.TempDir()
-	options := databaseOptions()
-	options.TargetSegmentBytes = 8 << 20
-	db, err := tarp.OpenContext(ctx, dir, options)
-	if err != nil {
+	dir := filepath.Join(t.TempDir(), "db")
+	options := Options{TargetSegmentBytes: 8 << 20}
+	if err := options.Initialize(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
 	telemetry := metrics.New()
-	store, err := newStore(ctx, db, telemetry)
+	store, err := options.OpenExistingWithObserver(ctx, dir, telemetry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +71,7 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	}
 	// Hold the old segment across the cleaner's publication so retirement and
 	// eventual unlink can be checked separately.
-	snapshot, err := db.Snapshot()
+	snapshot, err := store.db.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +142,7 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	finalRevision := apply(putIfRevision(stableKey, finalBody, stableRevision))[0]
 	stop()
 
-	reopened, err := OpenExistingWithObserver(ctx, dir, nil)
+	reopened, err := options.OpenExistingWithObserver(ctx, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

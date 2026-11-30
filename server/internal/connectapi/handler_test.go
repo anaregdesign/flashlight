@@ -360,7 +360,7 @@ func newTestStore(t *testing.T) *tarpstore.Store {
 
 func initializeTestStore(t *testing.T, dir string) *tarpstore.Store {
 	t.Helper()
-	if err := tarpstore.Initialize(t.Context(), dir); err != nil {
+	if err := (tarpstore.Options{}).Initialize(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
 	return openTestStore(t, dir)
@@ -368,7 +368,7 @@ func initializeTestStore(t *testing.T, dir string) *tarpstore.Store {
 
 func openTestStore(t *testing.T, dir string) *tarpstore.Store {
 	t.Helper()
-	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, nil)
+	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

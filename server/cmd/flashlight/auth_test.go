@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -33,9 +34,7 @@ const (
 
 func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db")
-	if err := run(t.Context(), []string{"init", "-data", dir}); err != nil {
-		t.Fatal(err)
-	}
+	initTestDatabase(t, dir)
 	serverCert, serverKey, serverRoots := writeLoopbackCertificate(t)
 	// The issuer also carries the application URI. It must not authorize a
 	// leaf with a different URI.
@@ -49,9 +48,16 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	monitor := newMTLSHTTPClient(t, serverRoots, issue(clients, testMetricsClientURI))
 	denied := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI+"/extra"))
 	caFile := writeClientCAFile(t, clients.pem)
-	baseArgs := []string{"-data", dir, "-tls-cert", serverCert, "-tls-key", serverKey,
-		"-tls-client-ca", caFile, "-tls-document-client-uri", testDocumentClientURI}
-	baseURL, stop := startMTLSServer(t, append(append([]string(nil), baseArgs...), "-tls-metrics-client-uri", testMetricsClientURI))
+	baseEnv := map[string]string{
+		"FLASHLIGHT_DATA_DIR":                 dir,
+		"FLASHLIGHT_TLS_CERT_FILE":            serverCert,
+		"FLASHLIGHT_TLS_KEY_FILE":             serverKey,
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       caFile,
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["` + testDocumentClientURI + `"]`,
+	}
+	metricsEnv := maps.Clone(baseEnv)
+	metricsEnv["FLASHLIGHT_TLS_METRICS_CLIENT_URIS"] = `["` + testMetricsClientURI + `"]`
+	baseURL, stop := startMTLSServer(t, metricsEnv)
 	waitForMTLSReady(t, app, baseURL)
 
 	appAPI := flashlightv1connect.NewDocumentServiceClient(app, baseURL)
@@ -126,7 +132,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	if err := os.WriteFile(caFile, overlap, 0600); err != nil {
 		t.Fatal(err)
 	}
-	baseURL, stop = startMTLSServer(t, baseArgs)
+	baseURL, stop = startMTLSServer(t, baseEnv)
 	waitForMTLSReady(t, replacement, baseURL)
 	newAuthorityApp := newMTLSHTTPClient(t, serverRoots, newAuthority)
 	checkMTLSStatus(t, newAuthorityApp, baseURL+"/readyz", http.StatusNoContent)
@@ -138,7 +144,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	if err := os.WriteFile(caFile, otherCA.pem, 0600); err != nil {
 		t.Fatal(err)
 	}
-	baseURL, _ = startMTLSServer(t, baseArgs)
+	baseURL, _ = startMTLSServer(t, baseEnv)
 	waitForMTLSReady(t, newAuthorityApp, baseURL)
 	if response, err := replacement.Get(baseURL + "/readyz"); err == nil {
 		response.Body.Close()
@@ -148,9 +154,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 
 func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db")
-	if err := run(t.Context(), []string{"init", "-data", dir}); err != nil {
-		t.Fatal(err)
-	}
+	initTestDatabase(t, dir)
 	serverCert, serverKey, _ := writeLoopbackCertificate(t)
 	ca := newTestClientCA(t, testDocumentClientURI)
 	caFile := writeClientCAFile(t, ca.pem)
@@ -158,31 +162,44 @@ func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T)
 	now := time.Now()
 	leaf := ca.issue(t, testDocumentClientURI, now.Add(-time.Minute), now.Add(time.Hour))
 	leafFile := writeClientCAFile(t, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Certificate[0]}))
-	documentFlag := []string{"-tls-document-client-uri", testDocumentClientURI}
-	tlsFlags := []string{"-tls-cert", serverCert, "-tls-key", serverKey}
+	documentURIs := `["` + testDocumentClientURI + `"]`
 	for _, test := range []struct {
-		name     string
-		withTLS  bool
-		settings []string
-		message  string
+		name, message string
+		withTLS       bool
+		settings      map[string]string
 	}{
-		{"no server TLS", false, append([]string{"-tls-client-ca", caFile}, documentFlag...), "mTLS requires"},
-		{"no client CA", true, documentFlag, "mTLS requires"},
-		{"no document identity", true, []string{"-tls-client-ca", caFile}, "mTLS requires"},
-		{"empty configured CA", true, []string{"-tls-client-ca="}, "path is empty"},
-		{"relative identity", true, []string{"-tls-client-ca", caFile, "-tls-document-client-uri", "/service"}, "absolute URI"},
-		{"overlapping roles", true, append([]string{"-tls-client-ca", caFile, "-tls-metrics-client-uri", testDocumentClientURI}, documentFlag...), "must be disjoint"},
-		{"missing CA file", true, append([]string{"-tls-client-ca", caFile + ".missing"}, documentFlag...), "read client CA bundle"},
-		{"invalid CA bundle", true, append([]string{"-tls-client-ca", corrupt}, documentFlag...), "load client CA bundle"},
-		{"leaf as CA", true, append([]string{"-tls-client-ca", leafFile}, documentFlag...), "cannot sign certificates"},
+		{"no server TLS", "mTLS requires", false, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
+		}},
+		{"no client CA", "mTLS requires", true, map[string]string{"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs}},
+		{"no document identity", "mTLS requires", true, map[string]string{"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile}},
+		{"empty configured CA", "must not be empty", true, map[string]string{"FLASHLIGHT_TLS_CLIENT_CA_FILE": ""}},
+		{"relative identity", "absolute URI", true, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["/service"]`,
+		}},
+		{"overlapping roles", "must be disjoint", true, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE":       caFile,
+			"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
+			"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":  documentURIs,
+		}},
+		{"missing CA file", "read client CA bundle", true, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile + ".missing", "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
+		}},
+		{"invalid CA bundle", "load client CA bundle", true, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE": corrupt, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
+		}},
+		{"leaf as CA", "cannot sign certificates", true, map[string]string{
+			"FLASHLIGHT_TLS_CLIENT_CA_FILE": leafFile, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			args := []string{"-data", dir}
+			values := map[string]string{"FLASHLIGHT_DATA_DIR": dir}
 			if test.withTLS {
-				args = append(args, tlsFlags...)
+				values["FLASHLIGHT_TLS_CERT_FILE"] = serverCert
+				values["FLASHLIGHT_TLS_KEY_FILE"] = serverKey
 			}
-			args = append(args, test.settings...)
-			err := serve(t.Context(), args, func(string, string) (net.Listener, error) {
+			maps.Copy(values, test.settings)
+			err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
 				t.Error("server attempted to listen with invalid mTLS settings")
 				return nil, errors.New("unexpected listen")
 			})
@@ -282,7 +299,7 @@ func newMTLSHTTPClient(t *testing.T, roots *x509.CertPool, certificates ...tls.C
 	return &http.Client{Transport: transport, Timeout: 2 * time.Second}
 }
 
-func startMTLSServer(t *testing.T, args []string) (string, func() error) {
+func startMTLSServer(t *testing.T, values map[string]string) (string, func() error) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -290,11 +307,12 @@ func startMTLSServer(t *testing.T, args []string) (string, func() error) {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	address := listener.Addr().String()
-	args = append(append([]string(nil), args...), "-listen", address)
+	values = maps.Clone(values)
+	values["FLASHLIGHT_LISTEN_ADDR"] = address
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, args, func(string, string) (net.Listener, error) { return listener, nil })
+		done <- serve(ctx, testEnv(values), func(string, string) (net.Listener, error) { return listener, nil })
 	}()
 	stop := sync.OnceValue(func() error {
 		cancel()

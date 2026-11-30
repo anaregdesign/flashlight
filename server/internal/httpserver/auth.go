@@ -25,15 +25,15 @@ func loadClientAuth(config Config) (*clientAuth, error) {
 		return nil, nil
 	}
 	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
-		return nil, errors.New("mTLS requires -tls-cert, -tls-key, -tls-client-ca, and at least one -tls-document-client-uri")
+		return nil, errors.New("mTLS requires server TLS, a client CA bundle, and at least one document client URI")
 	}
 	documents, err := parseClientURIs(config.DocumentClientURIs)
 	if err != nil {
-		return nil, fmt.Errorf("-tls-document-client-uri: %w", err)
+		return nil, fmt.Errorf("document client URI: %w", err)
 	}
 	metrics, err := parseClientURIs(config.MetricsClientURIs)
 	if err != nil {
-		return nil, fmt.Errorf("-tls-metrics-client-uri: %w", err)
+		return nil, fmt.Errorf("metrics client URI: %w", err)
 	}
 	for uri := range metrics {
 		if _, ok := documents[uri]; ok {

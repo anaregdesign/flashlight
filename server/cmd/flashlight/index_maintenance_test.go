@@ -14,13 +14,16 @@ func TestOfflineIndexCommands(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db")
 	initTestDatabase(t, dir)
 	var output bytes.Buffer
-	flags := []string{"-data", dir, "-collection", "orders", "-name", "by_status_created"}
-	create := append([]string{"create"}, flags...)
-	create = append(create, "-fields", `[{"path":["status"],"type":"string"},{"path":["created"],"type":"int64"}]`)
-	if err := runIndexMaintenance(ctx, create, &output); err != nil {
+	lookup := testEnv(map[string]string{
+		"FLASHLIGHT_DATA_DIR":         dir,
+		"FLASHLIGHT_INDEX_COLLECTION": "orders",
+		"FLASHLIGHT_INDEX_NAME":       "by_status_created",
+		"FLASHLIGHT_INDEX_FIELDS":     `[{"path":["status"],"type":"string"},{"path":["created"],"type":"int64"}]`,
+	})
+	if err := run(ctx, []string{"index", "create"}, lookup, &output); err != nil {
 		t.Fatal(err)
 	}
-	if err := runIndexMaintenance(ctx, []string{"list", "-data", dir}, &output); err != nil {
+	if err := run(ctx, []string{"index", "list"}, dbTestEnv(dir), &output); err != nil {
 		t.Fatal(err)
 	}
 	var got []document.IndexDefinition
@@ -29,14 +32,14 @@ func TestOfflineIndexCommands(t *testing.T) {
 		got[0].Fields[1].Type != document.Int64Field {
 		t.Fatalf("index list = %s, error = %v", output.String(), err)
 	}
-	if err := runIndexMaintenance(ctx, append([]string{"rebuild"}, flags...), &output); err != nil {
+	if err := run(ctx, []string{"index", "rebuild"}, lookup, &output); err != nil {
 		t.Fatal(err)
 	}
-	if err := runIndexMaintenance(ctx, append([]string{"drop"}, flags...), &output); err != nil {
+	if err := run(ctx, []string{"index", "drop"}, lookup, &output); err != nil {
 		t.Fatal(err)
 	}
 	output.Reset()
-	if err := runIndexMaintenance(ctx, []string{"list", "-data", dir}, &output); err != nil || output.String() != "[]\n" {
+	if err := run(ctx, []string{"index", "list"}, dbTestEnv(dir), &output); err != nil || output.String() != "[]\n" {
 		t.Fatalf("index list after drop = %q, error = %v", output.String(), err)
 	}
 }
