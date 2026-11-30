@@ -20,19 +20,24 @@ var latencyBuckets = []float64{
 	0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
 }
 
+var pageDocumentsBuckets = []float64{0, 1, 5, 10, 25, 50, 100}
+
 type Metrics struct {
 	registry       *prometheus.Registry
 	requests       *prometheus.CounterVec
 	duration       *prometheus.HistogramVec
 	inFlight       *prometheus.GaugeVec
+	transport      transportMetrics
 	applyBatch     prometheus.Histogram
 	listSize       prometheus.Histogram
+	querySize      prometheus.Histogram
 	applyWait      prometheus.Histogram
 	commitDuration prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
 	admission      *prometheus.CounterVec
 	storageWrite   storageWriteMetrics
 	query          queryMetrics
+	storage        storageMetrics
 }
 
 func New() *Metrics {
@@ -59,7 +64,12 @@ func New() *Metrics {
 		listSize: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "flashlight_list_documents_returned",
 			Help:    "Number of documents in each successful List response.",
-			Buckets: []float64{0, 1, 5, 10, 25, 50, 100},
+			Buckets: pageDocumentsBuckets,
+		}),
+		querySize: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "flashlight_query_documents_returned",
+			Help:    "Number of documents in each successful Query response.",
+			Buckets: pageDocumentsBuckets,
 		}),
 		applyWait: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "flashlight_storage_apply_lock_wait_seconds",
@@ -82,19 +92,15 @@ func New() *Metrics {
 	}
 	m.storageWrite = newStorageWriteMetrics(m.registry)
 	m.query = newQueryMetrics(m.registry)
+	m.storage = newStorageMetrics(m.registry)
+	m.transport = newTransportMetrics(m.registry)
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize,
+		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize, m.querySize,
 		m.applyWait, m.commitDuration, m.commitOutcomes, m.admission,
 	)
-	for _, procedure := range []string{
-		flashlightv1connect.DocumentServiceGetProcedure,
-		flashlightv1connect.DocumentServiceBatchGetProcedure,
-		flashlightv1connect.DocumentServiceListProcedure,
-		flashlightv1connect.DocumentServiceQueryProcedure,
-		flashlightv1connect.DocumentServiceApplyProcedure,
-	} {
+	for _, procedure := range documentProcedures {
 		method := methodName(procedure)
 		m.requests.WithLabelValues(method, "ok")
 		m.duration.WithLabelValues(method)
@@ -131,9 +137,12 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 			code := "ok"
 			if err != nil {
 				code = connect.CodeOf(err).String()
-			} else if request.Spec().Procedure == flashlightv1connect.DocumentServiceListProcedure {
-				if list, ok := response.Any().(*flashlightv1.ListResponse); ok {
-					m.listSize.Observe(float64(len(list.GetDocuments())))
+			} else {
+				switch page := response.Any().(type) {
+				case *flashlightv1.ListResponse:
+					m.listSize.Observe(float64(len(page.GetDocuments())))
+				case *flashlightv1.QueryResponse:
+					m.querySize.Observe(float64(len(page.GetDocuments())))
 				}
 			}
 			m.requests.WithLabelValues(method, code).Inc()

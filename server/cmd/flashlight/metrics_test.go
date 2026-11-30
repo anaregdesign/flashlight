@@ -11,6 +11,7 @@ import (
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
+	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
@@ -60,16 +61,18 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		return res.Body.String()
 	}
 
-	body := `{"batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{}},"currentDocument":{"exists":false}}]}`
+	body := `{"batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{"fields":{"status":{"stringValue":"open"}}}},"currentDocument":{"exists":false}}]}`
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusOK)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusConflict)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{"key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
+	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{broken`, http.StatusBadRequest)
+	request(http.MethodPost, "/"+flashlightv1connect.DocumentServiceName+"/private-method", `{}`, http.StatusNotFound)
 
 	for range 2 {
 		scrape := request(http.MethodGet, "/metrics", "", http.StatusOK)
-		if strings.Contains(scrape, "private-collection") || strings.Contains(scrape, "private-id") {
-			t.Error("scrape contained a collection or document ID")
+		if strings.Contains(scrape, "private-collection") || strings.Contains(scrape, "private-id") || strings.Contains(scrape, "private-method") {
+			t.Error("scrape contained a collection, document ID, or unknown method")
 		}
 		lines := strings.Split(scrape, "\n")
 		for _, want := range []string{
@@ -78,6 +81,9 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			`flashlight_rpc_requests_total{code="not_found",method="Get"} 1`,
 			`flashlight_rpc_duration_seconds_count{method="Apply"} 2`,
 			`flashlight_rpc_in_flight{method="Apply"} 0`,
+			`flashlight_rpc_duration_seconds_count{method="Get"} 1`,
+			`flashlight_http_document_duration_seconds_count{method="Get"} 2`,
+			`flashlight_http_document_in_flight{method="Apply"} 0`,
 			"flashlight_apply_batch_operations_sum 2",
 			"flashlight_list_documents_returned_sum 1",
 			"flashlight_storage_apply_lock_wait_seconds_count 2",
@@ -93,5 +99,18 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 				t.Errorf("scrape missing %q", want)
 			}
 		}
+	}
+
+	if err := store.CreateIndex(t.Context(), document.IndexDefinition{
+		Collection: "private-collection",
+		Name:       "by_status",
+		Fields:     []document.IndexField{{Path: []string{"status"}, Type: document.StringField}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, flashlightv1connect.DocumentServiceQueryProcedure, `{"collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
+	scrape := strings.Split(request(http.MethodGet, "/metrics", "", http.StatusOK), "\n")
+	if want := "flashlight_query_documents_returned_sum 1"; !slices.Contains(scrape, want) {
+		t.Errorf("scrape missing %q", want)
 	}
 }

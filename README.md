@@ -154,10 +154,13 @@ scrape_configs:
 | --- | --- |
 | RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
 | RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
-| Batch and page size | `flashlight_apply_batch_operations` for decoded batches and `flashlight_list_documents_returned` for successful pages. |
+| HTTP processing and concurrency | `flashlight_http_document_duration_seconds` and `flashlight_http_document_in_flight` by method. These metrics cover admitted requests through the Connect handler, including decoding and response encoding. |
+| Batch and page size | `flashlight_apply_batch_operations` for decoded batches, and `flashlight_list_documents_returned` and `flashlight_query_documents_returned` for successful pages. |
 | Request admission | `flashlight_rpc_admission_rejections_total` counts requests rejected before decoding by reason. |
 | Query work | `flashlight_query_index_entries_examined_total` and `flashlight_query_documents_read_total`. |
+| Storage phases and read work | `flashlight_storage_phase_duration_seconds` by operation and phase, and `flashlight_storage_read_work_total` for BatchGet, List, and index backfill. |
 | Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_write_capacity_errors_total` distinguishes capacity errors. `flashlight_storage_fenced` reports whether the handle requires recovery. |
+| Apply record amplification | `flashlight_storage_apply_records_total` counts records submitted to Tarp by kind. Compare it with the Apply batch size and commit outcomes. |
 | Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, cache usage and hit counters, `tarp_apply_commits_total`, and `tarp_applied_records_total`. |
 | Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_write_reserve_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
@@ -168,7 +171,13 @@ Calculate p95 handler latency by method with PromQL.
 histogram_quantile(0.95, sum by (le, method) (rate(flashlight_rpc_duration_seconds_bucket[5m])))
 ```
 
-The application uses bounded method, status, and outcome labels. Tarp counters are cumulative since the database was opened. Selected DATA bytes measure committed segment lengths.
+Use histogram sums when comparing time spent in storage phases. The expression below returns seconds of phase work per wall-clock second. Concurrent requests can yield values above one.
+
+```promql
+sum by (operation, phase) (rate(flashlight_storage_phase_duration_seconds_sum[5m]))
+```
+
+Metrics use bounded labels. Tarp counters are cumulative since the database was opened. Selected DATA bytes measure committed segment lengths.
 
 ## Go module releases
 
@@ -197,6 +206,8 @@ go build ./pb/... ./sdk/... ./server/...
 ```
 
 [CI](.github/workflows/ci.yml) verifies generated files and builds and tests all three modules on pull requests and pushes to `main`. The Server suite runs with the race detector and exercises Document and Admin RPCs over binary Protobuf and Connect JSON, including authorization on the mTLS listener.
+
+Run the [end-to-end benchmarks](benchmarks/README.md) against a disposable Flashlight instance with Prometheus. The runner records Go SDK latency and throughput alongside Server and Tarp metrics for the measured window.
 
 ## Design and roadmap
 

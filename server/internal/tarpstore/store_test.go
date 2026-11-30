@@ -47,7 +47,7 @@ func readDocumentTime(t testing.TB, timestamp *timestamppb.Timestamp) document.U
 	return value
 }
 
-func openTestStore(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
+func openTestStore(ctx context.Context, dir string, observer Observer) (*Store, error) {
 	db, err := tarp.OpenContext(ctx, dir, Options{}.tarpOptions())
 	if err != nil {
 		return nil, err
@@ -184,6 +184,8 @@ func checkApplyMetrics(t *testing.T, server *httptest.Server, outcome string, fe
 	for _, line := range []string{
 		"\nflashlight_storage_fenced " + want + "\n",
 		"\nflashlight_storage_commit_outcomes_total{outcome=\"" + outcome + "\"} 1\n",
+		"\nflashlight_storage_apply_records_total{kind=\"document\"} 1\n",
+		"\nflashlight_storage_apply_records_total{kind=\"metadata\"} 1\n",
 	} {
 		if !strings.Contains(body, line) {
 			t.Errorf("metrics missing %q", strings.TrimSpace(line))

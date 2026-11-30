@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
@@ -99,12 +100,10 @@ func (b queryBounds) resume(idx readyIndex, prefix []byte, token string) ([]byte
 	return append(last, 0), nil
 }
 
-type queryWorkObserver interface {
-	ObserveQueryWork(entries, documents int)
-}
-
 func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {
+	started := s.observationStart()
 	idx, snapshot, err := s.indexSnapshot(ctx, request.Collection, request.Index)
+	s.observePhase("Query", "snapshot", started)
 	if err != nil {
 		return err
 	}
@@ -119,8 +118,17 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		return err
 	}
 	var entries, documents int
-	if observer, ok := s.observer.(queryWorkObserver); ok {
-		defer func() { observer.ObserveQueryWork(entries, documents) }()
+	var readTime, pageTime time.Duration
+	if s.observer != nil {
+		started := time.Now()
+		defer func() {
+			// The scan interval also includes iterator setup and key handling.
+			scanTime := time.Since(started) - readTime - pageTime
+			s.observer.ObserveStoragePhase("Query", "index_scan", scanTime)
+			s.observer.ObserveStoragePhase("Query", "document_read", readTime)
+			s.observer.ObserveStoragePhase("Query", "page", pageTime)
+			s.observer.ObserveQueryWork(entries, documents)
+		}()
 	}
 	var last []byte
 	for key, err := range snapshot.KeysRange(ctx, lower, bounds.upper) {
@@ -137,7 +145,11 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 			return err
 		}
 		docKey := document.Key{Collection: request.Collection, ID: id}
+		readStarted := s.observationStart()
 		doc, err := snapshot.GetContext(ctx, storageKey(docKey))
+		if !readStarted.IsZero() {
+			readTime += time.Since(readStarted)
+		}
 		documents++
 		if err != nil {
 			if errors.Is(err, tarp.ErrNotFound) {
@@ -148,7 +160,11 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		if err := validateDocumentIdentity(docKey, doc); err != nil {
 			return err
 		}
+		pageStarted := s.observationStart()
 		kept, err := page.Add(doc)
+		if !pageStarted.IsZero() {
+			pageTime += time.Since(pageStarted)
+		}
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/tarp"
 )
 
@@ -35,6 +37,38 @@ func indexEntryBody(status string) *flashlightv1.MapValue {
 		"status":  {Kind: &flashlightv1.Value_StringValue{StringValue: status}},
 		"created": {Kind: &flashlightv1.Value_IntegerValue{IntegerValue: 0}},
 	}}
+}
+
+func TestIndexedApplyAndBackfillMetrics(t *testing.T) {
+	telemetry := metrics.New()
+	store, err := openTestStore(t.Context(), t.TempDir(), telemetry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeIndexedTestStore(t, store) })
+	service := document.NewService(store)
+	key := fixtureKey("order-1")
+	revision := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Body: indexEntryBody("pending")})
+	if err := store.CreateIndex(t.Context(), fixtureIndex); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: matchingUpdateTime(*revision), Body: indexEntryBody("paid")})
+
+	server := httptest.NewServer(testHandler(store, telemetry))
+	t.Cleanup(server.Close)
+	lines := strings.Split(scrapeMetrics(t, server), "\n")
+	for _, want := range []string{
+		`flashlight_storage_apply_records_total{kind="document"} 2`,
+		`flashlight_storage_apply_records_total{kind="index"} 2`,
+		`flashlight_storage_apply_records_total{kind="metadata"} 2`,
+		`flashlight_storage_phase_duration_seconds_count{operation="Apply",phase="prepare"} 2`,
+		`flashlight_storage_phase_duration_seconds_count{operation="IndexBuild",phase="backfill_page"} 1`,
+		`flashlight_storage_read_work_total{operation="IndexBuild"} 1`,
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("scrape missing %q", want)
+		}
+	}
 }
 
 func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
