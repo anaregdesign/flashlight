@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -32,8 +33,10 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
-		case "backup", "verify-backup", "restore", "compact":
+		case "init", "backup", "verify-backup", "restore", "compact":
 			return runMaintenance(ctx, args[0], args[1:], os.Stdout)
+		case "index":
+			return runIndexMaintenance(ctx, args[1:], os.Stdout)
 		}
 	}
 	return serve(ctx, args, net.Listen)
@@ -45,12 +48,18 @@ func serve(ctx context.Context, args []string, listen func(string, string) (net.
 	address := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	cert := flags.String("tls-cert", "", "Path to the TLS certificate")
 	key := flags.String("tls-key", "", "Path to the TLS private key")
+	var authOptions clientAuthOptions
+	authOptions.bindFlags(flags)
+	limits := defaultRequestLimits()
+	limits.bindFlags(flags)
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Usage: flashlight -data DB [server options]")
+		fmt.Fprintln(flags.Output(), "       flashlight init -data NEW_DB")
 		fmt.Fprintln(flags.Output(), "       flashlight backup -data DB -backup IMAGE")
 		fmt.Fprintln(flags.Output(), "       flashlight verify-backup -backup IMAGE")
 		fmt.Fprintln(flags.Output(), "       flashlight restore -backup IMAGE -data NEW_DB")
 		fmt.Fprintln(flags.Output(), "       flashlight compact -data DB")
+		fmt.Fprintln(flags.Output(), "       flashlight index create|list|rebuild|drop [options]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -73,18 +82,30 @@ func serve(ctx context.Context, args []string, listen func(string, string) (net.
 	if *cert == "" && !ip.Unmap().IsLoopback() {
 		return errors.New("a listener outside loopback requires TLS")
 	}
-
-	telemetry := metrics.New()
-	store, err := tarpstore.OpenWithObserver(ctx, *data, telemetry)
+	if err := limits.validate(); err != nil {
+		return err
+	}
+	auth, err := authOptions.load(*cert != "")
 	if err != nil {
 		return err
 	}
+
+	telemetry := metrics.New()
+	store, err := tarpstore.OpenExistingWithObserver(ctx, *data, telemetry)
+	if err != nil {
+		return fmt.Errorf("open existing database: %w", err)
+	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 
+	var draining atomic.Bool
 	server := &http.Server{
 		Addr:              *address,
-		Handler:           newHandler(store, telemetry),
-		ReadHeaderTimeout: 5 * time.Second,
+		Handler:           newHandler(store, telemetry, auth, limits, &draining),
+		TLSConfig:         auth.tlsConfig(),
+		ReadHeaderTimeout: min(5*time.Second, limits.readTimeout),
+		ReadTimeout:       limits.readTimeout,
+		WriteTimeout:      limits.writeTimeout,
+		IdleTimeout:       limits.idleTimeout,
 	}
 	listener, err := listen("tcp", server.Addr)
 	if err != nil {
@@ -92,39 +113,54 @@ func serve(ctx context.Context, args []string, listen func(string, string) (net.
 	}
 	defer listener.Close()
 
-	stopped := make(chan error, 1)
-	go func() {
+	return runHTTP(ctx, server, func() error {
 		if *cert != "" {
-			stopped <- server.ServeTLS(listener, *cert, *key)
-			return
+			return server.ServeTLS(listener, *cert, *key)
 		}
-		stopped <- server.Serve(listener)
-	}()
+		return server.Serve(listener)
+	}, &draining, store.FenceSignal())
+}
 
+var errStorageFenced = errors.New("storage is fenced and requires restart")
+
+func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- start() }()
 	select {
 	case err := <-stopped:
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdown); err != nil {
-			return errors.Join(err, server.Close())
-		}
-		err := <-stopped
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
+	case <-fenced:
+	}
+	draining.Store(true)
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	shutdownErr := server.Shutdown(shutdown)
+	if shutdownErr != nil {
+		shutdownErr = errors.Join(shutdownErr, server.Close())
+	} else if err := <-stopped; !errors.Is(err, http.ErrServerClosed) {
+		shutdownErr = err
+	}
+	select {
+	case <-fenced:
+		return errors.Join(errStorageFenced, shutdownErr)
+	default:
+		return shutdownErr
 	}
 }
 
-func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler {
+func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics, auth *clientAuth, limits requestLimits, draining *atomic.Bool) http.Handler {
 	telemetry.RegisterTarp(store)
 
 	mux := http.NewServeMux()
 	service := document.NewService(store)
 	path, handler := connectapi.NewHandler(service, telemetry.Interceptor())
-	mux.Handle(path, handler)
-	mux.Handle("GET /metrics", telemetry.Handler())
+	mux.Handle(path, auth.protectDocument(limitDocumentRequests(handler, telemetry, limits, draining)))
+	mux.Handle("GET /metrics", auth.protectMetrics(telemetry.Handler()))
+	mux.Handle("GET /readyz", auth.protectHealth(readiness(store.Fenced, draining)))
+	mux.Handle("GET /livez", auth.protectHealth(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Cache-Control", "no-store")
+		response.WriteHeader(http.StatusNoContent)
+	})))
 	return mux
 }

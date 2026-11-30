@@ -22,6 +22,7 @@ const (
 type Store interface {
 	Get(context.Context, Key) (Document, error)
 	Scan(ctx context.Context, collection, afterID string) iter.Seq2[Document, error]
+	Query(context.Context, Query) (Page, error)
 	Apply(context.Context, []Operation) ([]Revision, error)
 }
 
@@ -34,7 +35,7 @@ func NewService(store Store) *Service {
 }
 
 func (s *Service) Get(ctx context.Context, key Key) (Document, error) {
-	if !validKey(key) {
+	if !key.Valid() {
 		return Document{}, ErrInvalidArgument
 	}
 	return s.store.Get(ctx, key)
@@ -43,6 +44,17 @@ func (s *Service) Get(ctx context.Context, key Key) (Document, error) {
 type Page struct {
 	Documents []Document
 	NextToken string
+	bodyBytes int
+}
+
+// Add appends a document only when there is room within the count and wire-size budgets.
+func (p *Page) Add(doc Document, limit uint32) bool {
+	if len(p.Documents) >= int(limit) || p.bodyBytes+len(doc.Body) > maxPageBodyBytes {
+		return false
+	}
+	p.Documents = append(p.Documents, doc)
+	p.bodyBytes += len(doc.Body)
+	return true
 }
 
 func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32) (Page, error) {
@@ -61,18 +73,15 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	}
 
 	var page Page
-	bodyBytes := 0
 	for doc, err := range s.store.Scan(ctx, collection, after) {
 		if err != nil {
 			return Page{}, err
 		}
-		if len(page.Documents) == int(pageSize) || bodyBytes+len(doc.Body) > maxPageBodyBytes {
+		if !page.Add(doc, pageSize) {
 			last := page.Documents[len(page.Documents)-1].Key.ID
 			page.NextToken = encodePageToken(collection, last)
 			break
 		}
-		page.Documents = append(page.Documents, doc)
-		bodyBytes += len(doc.Body)
 	}
 	return page, nil
 }
@@ -87,7 +96,7 @@ func (s *Service) Apply(ctx context.Context, operations []Operation) ([]Revision
 
 	keys := make(map[Key]struct{}, len(operations))
 	for i, op := range operations {
-		if !validKey(op.Key) {
+		if !op.Key.Valid() {
 			return nil, fmt.Errorf("operation %d has an invalid key: %w", i, ErrInvalidArgument)
 		}
 		if _, duplicate := keys[op.Key]; duplicate {

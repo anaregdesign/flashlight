@@ -1,0 +1,354 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+)
+
+const (
+	testDocumentClientURI = "spiffe://flashlight.test/services/app"
+	testMetricsClientURI  = "spiffe://flashlight.test/services/prometheus"
+)
+
+func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "db")
+	if err := run(t.Context(), []string{"init", "-data", dir}); err != nil {
+		t.Fatal(err)
+	}
+	serverCert, serverKey, serverRoots := writeLoopbackCertificate(t)
+	// The issuer also carries the application URI. It must not authorize a
+	// leaf with a different URI.
+	clients := newTestClientCA(t, testDocumentClientURI)
+	otherCA := newTestClientCA(t, "spiffe://flashlight.test/issuers/other")
+	now := time.Now()
+	issue := func(ca testClientCA, identity string) tls.Certificate {
+		return ca.issue(t, identity, now.Add(-time.Minute), now.Add(time.Hour))
+	}
+	app := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
+	monitor := newMTLSHTTPClient(t, serverRoots, issue(clients, testMetricsClientURI))
+	denied := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI+"/extra"))
+	caFile := writeClientCAFile(t, clients.pem)
+	baseArgs := []string{"-data", dir, "-tls-cert", serverCert, "-tls-key", serverKey,
+		"-tls-client-ca", caFile, "-tls-document-client-uri", testDocumentClientURI}
+	baseURL, stop := startMTLSServer(t, append(append([]string(nil), baseArgs...), "-tls-metrics-client-uri", testMetricsClientURI))
+	waitForMTLSReady(t, app, baseURL)
+
+	appAPI := flashlightv1connect.NewDocumentServiceClient(app, baseURL)
+	const body = `{"active":true}`
+	put := func(id string) *connect.Request[flashlightv1.ApplyRequest] {
+		return connect.NewRequest(&flashlightv1.ApplyRequest{
+			Operations: []*flashlightv1.Operation{{
+				Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: id},
+				Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
+					JsonBody: []byte(body), Condition: &flashlightv1.Put_IfAbsent{},
+				}},
+			}},
+		})
+	}
+	get := func(id string) *connect.Request[flashlightv1.GetRequest] {
+		return connect.NewRequest(&flashlightv1.GetRequest{Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: id}})
+	}
+	if _, err := appAPI.Apply(t.Context(), put("authorized")); err != nil {
+		t.Fatalf("authorized Apply: %v", err)
+	}
+	page, err := appAPI.List(t.Context(), connect.NewRequest(&flashlightv1.ListRequest{Collection: "accounts"}))
+	if err != nil || len(page.Msg.GetDocuments()) != 1 {
+		t.Fatalf("authorized List: %v, %v", page, err)
+	}
+
+	checkMTLSStatus(t, monitor, baseURL+"/metrics", http.StatusOK)
+	checkMTLSStatus(t, monitor, baseURL+"/livez", http.StatusNoContent)
+	checkMTLSStatus(t, app, baseURL+"/metrics", http.StatusForbidden)
+	checkMTLSStatus(t, denied, baseURL+"/readyz", http.StatusForbidden)
+	for _, client := range []*http.Client{monitor, denied} {
+		unauthorized := flashlightv1connect.NewDocumentServiceClient(client, baseURL)
+		request := put("unauthorized")
+		request.Header().Set("X-Forwarded-Client-Cert", testDocumentClientURI)
+		if _, err := unauthorized.Apply(t.Context(), request); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Fatalf("denied Apply returned %v, want permission denied", err)
+		}
+	}
+	if _, err := appAPI.Get(t.Context(), get("unauthorized")); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("rejected Apply changed storage: Get returned %v", err)
+	}
+
+	expired := clients.issue(t, testDocumentClientURI, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	newAuthority := issue(otherCA, testDocumentClientURI)
+	for _, test := range []struct {
+		name        string
+		certificate []tls.Certificate
+	}{
+		{name: "missing"},
+		{name: "expired", certificate: []tls.Certificate{expired}},
+		{name: "untrusted", certificate: []tls.Certificate{newAuthority}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := newMTLSHTTPClient(t, serverRoots, test.certificate...)
+			if response, err := client.Get(baseURL + "/livez"); err == nil {
+				response.Body.Close()
+				t.Fatalf("client completed HTTPS with status %d", response.StatusCode)
+			}
+		})
+	}
+
+	replacement := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
+	rotatedAPI := flashlightv1connect.NewDocumentServiceClient(replacement, baseURL)
+	response, err := rotatedAPI.Get(t.Context(), get("authorized"))
+	if err != nil || string(response.Msg.GetDocument().GetJsonBody()) != body {
+		t.Fatalf("Get using replacement certificate: %v, %v", response, err)
+	}
+
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	overlap := append(append([]byte(nil), clients.pem...), otherCA.pem...)
+	if err := os.WriteFile(caFile, overlap, 0600); err != nil {
+		t.Fatal(err)
+	}
+	baseURL, stop = startMTLSServer(t, baseArgs)
+	waitForMTLSReady(t, replacement, baseURL)
+	newAuthorityApp := newMTLSHTTPClient(t, serverRoots, newAuthority)
+	checkMTLSStatus(t, newAuthorityApp, baseURL+"/readyz", http.StatusNoContent)
+	checkMTLSStatus(t, monitor, baseURL+"/metrics", http.StatusForbidden)
+
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caFile, otherCA.pem, 0600); err != nil {
+		t.Fatal(err)
+	}
+	baseURL, _ = startMTLSServer(t, baseArgs)
+	waitForMTLSReady(t, newAuthorityApp, baseURL)
+	if response, err := replacement.Get(baseURL + "/readyz"); err == nil {
+		response.Body.Close()
+		t.Fatalf("removed authority completed HTTPS with status %d", response.StatusCode)
+	}
+}
+
+func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "db")
+	if err := run(t.Context(), []string{"init", "-data", dir}); err != nil {
+		t.Fatal(err)
+	}
+	serverCert, serverKey, _ := writeLoopbackCertificate(t)
+	ca := newTestClientCA(t, testDocumentClientURI)
+	caFile := writeClientCAFile(t, ca.pem)
+	corrupt := writeClientCAFile(t, append(append([]byte(nil), ca.pem...), []byte("invalid PEM")...))
+	now := time.Now()
+	leaf := ca.issue(t, testDocumentClientURI, now.Add(-time.Minute), now.Add(time.Hour))
+	leafFile := writeClientCAFile(t, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Certificate[0]}))
+	documentFlag := []string{"-tls-document-client-uri", testDocumentClientURI}
+	tlsFlags := []string{"-tls-cert", serverCert, "-tls-key", serverKey}
+	for _, test := range []struct {
+		name     string
+		withTLS  bool
+		settings []string
+		message  string
+	}{
+		{"no server TLS", false, append([]string{"-tls-client-ca", caFile}, documentFlag...), "mTLS requires"},
+		{"no client CA", true, documentFlag, "mTLS requires"},
+		{"no document identity", true, []string{"-tls-client-ca", caFile}, "mTLS requires"},
+		{"empty configured CA", true, []string{"-tls-client-ca="}, "path is empty"},
+		{"relative identity", true, []string{"-tls-client-ca", caFile, "-tls-document-client-uri", "/service"}, "absolute URI"},
+		{"overlapping roles", true, append([]string{"-tls-client-ca", caFile, "-tls-metrics-client-uri", testDocumentClientURI}, documentFlag...), "must be disjoint"},
+		{"missing CA file", true, append([]string{"-tls-client-ca", caFile + ".missing"}, documentFlag...), "read client CA bundle"},
+		{"invalid CA bundle", true, append([]string{"-tls-client-ca", corrupt}, documentFlag...), "load client CA bundle"},
+		{"leaf as CA", true, append([]string{"-tls-client-ca", leafFile}, documentFlag...), "cannot sign certificates"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			args := []string{"-data", dir}
+			if test.withTLS {
+				args = append(args, tlsFlags...)
+			}
+			args = append(args, test.settings...)
+			err := serve(t.Context(), args, func(string, string) (net.Listener, error) {
+				t.Error("server attempted to listen with invalid mTLS settings")
+				return nil, errors.New("unexpected listen")
+			})
+			if err == nil || !strings.Contains(err.Error(), test.message) {
+				t.Fatalf("startup error = %v, want %q", err, test.message)
+			}
+			assertDirectoryReleased(t, dir)
+		})
+	}
+}
+
+type testClientCA struct {
+	certificate *x509.Certificate
+	key         ed25519.PrivateKey
+	pem         []byte
+}
+
+func newTestClientCA(t *testing.T, identity string) testClientCA {
+	t.Helper()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: identity},
+		NotBefore:             now.Add(-3 * time.Hour),
+		NotAfter:              now.Add(2 * time.Hour),
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		URIs:                  []*url.URL{testClientURI(t, identity)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testClientCA{certificate, key, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}
+}
+
+func (ca testClientCA) issue(t *testing.T, identity string, notBefore, notAfter time.Time) tls.Certificate {
+	t.Helper()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		NotBefore:   notBefore,
+		NotAfter:    notAfter,
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		URIs:        []*url.URL{testClientURI(t, identity)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, ca.certificate, public, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func testClientURI(t *testing.T, identity string) *url.URL {
+	t.Helper()
+	uri, err := url.Parse(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uri
+}
+
+func writeClientCAFile(t *testing.T, contents []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "client-ca.pem")
+	if err := os.WriteFile(path, contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func newMTLSHTTPClient(t *testing.T, roots *x509.CertPool, certificates ...tls.Certificate) *http.Client {
+	t.Helper()
+	config := &tls.Config{RootCAs: roots}
+	if len(certificates) != 0 {
+		// Send explicitly even if the advertised issuers or lifetime would
+		// make the client skip selection. Exercise server verification.
+		config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			return &certificates[0], nil
+		}
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = config
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, Timeout: 2 * time.Second}
+}
+
+func startMTLSServer(t *testing.T, args []string) (string, func() error) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	address := listener.Addr().String()
+	args = append(append([]string(nil), args...), "-listen", address)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, args, func(string, string) (net.Listener, error) { return listener, nil })
+	}()
+	stop := sync.OnceValue(func() error {
+		cancel()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(12 * time.Second):
+			return errors.New("server did not shut down")
+		}
+	})
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	return "https://" + address, stop
+}
+
+func waitForMTLSReady(t *testing.T, client *http.Client, baseURL string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Do(request)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, response.Body)
+			response.Body.Close()
+			if response.StatusCode == http.StatusNoContent {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("server did not become ready: %v", err)
+		case <-ticker.C:
+		}
+	}
+}
+
+func checkMTLSStatus(t *testing.T, client *http.Client, url string, expected int) {
+	t.Helper()
+	response, err := client.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	response.Body.Close()
+	if response.StatusCode != expected {
+		t.Fatalf("GET %s = HTTP %d, want %d", url, response.StatusCode, expected)
+	}
+}

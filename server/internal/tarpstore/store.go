@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +23,7 @@ const (
 type ApplyObserver interface {
 	ObserveApplyWait(time.Duration)
 	ObserveCommit(time.Duration, tarp.Outcome)
+	ObserveStorageWriteError(error)
 }
 
 type Store struct {
@@ -31,8 +31,10 @@ type Store struct {
 	apply    func(*tarp.WriteBatch) error
 	observer ApplyObserver
 
-	mu     sync.RWMutex
-	fenced atomic.Bool
+	indexes     indexCatalog
+	mutation    chan struct{}
+	fenced      atomic.Bool
+	fenceSignal chan struct{}
 }
 
 func Open(ctx context.Context, dir string) (*Store, error) {
@@ -40,11 +42,34 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 }
 
 func OpenWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
-	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	return openStore(ctx, dir, observer, tarp.OpenContext)
+}
+
+func OpenExistingWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
+	return openStore(ctx, dir, observer, tarp.OpenExisting)
+}
+
+func openStore(ctx context.Context, dir string, observer ApplyObserver, open func(context.Context, string, tarp.Options) (*tarp.DB, error)) (*Store, error) {
+	db, err := open(ctx, dir, databaseOptions())
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, apply: db.Apply, observer: observer}, nil
+	return newStore(ctx, db, observer)
+}
+
+func newStore(ctx context.Context, db *tarp.DB, observer ApplyObserver) (*Store, error) {
+	indexes, err := readIndexCatalog(ctx, db)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return &Store{
+		db:          db,
+		apply:       db.Apply,
+		observer:    observer,
+		indexes:     indexes,
+		mutation:    make(chan struct{}, 1),
+		fenceSignal: make(chan struct{}),
+	}, nil
 }
 
 func (s *Store) Close() error {
@@ -64,9 +89,17 @@ func (s *Store) Fenced() bool {
 	return s.fenced.Load()
 }
 
+func (s *Store) FenceSignal() <-chan struct{} {
+	return s.fenceSignal
+}
+
+func (s *Store) fence() {
+	if s.fenced.CompareAndSwap(false, true) {
+		close(s.fenceSignal)
+	}
+}
+
 func (s *Store) Get(ctx context.Context, key document.Key) (document.Document, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	if s.Fenced() {
 		return document.Document{}, document.ErrUnavailable
 	}
@@ -83,16 +116,9 @@ func (s *Store) lookup(ctx context.Context, key document.Key) (document.Document
 
 func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[document.Document, error] {
 	return func(yield func(document.Document, error) bool) {
-		s.mu.RLock()
-		if s.Fenced() {
-			s.mu.RUnlock()
-			yield(document.Document{}, document.ErrUnavailable)
-			return
-		}
-		snapshot, err := s.db.Snapshot()
-		s.mu.RUnlock()
+		snapshot, err := s.readSnapshot(ctx)
 		if err != nil {
-			yield(document.Document{}, s.storageError(err))
+			yield(document.Document{}, err)
 			return
 		}
 		defer snapshot.Close()
@@ -119,14 +145,43 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 	}
 }
 
-func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
-	waitStarted := time.Now()
-	s.mu.Lock()
-	if s.observer != nil {
-		wait := time.Since(waitStarted)
-		defer s.observer.ObserveApplyWait(wait)
+func (s *Store) readSnapshot(ctx context.Context) (*tarp.Snapshot, error) {
+	if s.Fenced() {
+		return nil, document.ErrUnavailable
 	}
-	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	snapshot, err := s.db.Snapshot()
+	if err != nil {
+		return nil, s.storageError(err)
+	}
+	return snapshot, nil
+}
+
+func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
+	if s.Fenced() {
+		return nil, document.ErrUnavailable
+	}
+	waitStarted := time.Now()
+	var waitErr error
+	select {
+	case <-ctx.Done():
+		waitErr = ctx.Err()
+	case <-s.FenceSignal():
+		waitErr = document.ErrUnavailable
+	case s.mutation <- struct{}{}:
+		defer func() { <-s.mutation }()
+	}
+	if s.observer != nil {
+		s.observer.ObserveApplyWait(time.Since(waitStarted))
+	}
+	if waitErr != nil {
+		return nil, waitErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
@@ -139,6 +194,13 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 			return nil, err
 		}
 		if err := op.Check(current.Revision, err == nil); err != nil {
+			return nil, err
+		}
+		newBody := op.Body
+		if op.Kind == document.Delete {
+			newBody = nil
+		}
+		if err := s.addIndexChanges(ctx, &batch, op.Key, current.Body, newBody); err != nil {
 			return nil, err
 		}
 
@@ -169,10 +231,13 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 		}
 	}
 	if outcome == tarp.Unknown || errors.Is(err, tarp.ErrUnhealthy) {
-		s.fenced.Store(true)
+		s.fence()
 	}
 	if s.observer != nil {
 		s.observer.ObserveCommit(duration, outcome)
+		if err != nil {
+			s.observer.ObserveStorageWriteError(err)
+		}
 	}
 	switch outcome {
 	case tarp.Committed:
@@ -214,7 +279,7 @@ func decode(key document.Key, record []byte) (document.Document, error) {
 func (s *Store) storageError(err error) error {
 	switch {
 	case errors.Is(err, tarp.ErrUnhealthy):
-		s.fenced.Store(true)
+		s.fence()
 		return document.ErrUnavailable
 	case errors.Is(err, tarp.ErrNotFound):
 		return document.ErrNotFound

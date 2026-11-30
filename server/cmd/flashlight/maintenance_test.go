@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -56,7 +57,7 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	if err := runMaintenance(ctx, "verify-backup", []string{"-backup", backup}, &verification); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(verification.String(), "sequence 3 with 3 live documents") {
+	if !strings.Contains(verification.String(), "sequence 3 with 3 live keys") {
 		t.Fatalf("verification output = %q", verification.String())
 	}
 
@@ -204,7 +205,7 @@ func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.Docum
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(newHandler(store, metrics.New()))
+	server := httptest.NewServer(newHandler(store, metrics.New(), nil, defaultRequestLimits(), &atomic.Bool{}))
 	stop := sync.OnceFunc(func() {
 		server.Close()
 		if err := store.Close(); err != nil {

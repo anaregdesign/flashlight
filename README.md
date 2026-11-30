@@ -7,20 +7,21 @@ Flashlight is a single-node document database for server applications. It stores
 | Directory | Responsibility |
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
-| [`sdk/`](sdk) | Go client with `Get`, `List`, `Put`, `Delete`, and `Apply` methods. |
+| [`sdk/`](sdk) | Go client with `Get`, `List`, `Query`, `Put`, `Delete`, and `Apply` methods. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Tarp storage adapter. |
 
 `pb` is the shared API contract. Both client and server code can use it without depending on each other. The root workspace includes all three modules for local development.
 
 ## Quick start
 
-Use Go 1.26.0 or later. From a checkout, start Flashlight with a dedicated data directory whose parent exists.
+Use Go 1.26.0 or later. Initialize a new database in a dedicated directory whose parent exists, then start Flashlight on that database.
 
 ```sh
+go run ./server/cmd/flashlight init -data ./flashlight-data
 go run ./server/cmd/flashlight -data ./flashlight-data
 ```
 
-Flashlight listens on `127.0.0.1:8080` by default. Set `-listen` to change the address. A listener outside numeric loopback requires `-tls-cert` and `-tls-key`. Restrict access to authorized application hosts on a private network. The service relies on the deployment to control access.
+Normal startup requires an existing database. Flashlight listens on `127.0.0.1:8080` by default. Set `-listen` to change the address. A listener outside numeric loopback requires `-tls-cert` and `-tls-key`. Restrict access to authorized application hosts on a private network. Use [mutual TLS](docs/mutual-tls.md) to authenticate application and monitoring identities.
 
 ## API
 
@@ -28,6 +29,7 @@ Flashlight listens on `127.0.0.1:8080` by default. Set `-listen` to change the a
 | --- | --- |
 | `Get` | Read a document by collection and ID. |
 | `List` | Read one page of a collection in ID order. |
+| `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
 | `Apply` | Commit conditional `Put` and `Delete` operations as one durable batch. |
 
 `Put` requires either `if_absent` to insert a document or `expected_revision` to replace it. `Delete` requires `expected_revision`. `Apply` returns fresh revisions for its `Put` operations in input order. The Go SDK also exposes single-operation `Put` and `Delete` methods that use `Apply`.
@@ -48,7 +50,7 @@ curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Ge
 
 A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave the result of `Apply` uncertain. Use `Get` to inspect the current documents before deciding how to proceed. If a revision changed, compute any new operation from the current state.
 
-When storage requires recovery, the server fences the handle and valid API calls return `UNAVAILABLE`. Restart the process against the same data directory. Use a bounded `Get` on a valid key as a readiness check. Connect `OK` or `NOT_FOUND` confirms that the database can serve the request. The `flashlight_storage_fenced` metric is 1 while the process requires a restart.
+When storage requires recovery, the Server fences the handle, stops accepting new requests, and exits with an error after draining. Configure a supervisor to restart against the same data directory. Use `/readyz` for readiness and a bounded `Get` of a known document to validate the mounted database before returning traffic. `/livez` reports process liveness. See the [operations runbook](docs/operations.md#supervised-recovery).
 
 ## Offline backup and restore
 
@@ -60,7 +62,7 @@ flashlight verify-backup -backup ./flashlight-backup
 flashlight restore -backup ./flashlight-backup -data ./flashlight-restored
 ```
 
-The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live document count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying.
+The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live storage key count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying. The [operations runbook](docs/operations.md#scheduled-off-host-backup) includes a reference schedule, stale-backup alert, and restore drill.
 
 `restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `List` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
 
@@ -94,9 +96,11 @@ scrape_configs:
 | RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
 | RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
 | Batch and page size | `flashlight_apply_batch_operations` for decoded batches and `flashlight_list_documents_returned` for successful pages. |
-| Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_fenced` reports whether the handle requires recovery. |
+| Request admission | `flashlight_rpc_admission_rejections_total` counts requests rejected before decoding by reason. |
+| Query work | `flashlight_query_index_entries_examined_total` and `flashlight_query_documents_read_total`. |
+| Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_write_capacity_errors_total` distinguishes capacity errors. `flashlight_storage_fenced` reports whether the handle requires recovery. |
 | Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, cache usage and hit counters, `tarp_apply_commits_total`, and `tarp_applied_records_total`. |
-| Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
+| Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_write_reserve_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
 
 Calculate p95 handler latency by method with PromQL.
@@ -119,13 +123,19 @@ The `v0.0.0` tags use the original `Write` RPC. To migrate, send `Apply` with `P
 
 The `server/vX.Y.Z` release workflow publishes `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use a version tag to keep the server and SDK in the same release family.
 
+The example builds the current checkout. For a deployed release, set `image` to the corresponding published tag.
+
 ```sh
+docker build -t flashlight:local .
+image=flashlight:local
 docker volume create flashlight-data
-docker run --rm --name flashlight \
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  "$image" init -data /data/db
+docker run -d --restart on-failure:5 --name flashlight \
   --publish 127.0.0.1:8080:8080 \
   --mount type=volume,source=flashlight-data,target=/data \
   --mount "type=bind,source=$(pwd)/tls,target=/tls,readonly" \
-  ghcr.io/anaregdesign/flashlight:v0.1.0 \
+  "$image" \
   -data /data/db -listen 0.0.0.0:8080 \
   -tls-cert /tls/cert.pem -tls-key /tls/key.pem
 ```
@@ -135,10 +145,11 @@ The example expects `tls/cert.pem` and `tls/key.pem` with a certificate valid fo
 Stop the server and reuse its data volume for offline maintenance. This example creates a backup in a new directory on the volume. Verify it and keep a copy outside the database host as described in [Offline backup and restore](#offline-backup-and-restore).
 
 ```sh
-docker stop --time 15 flashlight
+docker stop --time 30 flashlight
 docker run --rm --mount type=volume,source=flashlight-data,target=/data \
-  ghcr.io/anaregdesign/flashlight:v0.1.0 \
+  "$image" \
   backup -data /data/db -backup /data/backup
+docker start flashlight
 ```
 
 ## Development

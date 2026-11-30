@@ -41,6 +41,15 @@ func (c *Client) List(ctx context.Context, collection string, pageSize uint32, p
 	return response.Msg, nil
 }
 
+// Query reads one page of documents matching the named index predicate.
+func (c *Client) Query(ctx context.Context, request *flashlightv1.QueryRequest) (*flashlightv1.QueryResponse, error) {
+	response, err := c.documents.Query(ctx, connect.NewRequest(request))
+	if err != nil {
+		return nil, err
+	}
+	return response.Msg, nil
+}
+
 // Apply atomically applies the supplied conditional operations.
 func (c *Client) Apply(ctx context.Context, operations ...*flashlightv1.Operation) (*flashlightv1.ApplyResponse, error) {
 	response, err := c.documents.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: operations}))

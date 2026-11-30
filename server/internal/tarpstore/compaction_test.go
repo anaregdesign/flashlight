@@ -28,7 +28,10 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	telemetry := metrics.New()
-	store := &Store{db: db, apply: db.Apply, observer: telemetry}
+	store, err := newStore(ctx, db, telemetry)
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(testHandler(store, telemetry))
 	stop := sync.OnceFunc(func() {
 		server.Close()

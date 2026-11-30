@@ -35,6 +35,7 @@ func TestServeReleasesDirectoryOnBindFailure(t *testing.T) {
 	defer listener.Close()
 
 	dir := filepath.Join(t.TempDir(), "db")
+	initTestDatabase(t, dir)
 	if err := run(t.Context(), []string{"-data", dir, "-listen", listener.Addr().String()}); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("serve with occupied listener = %v, want address in use", err)
 	}
@@ -66,6 +67,7 @@ func TestServeReleasesResourcesOnCertificateLoadFailure(t *testing.T) {
 
 	root := t.TempDir()
 	dir := filepath.Join(root, "db")
+	initTestDatabase(t, dir)
 	certFile := filepath.Join(root, "missing-cert.pem")
 	keyFile := filepath.Join(root, "missing-key.pem")
 	args := []string{"-data", dir, "-listen", address, "-tls-cert", certFile, "-tls-key", keyFile}
@@ -104,12 +106,16 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	address := listener.Addr().String()
 
 	dir := filepath.Join(t.TempDir(), "db")
+	initTestDatabase(t, dir)
 	args := []string{"-data", dir, "-listen", address}
 	httpClient := &http.Client{Timeout: 500 * time.Millisecond}
 	if scheme == "https" {
 		certFile, keyFile, rootCAs := writeLoopbackCertificate(t)
 		args = append(args, "-tls-cert", certFile, "-tls-key", keyFile)
-		httpClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: rootCAs}}
+		httpClient.Transport = &http.Transport{
+			TLSClientConfig:   &tls.Config{RootCAs: rootCAs},
+			ForceAttemptHTTP2: true,
+		}
 	}
 	defer httpClient.CloseIdleConnections()
 
@@ -154,6 +160,20 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 		case <-ticker.C:
 		}
 	}
+	for _, path := range []string{"/readyz", "/livez"} {
+		request, err := http.NewRequestWithContext(deadline, http.MethodGet, baseURL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := httpClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusNoContent {
+			t.Fatalf("%s = HTTP %d, want 204", path, response.StatusCode)
+		}
+	}
 
 	request, err := http.NewRequestWithContext(deadline, http.MethodGet, baseURL+"/metrics", nil)
 	if err != nil {
@@ -170,6 +190,9 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	}
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `flashlight_storage_fenced 0`) {
 		t.Fatalf("assembled metrics endpoint returned HTTP %d without healthy storage gauge", response.StatusCode)
+	}
+	if scheme == "https" && response.ProtoMajor != 2 {
+		t.Fatalf("TLS connection used %s, want HTTP/2", response.Proto)
 	}
 
 	if err := stop(); err != nil {
@@ -221,11 +244,39 @@ func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *
 
 func assertDirectoryReleased(t *testing.T, dir string) {
 	t.Helper()
-	store, err := tarpstore.Open(t.Context(), dir)
+	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatalf("reopen directory after server shutdown: %v", err)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func initTestDatabase(t *testing.T, dir string) {
+	t.Helper()
+	if err := run(t.Context(), []string{"init", "-data", dir}); err != nil {
+		t.Fatalf("initialize database: %v", err)
+	}
+}
+
+func TestServeRejectsUninitializedDatabase(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "db")
+		if empty {
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := serve(t.Context(), []string{"-data", dir}, func(string, string) (net.Listener, error) {
+			t.Error("server attempted to listen on an uninitialized database")
+			return nil, errors.New("unexpected listen call")
+		})
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("open uninitialized database, empty=%v: %v", empty, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "LOCK")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("stat LOCK after refusal, empty=%v: %v", empty, err)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
@@ -17,7 +18,8 @@ func runMaintenance(ctx context.Context, command string, args []string, output i
 		flags.StringVar(&dataDir, "data", "", "Path to the database directory (required)")
 	}
 	var backupDir string
-	if command != "compact" {
+	needsBackup := command == "backup" || command == "verify-backup" || command == "restore"
+	if needsBackup {
 		flags.StringVar(&backupDir, "backup", "", "Path to the backup directory (required)")
 	}
 	if err := flags.Parse(args); err != nil {
@@ -32,11 +34,20 @@ func runMaintenance(ctx context.Context, command string, args []string, output i
 	if command != "verify-backup" && dataDir == "" {
 		return errors.New("provide the database directory with -data")
 	}
-	if command != "compact" && backupDir == "" {
+	if needsBackup && backupDir == "" {
 		return errors.New("provide the backup directory with -backup")
 	}
 
 	switch command {
+	case "init":
+		if err := os.Mkdir(dataDir, 0700); err != nil {
+			return fmt.Errorf("create database directory: %w", err)
+		}
+		store, err := tarpstore.Open(ctx, dataDir)
+		if err != nil {
+			return fmt.Errorf("initialize database: %w", err)
+		}
+		return store.Close()
 	case "backup":
 		return tarpstore.Backup(ctx, dataDir, backupDir)
 	case "verify-backup":
@@ -44,7 +55,7 @@ func runMaintenance(ctx context.Context, command string, args []string, output i
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(output, "verified backup at sequence %d with %d live documents\n", info.LastUserSequence, info.LiveKeys)
+		_, err = fmt.Fprintf(output, "verified backup at sequence %d with %d live keys\n", info.LastUserSequence, info.LiveKeys)
 		return err
 	case "restore":
 		return tarpstore.Restore(ctx, backupDir, dataDir)
