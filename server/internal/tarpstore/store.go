@@ -40,7 +40,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 }
 
 func OpenWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
-	db, err := tarp.OpenContext(ctx, dir, tarp.Options{IndexMode: tarp.IndexBTree})
+	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
 	if err != nil {
 		return nil, err
 	}

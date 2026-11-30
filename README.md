@@ -50,6 +50,20 @@ A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABL
 
 When storage requires recovery, the server fences the handle and valid API calls return `UNAVAILABLE`. Restart the process against the same data directory. Use a bounded `Get` on a valid key as a readiness check. Connect `OK` or `NOT_FOUND` confirms that the database can serve the request. The `flashlight_storage_fenced` metric is 1 while the process requires a restart.
 
+## Offline backup and restore
+
+Pause dependent applications and stop Flashlight before backing up the database. Keep the backup directory immutable and restrict access to both the database and backup.
+
+```sh
+flashlight backup -data ./flashlight-data -backup ./flashlight-backup
+flashlight verify-backup -backup ./flashlight-backup
+flashlight restore -backup ./flashlight-backup -data ./flashlight-restored
+```
+
+The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live document count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying.
+
+`restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `List` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
+
 ## Prometheus metrics
 
 The server built from `main` exposes `GET /metrics` on the same listener as its API. The default target is `127.0.0.1:8080`. For a TLS listener, use `scheme: https` and configure Prometheus to trust the server certificate. Apply the API's private network restrictions to the metrics endpoint.

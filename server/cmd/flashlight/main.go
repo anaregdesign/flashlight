@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -28,12 +29,29 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string) (err error) {
+func run(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "backup", "verify-backup", "restore":
+			return runMaintenance(ctx, args[0], args[1:], os.Stdout)
+		}
+	}
+	return serve(ctx, args)
+}
+
+func serve(ctx context.Context, args []string) (err error) {
 	flags := flag.NewFlagSet("flashlight", flag.ContinueOnError)
 	data := flags.String("data", "", "Path to the database directory (required)")
 	address := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	cert := flags.String("tls-cert", "", "Path to the TLS certificate")
 	key := flags.String("tls-key", "", "Path to the TLS private key")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: flashlight -data DB [server options]")
+		fmt.Fprintln(flags.Output(), "       flashlight backup -data DB -backup IMAGE")
+		fmt.Fprintln(flags.Output(), "       flashlight verify-backup -backup IMAGE")
+		fmt.Fprintln(flags.Output(), "       flashlight restore -backup IMAGE -data NEW_DB")
+		flags.PrintDefaults()
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
