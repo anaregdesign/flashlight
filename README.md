@@ -111,6 +111,8 @@ The application uses bounded method, status, and outcome labels. Tarp counters a
 
 Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. The [release workflow](.github/workflows/release-go.yml) checks the tagged source and builds or installs the module in a fresh Go module before creating a GitHub Release.
 
+Flashlight provides no backward compatibility guarantees during `v0.*.*`. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases. Review the release notes before upgrading.
+
 The `v0.0.0` tags use the original `Write` RPC. To migrate, send `Apply` with `Put{if_absent}` for an insertion and `Put{expected_revision}` for a replacement. Send `Delete` with the current revision in the same `Apply` shape. Update clients and servers together. Update dashboards to use the `Apply` RPC label and the batch, lock, and Tarp metric names above. The on-disk encoding is unchanged.
 
 ## Server container

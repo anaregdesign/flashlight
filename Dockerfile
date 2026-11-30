@@ -5,11 +5,27 @@ COPY server/ ./
 
 ARG TARGETOS
 ARG TARGETARCH
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=off
 RUN mkdir -p /rootfs/data /rootfs/usr/local/bin \
     && chmod 0700 /rootfs/data \
     && chown 65532:65532 /rootfs/data \
-    && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOTOOLCHAIN=local GOWORK=off \
-       go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/flashlight ./cmd/flashlight
+    && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/flashlight ./cmd/flashlight
+
+# Include notices for Go and the modules linked into the server.
+COPY LICENSE /rootfs/usr/share/licenses/flashlight/LICENSE
+RUN set -eu; \
+    licenses=/rootfs/usr/share/licenses; \
+    mkdir -p "$licenses/go"; \
+    cp "$(go env GOROOT)"/LICENSE "$(go env GOROOT)"/PATENTS "$licenses/go/"; \
+    go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
+        ./cmd/flashlight > /tmp/modules; \
+    sort -u /tmp/modules | while read -r module directory; do \
+        [ -n "$module" ] || continue; \
+        mkdir -p "$licenses/$module"; \
+        for notice in "$directory"/LICENSE* "$directory"/NOTICE* "$directory"/PATENTS*; do \
+            if [ -f "$notice" ]; then cp "$notice" "$licenses/$module/"; fi; \
+        done; \
+    done
 
 FROM scratch
 COPY --from=build /rootfs/ /
