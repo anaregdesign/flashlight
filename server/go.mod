@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	connectrpc.com/connect v1.21.1
-	github.com/anaregdesign/flashlight/pb v0.1.1-0.20261130102511-7c9badf04eca
+	github.com/anaregdesign/flashlight/pb v0.2.0
 	github.com/anaregdesign/tarp v0.17.0
 	github.com/prometheus/client_golang v1.25.0
 	google.golang.org/protobuf v1.36.12

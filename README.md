@@ -153,7 +153,7 @@ Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y
 
 Flashlight provides no backward compatibility guarantees during `v0.*.*`. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases. Review the release notes before upgrading.
 
-Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag when running a published image.
+Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag when running a published image. For v0.2.0, the [service client release guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and revision checks.
 
 ## Go modules
 
