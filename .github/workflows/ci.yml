@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  verify:
+    name: Verify Go and Protobuf
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set up Buf
+        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+        with:
+          version: 1.72.0
+          github_token: ${{ github.token }}
+
+      - name: Check Protobuf and generated Go files
+        run: |
+          buf lint
+          buf format --diff --exit-code
+          buf generate
+          git diff --exit-code -- pb/
+          if [[ -n "$(git ls-files --others --exclude-standard -- pb/)" ]]; then
+            echo "Commit the newly generated Protobuf files under pb/."
+            exit 1
+          fi
+
+      - name: Check Go module and code
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          go test -race ./...
+          go build ./...
