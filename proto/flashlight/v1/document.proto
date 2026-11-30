@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package flashlight.v1;
+
+service DocumentService {
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Write(WriteRequest) returns (WriteResponse);
+}
+
+message DocumentKey {
+  string collection = 1;
+  string id = 2;
+}
+
+message Document {
+  DocumentKey key = 1;
+  // The original bytes of a UTF-8 JSON object.
+  bytes json_body = 2;
+  // Opaque server-generated value used for equality checks.
+  bytes revision = 3;
+}
+
+message GetRequest {
+  DocumentKey key = 1;
+}
+
+message GetResponse {
+  Document document = 1;
+}
+
+message ListRequest {
+  string collection = 1;
+  // Zero selects the server default.
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListResponse {
+  // Documents appear in ascending byte order by ID.
+  repeated Document documents = 1;
+  string next_page_token = 2;
+}
+
+message WriteRequest {
+  // All operations succeed or none are applied. Each key may appear once.
+  repeated WriteOperation operations = 1;
+}
+
+message WriteOperation {
+  DocumentKey key = 1;
+  oneof change {
+    CreateDocument create = 2;
+    ReplaceDocument replace = 3;
+    DeleteDocument delete = 4;
+  }
+}
+
+message CreateDocument {
+  bytes json_body = 1;
+}
+
+message ReplaceDocument {
+  bytes expected_revision = 1;
+  bytes json_body = 2;
+}
+
+message DeleteDocument {
+  bytes expected_revision = 1;
+}
+
+message WriteResponse {
+  // New revisions for creates and replacements, in request order.
+  repeated bytes revisions = 1;
+}
+
+// Detail on UNAVAILABLE when the server cannot determine whether Write committed.
+message CommitOutcomeUnknown {}

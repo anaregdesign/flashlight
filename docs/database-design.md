@@ -6,7 +6,7 @@ Flashlight is a server-side document database written in Go. Flint is its first 
 
 One Flashlight instance serves one logical database. The pair `(collection, id)` identifies a document. Both components are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful create implicitly creates the collection if needed.
 
-The document body is a single UTF-8 JSON object. Flashlight validates the object, rejects duplicate member names and trailing JSON values, and preserves the original bytes, including large integer literals. Applications own document schemas and field meanings. Flashlight stores a separate, server-generated `revision` for each version. Clients use revisions for equality checks. Each creation and replacement gets a fresh revision, including when a deleted key is recreated.
+The document body is a single UTF-8 JSON object. Flashlight validates the object, rejects duplicate member names and trailing JSON values, and preserves the original bytes, including large integer literals. Applications own document schemas and field meanings. Flashlight stores a separate, server-generated `revision` for each version. Revisions are 16 opaque bytes. Clients use them for equality checks. Each creation and replacement gets a fresh revision, including when a deleted key is recreated.
 
 | Limit | Initial value |
 | --- | --- |
@@ -52,7 +52,7 @@ Every precondition is evaluated against the same committed state. If any precond
 | `ABORTED` | The expected revision differs from the current revision |
 | `UNAVAILABLE` | The service is recovering or cannot confirm the outcome of a commit. Mark an unknown commit outcome explicitly when the service can report it. |
 
-A lost response or client deadline can leave the outcome unknown. The caller reconciles the current state before retrying. For example, A client can read the target document to check whether the intended state transition took place. Flint can restart an authentication flow when it cannot confirm a previous exchange. Recomputing a write after a revision conflict requires reading the new state first.
+A lost response or client deadline can leave the outcome unknown. The caller reconciles the current state before retrying. For example, a client can read the target document to check whether the intended state transition took place. Flint can restart an authentication flow when it cannot confirm a previous exchange. Recomputing a write after a revision conflict requires reading the new state first.
 
 The initial query surface is key lookup and collection listing. Add field queries, secondary indexes, and automatic expiration when a client has a concrete need for them.
 
