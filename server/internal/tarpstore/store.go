@@ -8,6 +8,7 @@ import (
 	"iter"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -27,10 +28,11 @@ type ApplyObserver interface {
 
 type Store struct {
 	db       *tarp.DB
+	apply    func(*tarp.WriteBatch) error
 	observer ApplyObserver
 
 	mu     sync.RWMutex
-	failed bool
+	fenced atomic.Bool
 }
 
 func Open(ctx context.Context, dir string) (*Store, error) {
@@ -42,7 +44,7 @@ func OpenWithObserver(ctx context.Context, dir string, observer ApplyObserver) (
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, observer: observer}, nil
+	return &Store{db: db, apply: db.Apply, observer: observer}, nil
 }
 
 func (s *Store) Close() error {
@@ -57,10 +59,15 @@ func (s *Store) AutoCompactionStatus() tarp.AutoCompactionStatus {
 	return s.db.AutoCompactionStatus()
 }
 
+// Fenced reports whether this handle refuses database requests until restart.
+func (s *Store) Fenced() bool {
+	return s.fenced.Load()
+}
+
 func (s *Store) Get(ctx context.Context, key document.Key) (document.Document, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.failed {
+	if s.Fenced() {
 		return document.Document{}, document.ErrUnavailable
 	}
 	return s.lookup(ctx, key)
@@ -69,7 +76,7 @@ func (s *Store) Get(ctx context.Context, key document.Key) (document.Document, e
 func (s *Store) lookup(ctx context.Context, key document.Key) (document.Document, error) {
 	raw, err := s.db.GetContext(ctx, storageKey(key))
 	if err != nil {
-		return document.Document{}, storageError(err)
+		return document.Document{}, s.storageError(err)
 	}
 	return decode(key, raw)
 }
@@ -77,7 +84,7 @@ func (s *Store) lookup(ctx context.Context, key document.Key) (document.Document
 func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[document.Document, error] {
 	return func(yield func(document.Document, error) bool) {
 		s.mu.RLock()
-		if s.failed {
+		if s.Fenced() {
 			s.mu.RUnlock()
 			yield(document.Document{}, document.ErrUnavailable)
 			return
@@ -85,7 +92,7 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 		snapshot, err := s.db.Snapshot()
 		s.mu.RUnlock()
 		if err != nil {
-			yield(document.Document{}, storageError(err))
+			yield(document.Document{}, s.storageError(err))
 			return
 		}
 		defer snapshot.Close()
@@ -100,7 +107,7 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 
 		for entry, err := range snapshot.ScanRange(ctx, lower, upper) {
 			if err != nil {
-				yield(document.Document{}, storageError(err))
+				yield(document.Document{}, s.storageError(err))
 				return
 			}
 			key := document.Key{Collection: collection, ID: string(entry.Key[len(prefix):])}
@@ -120,7 +127,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 		defer s.observer.ObserveApplyWait(wait)
 	}
 	defer s.mu.Unlock()
-	if s.failed {
+	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
 
@@ -150,28 +157,30 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 
 	commitStarted := time.Now()
-	err := s.db.Apply(&batch)
+	err := s.apply(&batch)
 	duration := time.Since(commitStarted)
 	outcome := tarp.Committed
 	if err != nil {
 		outcome = tarp.NotApplied
-		var operationError *tarp.OpError
-		if errors.As(err, &operationError) {
+		// An unhealthy handle may wrap an earlier uncertain operation.
+		// Tarp reports this batch's own outcome as a top-level OpError.
+		if operationError, ok := err.(*tarp.OpError); ok {
 			outcome = operationError.Outcome
 		}
+	}
+	if outcome == tarp.Unknown || errors.Is(err, tarp.ErrUnhealthy) {
+		s.fenced.Store(true)
 	}
 	if s.observer != nil {
 		s.observer.ObserveCommit(duration, outcome)
 	}
 	switch outcome {
 	case tarp.Committed:
-		s.failed = errors.Is(err, tarp.ErrUnhealthy)
 		return revisions, nil
 	case tarp.Unknown:
-		s.failed = true
 		return nil, document.ErrUnknownCommit
 	default:
-		return nil, storageError(err)
+		return nil, s.storageError(err)
 	}
 }
 
@@ -202,8 +211,11 @@ func decode(key document.Key, record []byte) (document.Document, error) {
 	}, nil
 }
 
-func storageError(err error) error {
+func (s *Store) storageError(err error) error {
 	switch {
+	case errors.Is(err, tarp.ErrUnhealthy):
+		s.fenced.Store(true)
+		return document.ErrUnavailable
 	case errors.Is(err, tarp.ErrNotFound):
 		return document.ErrNotFound
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

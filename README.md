@@ -44,6 +44,12 @@ curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Ge
   --data '{"key":{"collection":"accounts","id":"example"}}'
 ```
 
+## Recover from an uncertain commit
+
+A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave the result of `Apply` uncertain. Use `Get` to inspect the current documents before deciding how to proceed. If a revision changed, compute any new operation from the current state.
+
+When storage requires recovery, the server fences the handle and valid API calls return `UNAVAILABLE`. Restart the process against the same data directory. Use a bounded `Get` on a valid key as a readiness check. Connect `OK` or `NOT_FOUND` confirms that the database can serve the request. The `flashlight_storage_fenced` metric is 1 while the process requires a restart.
+
 ## Prometheus metrics
 
 The server built from `main` exposes `GET /metrics` on the same listener as its API. The default target is `127.0.0.1:8080`. For a TLS listener, use `scheme: https` and configure Prometheus to trust the server certificate. Apply the API's private network restrictions to the metrics endpoint.
@@ -60,7 +66,7 @@ scrape_configs:
 | RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
 | RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
 | Batch and page size | `flashlight_apply_batch_operations` for decoded batches and `flashlight_list_documents_returned` for successful pages. |
-| Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. |
+| Apply path | `flashlight_storage_apply_lock_wait_seconds`, `flashlight_storage_commit_duration_seconds`, and `flashlight_storage_commit_outcomes_total`. Commit outcomes are `committed`, `not_applied`, and `unknown`. `flashlight_storage_fenced` reports whether the handle requires recovery. |
 | Tarp storage and cache | `tarp_live_keys`, `tarp_live_record_bytes`, `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, cache usage and hit counters, `tarp_apply_commits_total`, and `tarp_applied_records_total`. |
 | Automatic compaction | `tarp_compaction_pending_reclaim_bytes`, `tarp_compaction_pinned_retired_bytes`, `tarp_compaction_unlinked_bytes_total`, and `tarp_compaction_last_error`. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |

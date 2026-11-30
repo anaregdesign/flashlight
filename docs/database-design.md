@@ -75,7 +75,7 @@ One process owns a Tarp directory. Use a document key prefix and length-prefixed
 
 For `Apply`, serialize condition evaluation and publication under one mutation lock. Read and check the affected keys before building a Tarp `WriteBatch` and calling `Apply` once. Tarp publishes the batch atomically. The Flashlight mutation lock makes the earlier condition checks part of the same operation. Use Tarp's B+tree mode and a short-lived snapshot for each ordered list call.
 
-Treat a Tarp `Committed` outcome as committed even if the storage operation also reports an error. After an unknown storage commit, stop serving requests on that handle. Reopen and recover the database before resuming service. Report the uncertainty to the caller.
+Treat a Tarp `Committed` outcome as committed even if the storage operation also reports an error. Fence the handle when a commit is unknown or Tarp reports `ErrUnhealthy`. An unknown commit returns `UNAVAILABLE` with `CommitOutcomeUnknown`. Newly started valid RPCs return `UNAVAILABLE` while fenced. Restart the process against the existing directory to recover before resuming service.
 
 See the [Tarp batch implementation](https://github.com/anaregdesign/tarp/blob/483b40e/write_batch.go), [Tarp durability model](https://github.com/anaregdesign/tarp/blob/483b40e/docs/durability.md), and [Connect protocol](https://connectrpc.com/docs/protocol/).
 

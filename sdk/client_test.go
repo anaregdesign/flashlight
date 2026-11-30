@@ -3,8 +3,10 @@ package sdk_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -81,9 +83,63 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 	}
 }
 
+func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
+	key := &flashlightv1.DocumentKey{Collection: "items", Id: "example"}
+	body := []byte(`{"active":true}`)
+	revision := []byte("0123456789abcdef")
+	var stored atomic.Pointer[flashlightv1.Document]
+	var attempts atomic.Int32
+	path, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+		apply: func(req *flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
+			attempts.Add(1)
+			op := req.GetOperations()[0]
+			doc := &flashlightv1.Document{Key: op.GetKey(), JsonBody: op.GetPut().GetJsonBody(), Revision: revision}
+			if !stored.CompareAndSwap(nil, doc) {
+				return nil, connect.NewError(connect.CodeAlreadyExists, nil)
+			}
+			return &flashlightv1.ApplyResponse{Revisions: [][]byte{revision}}, nil
+		},
+		get: func(*flashlightv1.GetRequest) *flashlightv1.Document { return stored.Load() },
+	})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		response, err := server.Client().Transport.RoundTrip(req)
+		if err != nil {
+			return nil, err
+		}
+		defer response.Body.Close()
+		if _, err := io.Copy(io.Discard, response.Body); err != nil {
+			return nil, err
+		}
+		return nil, io.ErrUnexpectedEOF
+	})}, server.URL)
+	_, err := client.Apply(t.Context(), &flashlightv1.Operation{
+		Key: key,
+		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
+			JsonBody:  body,
+			Condition: &flashlightv1.Put_IfAbsent{IfAbsent: &flashlightv1.IfAbsent{}},
+		}},
+	})
+	if err == nil {
+		t.Fatal("Apply acknowledged a lost response")
+	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("server received %d Apply requests, want one", got)
+	}
+	client = sdk.NewClient(server.Client(), server.URL)
+	doc, err := client.Get(t.Context(), key.GetCollection(), key.GetId())
+	if err != nil || !bytes.Equal(doc.GetJsonBody(), body) || !bytes.Equal(doc.GetRevision(), revision) {
+		t.Fatalf("Get after reconnect = %v, %v", doc, err)
+	}
+}
+
 type applyServer struct {
 	flashlightv1connect.UnimplementedDocumentServiceHandler
 	apply func(*flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error)
+	get   func(*flashlightv1.GetRequest) *flashlightv1.Document
 }
 
 func (s applyServer) Apply(_ context.Context, req *connect.Request[flashlightv1.ApplyRequest]) (*connect.Response[flashlightv1.ApplyResponse], error) {
@@ -93,3 +149,11 @@ func (s applyServer) Apply(_ context.Context, req *connect.Request[flashlightv1.
 	}
 	return connect.NewResponse(response), nil
 }
+
+func (s applyServer) Get(_ context.Context, req *connect.Request[flashlightv1.GetRequest]) (*connect.Response[flashlightv1.GetResponse], error) {
+	return connect.NewResponse(&flashlightv1.GetResponse{Document: s.get(req.Msg)}), nil
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
