@@ -1,0 +1,87 @@
+name: Go Module Release
+
+on:
+  push:
+    tags: ['pb/v*.*.*', 'sdk/v*.*.*', 'server/v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Verify the tagged Go module and publish a GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the version tag
+        id: tag
+        run: |
+          if [[ ! "$TAG" =~ ^(pb|sdk|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a Go module tag such as pb/v0.0.0."
+            exit 1
+          fi
+          echo "module=${TAG%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: ${{ steps.tag.outputs.module }}/go.mod
+          cache: false
+
+      - name: Verify the module in a fresh Go workspace
+        id: module
+        run: |
+          consumer=$(mktemp -d)
+          version="${TAG#*/}"
+          repository="github.com/$GITHUB_REPOSITORY"
+          selected="${TAG%%/*}"
+          go -C "$consumer" mod init example.com/flashlight-release-check
+
+          case "$selected" in
+            pb)
+              package="$repository/pb/flashlight/v1/flashlightv1connect"
+              ;;
+            sdk)
+              package="$repository/sdk"
+              ;;
+            server)
+              package="$repository/server/cmd/flashlight"
+              ;;
+          esac
+
+          if [[ "$selected" == server ]]; then
+            GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
+            "$consumer/bin/flashlight" -help
+            echo "install=go install $package@$version" >> "$GITHUB_OUTPUT"
+          else
+            go -C "$consumer" get "$package@$version"
+            go -C "$consumer" build "$package"
+            echo "install=go get $package@$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALL: ${{ steps.module.outputs.install }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          printf 'Flashlight %s Go module release.\n\n```sh\n%s\n```\n' "${TAG%%/*}" "$INSTALL" |
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "$TAG" --latest=false --notes-file -
