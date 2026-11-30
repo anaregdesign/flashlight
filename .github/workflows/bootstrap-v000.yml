@@ -16,8 +16,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GOTOOLCHAIN: local
       GOWORK: 'off'
-      TARGET_SHA: 9869e25f69ff642a9d67944c379968b29c3ede95
-      MODULES: pb
+      TARGET_SHA: 8fe7892c3049bc18aed907328ac0f28cb1008290
+      MODULES: sdk server
       EXPECTED_PB_SUM: h1:YvArhalsf1Kl5TzAig/pi1bxvH9GjMyRPF6cVLDYf1U=
     steps:
       - name: Set up Go
@@ -79,6 +79,55 @@ jobs:
                 package="$base/server/cmd/flashlight"
                 GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
                 "$consumer/bin/flashlight" -help
+                address=127.0.0.1:18080
+                "$consumer/bin/flashlight" -listen "$address" -data "$consumer/data" &
+                server_pid=$!
+                trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" || true' EXIT
+                curl --retry 10 --retry-connrefused --retry-delay 1 -sS -o /dev/null "http://$address/"
+                cat > "$consumer/smoke.go" <<'GO_RELEASE_SMOKE'
+          package main
+          
+          import (
+          	"bytes"
+          	"context"
+          	"log"
+          	"net/http"
+          	"os"
+          	"time"
+          
+          	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+          	"github.com/anaregdesign/flashlight/sdk"
+          )
+          
+          func main() {
+          	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+          	defer cancel()
+          
+          	client := sdk.NewClient(http.DefaultClient, os.Args[1])
+          	body := []byte(`{"active":true}`)
+          	write, err := client.Write(ctx, &flashlightv1.WriteOperation{
+          		Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: "first"},
+          		Change: &flashlightv1.WriteOperation_Create{
+          			Create: &flashlightv1.CreateDocument{JsonBody: body},
+          		},
+          	})
+          	if err != nil || len(write.GetRevisions()) != 1 {
+          		log.Fatalf("Write did not return a revision: %v", err)
+          	}
+          
+          	doc, err := client.Get(ctx, "accounts", "first")
+          	if err != nil || !bytes.Equal(doc.GetJsonBody(), body) || !bytes.Equal(doc.GetRevision(), write.GetRevisions()[0]) {
+          		log.Fatalf("Get did not return the written document and revision: %v", err)
+          	}
+          
+          	page, err := client.List(ctx, "accounts", 1, "")
+          	if err != nil || len(page.GetDocuments()) != 1 || !bytes.Equal(page.GetDocuments()[0].GetJsonBody(), body) {
+          		log.Fatalf("List did not return the written document: %v", err)
+          	}
+          	log.Print("Released SDK completed Write, Get, and List against the installed server.")
+          }
+          GO_RELEASE_SMOKE
+                go -C "$consumer" run ./smoke.go "http://$address"
                 install="go install $package@$version"
                 ;;
               *)
