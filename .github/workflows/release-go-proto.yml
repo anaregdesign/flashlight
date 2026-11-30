@@ -1,0 +1,63 @@
+name: Go Protobuf Release
+
+on:
+  push:
+    tags: ['pb/v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Verify the tagged module and publish a GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      TAG: ${{ github.ref_name }}
+      CLIENT_PACKAGE: github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect
+    steps:
+      - name: Check the version tag
+        run: |
+          if [[ ! "$TAG" =~ ^pb/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a Go module tag such as pb/v0.1.0."
+            exit 1
+          fi
+
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: pb/go.mod
+          cache: false
+
+      - name: Build the published package in a fresh module
+        run: |
+          consumer=$(mktemp -d)
+          version="${TAG#pb/}"
+          go -C "$consumer" mod init example.com/flashlight-proto-consumer
+          go -C "$consumer" get "$CLIENT_PACKAGE@$version"
+          go -C "$consumer" build "$CLIENT_PACKAGE"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          printf 'This release publishes the Flashlight Protobuf and ConnectRPC Go packages.\n\n```sh\ngo get %s@%s\n```\n' \
+            "$CLIENT_PACKAGE" "${TAG#pb/}" |
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "$TAG" --latest=false --notes-file -
