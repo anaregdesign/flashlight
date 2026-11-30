@@ -53,6 +53,7 @@ func TestLoadServerOverrides(t *testing.T) {
 		"FLASHLIGHT_TLS_CLIENT_CA_FILE":             "/tls/ca.pem",
 		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS":       `["spiffe://apps/api,primary","spiffe://apps/worker"]`,
 		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":        `[]`,
+		"FLASHLIGHT_TLS_PROBE_CLIENT_URIS":          `["spiffe://apps/probe"]`,
 		"FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT":       "750ms",
 		"FLASHLIGHT_HTTP_READ_TIMEOUT":              "2s",
 		"FLASHLIGHT_HTTP_WRITE_TIMEOUT":             "3s",
@@ -83,6 +84,7 @@ func TestLoadServerOverrides(t *testing.T) {
 		HTTP: httpserver.Config{
 			Address: "[::1]:9876", TLSCertFile: "/tls/cert.pem", TLSKeyFile: "/tls/key.pem", ClientCAFile: "/tls/ca.pem",
 			DocumentClientURIs: []string{"spiffe://apps/api,primary", "spiffe://apps/worker"}, MetricsClientURIs: []string{},
+			ProbeClientURIs:   []string{"spiffe://apps/probe"},
 			ReadHeaderTimeout: 750 * time.Millisecond, ReadTimeout: 2 * time.Second,
 			WriteTimeout: 3 * time.Second, IdleTimeout: 4 * time.Second, RequestTimeout: 5 * time.Second,
 			ShutdownTimeout: 6 * time.Second, MaxInFlight: 8, MaxHeaderBytes: 8192,
@@ -130,5 +132,35 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 				t.Fatalf("invalid input error = %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadProbe(t *testing.T) {
+	settings := map[string]string{
+		"FLASHLIGHT_PROBE_URL":       "https://[::1]:8080/readyz",
+		"FLASHLIGHT_PROBE_CA_FILE":   "/tls/server-ca.pem",
+		"FLASHLIGHT_PROBE_CERT_FILE": "/tls/client.pem",
+		"FLASHLIGHT_PROBE_KEY_FILE":  "/tls/client-key.pem",
+	}
+	got, err := LoadProbe(lookup(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.URL.String() != settings["FLASHLIGHT_PROBE_URL"] || got.CAFile != settings["FLASHLIGHT_PROBE_CA_FILE"] ||
+		got.CertFile != settings["FLASHLIGHT_PROBE_CERT_FILE"] || got.KeyFile != settings["FLASHLIGHT_PROBE_KEY_FILE"] {
+		t.Fatalf("probe settings = %+v", got)
+	}
+	if _, err := LoadProbe(lookup(nil)); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_PROBE_URL is required") {
+		t.Fatalf("missing probe settings = %v", err)
+	}
+	for _, value := range []string{
+		"http://localhost/readyz", "https:///readyz", "https://localhost/livez",
+		"https://name:secret@localhost/readyz", "https://localhost/%72eadyz",
+		"https://localhost/readyz?token=secret", "https://localhost/readyz?", "https://localhost/readyz#",
+	} {
+		settings["FLASHLIGHT_PROBE_URL"] = value
+		if _, err := LoadProbe(lookup(settings)); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("invalid probe URL %q error = %v", value, err)
+		}
 	}
 }

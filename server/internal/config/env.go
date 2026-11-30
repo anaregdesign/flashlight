@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,15 @@ func nonempty(raw string) (string, error) {
 		return "", errors.New("must not be empty or whitespace")
 	}
 	return raw, nil
+}
+
+func readinessURL(raw string) (*url.URL, error) {
+	value, err := url.Parse(raw)
+	if err != nil || value.Scheme != "https" || value.Hostname() == "" || value.User != nil ||
+		value.EscapedPath() != "/readyz" || value.RawQuery != "" || value.ForceQuery || strings.Contains(raw, "#") {
+		return nil, errors.New("must be an HTTPS URL with a host and /readyz path, without user info, query, or fragment")
+	}
+	return value, nil
 }
 
 func duration(raw string) (time.Duration, error) {

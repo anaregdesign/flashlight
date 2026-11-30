@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
@@ -12,7 +13,7 @@ import (
 
 const mebibyte = 1 << 20
 
-// The schema declares every environment variable read by the server and recovery tools.
+// The schema declares the environment variables read by the Flashlight commands.
 // Docker supplies its own data directory and mirrors the native runtime defaults.
 var (
 	dataDir = variable[string]{
@@ -38,6 +39,9 @@ var (
 	}
 	tlsMetricsURIs = variable[[]string]{
 		name: "FLASHLIGHT_TLS_METRICS_CLIENT_URIS", meaning: "exact certificate URI SANs authorized for metrics", parse: jsonArray[string],
+	}
+	tlsProbeURIs = variable[[]string]{
+		name: "FLASHLIGHT_TLS_PROBE_CLIENT_URIS", meaning: "exact certificate URI SANs authorized only for health probes", parse: jsonArray[string],
 	}
 	tlsAdminReaderURIs = variable[[]string]{
 		name: "FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS", meaning: "exact certificate URI SANs authorized to inspect the Admin API", parse: jsonArray[string],
@@ -84,6 +88,18 @@ var (
 	readFileHandles = variable[int]{
 		name: "FLASHLIGHT_TARP_READ_FILE_HANDLES", meaning: "Tarp reusable DATA read handles", parse: count(math.MaxInt), fallback: 256,
 	}
+	probeURL = variable[*url.URL]{
+		name: "FLASHLIGHT_PROBE_URL", meaning: "HTTPS readiness URL ending in /readyz", parse: readinessURL, required: true,
+	}
+	probeCAFile = variable[string]{
+		name: "FLASHLIGHT_PROBE_CA_FILE", meaning: "PEM CA bundle for verifying the server certificate", parse: nonempty, required: true,
+	}
+	probeCertFile = variable[string]{
+		name: "FLASHLIGHT_PROBE_CERT_FILE", meaning: "probe client certificate PEM path", parse: nonempty, required: true,
+	}
+	probeKeyFile = variable[string]{
+		name: "FLASHLIGHT_PROBE_KEY_FILE", meaning: "probe client private key PEM path", parse: nonempty, required: true,
+	}
 )
 
 type Database struct {
@@ -120,6 +136,7 @@ func LoadServer(lookup Lookup) (Server, error) {
 			ClientCAFile:            read(&env, tlsClientCAFile),
 			DocumentClientURIs:      read(&env, tlsDocumentURIs),
 			MetricsClientURIs:       read(&env, tlsMetricsURIs),
+			ProbeClientURIs:         read(&env, tlsProbeURIs),
 			AdminReaderClientURIs:   read(&env, tlsAdminReaderURIs),
 			AdminOperatorClientURIs: read(&env, tlsAdminOperatorURIs),
 			ReadHeaderTimeout:       read(&env, readHeaderTimeout),
@@ -166,6 +183,18 @@ func LoadRestore(lookup Lookup) (Restore, error) {
 	settings := Restore{
 		Database:  env.database(),
 		BackupDir: read(&env, backupDir),
+	}
+	return settings, env.err
+}
+
+// LoadProbe reads the settings needed to check Server readiness with mTLS.
+func LoadProbe(lookup Lookup) (httpserver.ProbeConfig, error) {
+	env := environment{lookup: lookup}
+	settings := httpserver.ProbeConfig{
+		URL:      read(&env, probeURL),
+		CAFile:   read(&env, probeCAFile),
+		CertFile: read(&env, probeCertFile),
+		KeyFile:  read(&env, probeKeyFile),
 	}
 	return settings, env.err
 }

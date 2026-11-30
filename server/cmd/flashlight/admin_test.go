@@ -38,6 +38,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	}
 	appHTTP := newMTLSHTTPClient(t, serverRoots, issue(testDocumentClientURI))
 	metricsHTTP := newMTLSHTTPClient(t, serverRoots, issue(testMetricsClientURI))
+	probeHTTP := newMTLSHTTPClient(t, serverRoots, issue(testProbeClientURI))
 	readerHTTP := newMTLSHTTPClient(t, serverRoots, issue(readerURI))
 	operatorHTTP := newMTLSHTTPClient(t, serverRoots, issue(operatorURI))
 	values := map[string]string{
@@ -47,6 +48,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 		"FLASHLIGHT_TLS_CLIENT_CA_FILE":             caFile,
 		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS":       fmt.Sprintf(`[%q]`, testDocumentClientURI),
 		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":        fmt.Sprintf(`[%q]`, testMetricsClientURI),
+		"FLASHLIGHT_TLS_PROBE_CLIENT_URIS":          fmt.Sprintf(`[%q]`, testProbeClientURI),
 		"FLASHLIGHT_ADMIN_DIR":                      archive,
 		"FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS":   fmt.Sprintf(`[%q]`, readerURI),
 		"FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS": fmt.Sprintf(`[%q]`, operatorURI),
@@ -62,6 +64,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	for _, blocked := range []adminv1connect.AdminServiceClient{
 		adminv1connect.NewAdminServiceClient(appHTTP, baseURL),
 		adminv1connect.NewAdminServiceClient(metricsHTTP, baseURL),
+		adminv1connect.NewAdminServiceClient(probeHTTP, baseURL),
 	} {
 		if _, err := blocked.GetServerStatus(t.Context(), statusRequest()); connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Fatalf("non-admin GetServerStatus: %v", err)
