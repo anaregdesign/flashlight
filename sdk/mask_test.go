@@ -75,9 +75,13 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 
 func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "update"}
+	typedKey := sdk.Key{Collection: "items", ID: "measurement"}
 	deleteKey := sdk.Key{Collection: "items", ID: "delete"}
 	checkKey := sdk.Key{Collection: "other", ID: "absent"}
 	body := activeBody(false)
+	reading := &pb.MapValue{Fields: map[string]*pb.Value{
+		"reading": {Kind: &pb.Value_DoubleValue{DoubleValue: 30.5}},
+	}}
 	mask := sdk.DocumentMask{"active", "retired"}
 	want := &pb.ApplyRequest{Operations: []*pb.Operation{
 		{
@@ -85,6 +89,12 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 			Change: &pb.Operation_Put{Put: &pb.Put{
 				Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []string{"active", "retired"}},
 				CurrentDocument: wireExists(true),
+			}},
+		},
+		{
+			Key: &pb.DocumentKey{Collection: "items", Id: "measurement"},
+			Change: &pb.Operation_Put{Put: &pb.Put{
+				Body: reading, UpdateMask: &pb.DocumentMask{FieldPaths: []string{"reading"}},
 			}},
 		},
 		{Key: &pb.DocumentKey{Collection: "items", Id: "delete"}, Change: &pb.Operation_Delete{Delete: &pb.Delete{}}},
@@ -98,19 +108,73 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 			if !proto.Equal(req, want) {
 				t.Errorf("Apply = %v, want %v", req, want)
 			}
-			return &pb.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(1))}}, nil
+			return &pb.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(1)), timestamppb.New(testTime(2))}}, nil
 		},
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := sdk.NewClient(server.Client(), server.URL)
+	patch, err := sdk.PatchOperation(key, `{"active":false}`, mask, sdk.Exists(true))
+	if err != nil {
+		t.Fatal(err)
+	}
 	updated, err := client.Apply(t.Context(),
-		sdk.PutOperation(key, sdk.NewPatch(body, mask, sdk.Exists(true))),
+		patch,
+		sdk.TypedPatchOperation(typedKey, reading, sdk.DocumentMask{"reading"}, nil),
 		sdk.DeleteOperation(deleteKey, nil),
 		sdk.CheckOperation(checkKey, sdk.Exists(false)),
 	)
-	if err != nil || len(updated) != 1 || !updated[0].Equal(testTime(1)) {
+	if err != nil || len(updated) != 2 || !updated[0].Equal(testTime(1)) || !updated[1].Equal(testTime(2)) {
 		t.Fatalf("Apply = %v, %v", updated, err)
+	}
+}
+
+func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
+	key := sdk.Key{Collection: "items", ID: "numbers"}
+	const bodyJSON = `{"settings":{"numbers":[9007199254740993,18446744073709551615,0.123456789012345678901,null,true]}}`
+	body := &pb.MapValue{Fields: map[string]*pb.Value{
+		"settings": {Kind: &pb.Value_MapValue{MapValue: &pb.MapValue{Fields: map[string]*pb.Value{
+			"numbers": {Kind: &pb.Value_ArrayValue{ArrayValue: &pb.ArrayValue{Values: []*pb.Value{
+				{Kind: &pb.Value_IntegerValue{IntegerValue: 9007199254740993}},
+				{Kind: &pb.Value_UnsignedIntegerValue{UnsignedIntegerValue: 18446744073709551615}},
+				{Kind: &pb.Value_DecimalValue{DecimalValue: "0.123456789012345678901"}},
+				{Kind: &pb.Value_NullValue{NullValue: pb.NullValue_NULL_VALUE_NULL}},
+				{Kind: &pb.Value_BooleanValue{BooleanValue: true}},
+			}}}},
+		}}}},
+	}}
+	for _, test := range []struct {
+		name string
+		mask sdk.DocumentMask
+	}{
+		{name: "nested field", mask: sdk.DocumentMask{"settings.numbers"}},
+		{name: "empty mask"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			want := &pb.ApplyRequest{Operations: []*pb.Operation{{
+				Key: &pb.DocumentKey{Collection: "items", Id: "numbers"},
+				Change: &pb.Operation_Put{Put: &pb.Put{
+					Body:            body,
+					UpdateMask:      &pb.DocumentMask{FieldPaths: test.mask},
+					CurrentDocument: wireUpdatedAt(testTime(1)),
+				}},
+			}}}
+			_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+				apply: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
+					if !proto.Equal(req, want) {
+						t.Errorf("Apply = %v, want %v", req, want)
+					}
+					return &pb.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(2))}}, nil
+				},
+			})
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+			client := sdk.NewClient(server.Client(), server.URL)
+			updated, err := client.Patch(t.Context(), key, bodyJSON, test.mask, sdk.UpdatedAt(testTime(1)))
+			if err != nil || !updated.Equal(testTime(2)) {
+				t.Fatalf("Patch = %v, %v, want %v", updated, err, testTime(2))
+			}
+		})
 	}
 }
 

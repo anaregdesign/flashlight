@@ -114,11 +114,7 @@ func guardedOperations(keys []Key, guards map[Key]*Precondition, writes []Operat
 		switch change := wire.GetChange().(type) {
 		case *flashlightv1.Operation_Put:
 			condition = change.Put.GetCurrentDocument()
-			guarded = PutOperation(key, Put{message: &flashlightv1.Put{
-				Body:            change.Put.GetBody(),
-				UpdateMask:      change.Put.GetUpdateMask(),
-				CurrentDocument: guard.toProto(),
-			}})
+			guarded = putOperation(key, change.Put.GetBody(), change.Put.GetUpdateMask(), guard)
 		case *flashlightv1.Operation_Delete:
 			condition = change.Delete.GetCurrentDocument()
 			guarded = DeleteOperation(key, guard)

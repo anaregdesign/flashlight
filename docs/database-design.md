@@ -19,7 +19,9 @@ One Flashlight instance serves one logical database. The pair `(collection, id)`
 | Calendar date and instant | `google.type.Date` with a complete Gregorian date from year 1 to 9999, and `google.protobuf.Timestamp` with nanosecond precision |
 | Nested values | `MapValue` and ordered `ArrayValue` |
 
-The Go JSON import helper converts an integer to signed or unsigned 64-bit when it fits, and preserves other numbers as exact decimal literals. It keeps JSON strings as strings. Supply Date and Timestamp explicitly when the application schema calls for them. On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time`.
+The Go SDK accepts JSON object strings for document writes and converts them to typed values before sending the RPC. Integer literals use signed 64-bit when possible, then unsigned 64-bit. Other number literals become exact decimals. JSON strings remain strings. Use typed operations for fields that require an explicit Date, Timestamp, or numeric type.
+
+On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time`.
 
 | Limit | Initial value |
 | --- | --- |
@@ -34,7 +36,7 @@ The encoded message limit can cap a batch or page before its operation or docume
 
 ## 2. RPC contract
 
-Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect.
+Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect by default.
 
 | RPC | Request | Result |
 | --- | --- | --- |

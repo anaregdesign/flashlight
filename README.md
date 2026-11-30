@@ -53,22 +53,18 @@ The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. 
 
 `Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. `Put` and `Delete` accept an optional `current_document` precondition that checks existence or the current update time. Use `Check` to apply a required precondition without editing the checked document. A failed precondition leaves the entire batch unapplied. Only `Put` operations return new update times, in input order.
 
-Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the generated ConnectRPC bindings directly. The Go SDK uses binary Protobuf. Read results expose typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`.
+Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the generated ConnectRPC bindings directly. The SDK's `Put` and `Patch` methods convert JSON object strings to typed values and use binary Protobuf by default. Read results expose typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`.
 
 ```go
 import (
 	"context"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
 func insertAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
 	key := sdk.Key{Collection: "accounts", ID: "example"}
-	body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
-		"active": {Kind: &flashlightv1.Value_BooleanValue{BooleanValue: true}},
-	}}
-	if _, err := client.Put(ctx, key, sdk.NewPut(body, sdk.Exists(false))); err != nil {
+	if _, err := client.Put(ctx, key, `{"active":true}`, sdk.Exists(false)); err != nil {
 		return sdk.Document{}, err
 	}
 	return client.Get(ctx, key, sdk.DocumentMask{"active"})
@@ -159,7 +155,7 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 | Directory | Responsibility |
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
-| [`sdk/`](sdk) | Go client with `Get`, `List`, `Query`, `Put`, `Delete`, and `Apply` methods. |
+| [`sdk/`](sdk) | Go client for typed reads and queries, JSON writes and patches, atomic batches, and optimistic transactions. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Tarp storage adapter. |
 
 `pb` is the shared API contract. Both client and server code can use it without depending on each other. The root workspace includes all three modules for local development.
