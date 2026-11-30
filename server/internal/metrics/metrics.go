@@ -90,6 +90,7 @@ func New() *Metrics {
 	)
 	for _, procedure := range []string{
 		flashlightv1connect.DocumentServiceGetProcedure,
+		flashlightv1connect.DocumentServiceBatchGetProcedure,
 		flashlightv1connect.DocumentServiceListProcedure,
 		flashlightv1connect.DocumentServiceQueryProcedure,
 		flashlightv1connect.DocumentServiceApplyProcedure,
@@ -130,8 +131,10 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 			code := "ok"
 			if err != nil {
 				code = connect.CodeOf(err).String()
-			} else if list, ok := response.Any().(*flashlightv1.ListResponse); ok {
-				m.listSize.Observe(float64(len(list.GetDocuments())))
+			} else if request.Spec().Procedure == flashlightv1connect.DocumentServiceListProcedure {
+				if list, ok := response.Any().(*flashlightv1.ListResponse); ok {
+					m.listSize.Observe(float64(len(list.GetDocuments())))
+				}
 			}
 			m.requests.WithLabelValues(method, code).Inc()
 			return response, err

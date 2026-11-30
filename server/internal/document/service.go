@@ -8,14 +8,18 @@ import (
 	"strings"
 )
 
-const MaxOperations = 32
+const (
+	MaxOperations   = 32
+	MaxBatchGetKeys = 64
+)
 
 // Store reads committed snapshots and atomically applies validated operations.
 type Store interface {
-	Get(context.Context, Key) (Document, error)
-	Scan(ctx context.Context, collection, afterID string) iter.Seq2[Document, error]
+	Get(context.Context, Key) (*Document, error)
+	BatchGet(context.Context, []Key) ([]LookupResult, error)
+	Scan(ctx context.Context, collection, afterID string) iter.Seq2[*Document, error]
 	Query(context.Context, Query, *Page) error
-	Apply(context.Context, []Operation) ([]Revision, error)
+	Apply(context.Context, []Operation) ([]UpdateTime, error)
 }
 
 type Service struct {
@@ -26,14 +30,26 @@ func NewService(store Store) *Service {
 	return &Service{store: store}
 }
 
-func (s *Service) Get(ctx context.Context, key Key) (Document, error) {
+func (s *Service) Get(ctx context.Context, key Key) (*Document, error) {
 	if !key.Valid() {
-		return Document{}, ErrInvalidArgument
+		return nil, ErrInvalidArgument
 	}
 	return s.store.Get(ctx, key)
 }
 
-func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32, budget PageBudget) (Page, error) {
+func (s *Service) BatchGet(ctx context.Context, keys []Key) ([]LookupResult, error) {
+	if len(keys) > MaxBatchGetKeys {
+		return nil, ErrResourceLimit
+	}
+	for i, key := range keys {
+		if !key.Valid() {
+			return nil, fmt.Errorf("key %d is invalid: %w", i, ErrInvalidArgument)
+		}
+	}
+	return s.store.BatchGet(ctx, keys)
+}
+
+func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32, budget *PageBudget) (Page, error) {
 	if !validName(collection, MaxCollectionBytes) {
 		return Page{}, ErrInvalidArgument
 	}
@@ -55,7 +71,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 			return Page{}, err
 		}
 		if !added {
-			last := page.Documents[len(page.Documents)-1].Key.ID
+			last := page.Documents[len(page.Documents)-1].GetKey().GetId()
 			page.NextToken = encodePageToken(collection, last)
 			break
 		}
@@ -63,7 +79,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	return page, nil
 }
 
-func (s *Service) Apply(ctx context.Context, operations []Operation) ([]Revision, error) {
+func (s *Service) Apply(ctx context.Context, operations []Operation) ([]UpdateTime, error) {
 	if len(operations) == 0 {
 		return nil, ErrInvalidArgument
 	}
@@ -80,16 +96,27 @@ func (s *Service) Apply(ctx context.Context, operations []Operation) ([]Revision
 			return nil, fmt.Errorf("operation %d repeats a key: %w", i, ErrInvalidArgument)
 		}
 		keys[op.Key] = struct{}{}
+		if !op.Precondition.valid() || op.Kind == Check && op.Precondition == nil {
+			return nil, fmt.Errorf("operation %d has an invalid precondition: %w", i, ErrInvalidArgument)
+		}
 		switch op.Kind {
-		case PutIfAbsent, PutIfRevisionMatches:
-			if err := validateBody(op.Body); err != nil {
+		case Put:
+			var err error
+			if op.UpdateMask == nil {
+				err = ValidateBody(op.Body)
+			} else {
+				if err := op.UpdateMask.ValidateUpdate(); err != nil {
+					return nil, fmt.Errorf("operation %d has an invalid update mask: %w", i, err)
+				}
+				err = validateObject(op.Body, 1)
+			}
+			if err != nil {
 				return nil, fmt.Errorf("operation %d has an invalid body: %w", i, err)
 			}
-		case CheckRevision:
-			if len(op.Body) != 0 {
-				return nil, fmt.Errorf("operation %d has a body on a revision check: %w", i, ErrInvalidArgument)
+		case Delete, Check:
+			if op.Body != nil || op.UpdateMask != nil {
+				return nil, fmt.Errorf("operation %d has a body or update mask: %w", i, ErrInvalidArgument)
 			}
-		case Delete:
 		default:
 			return nil, fmt.Errorf("operation %d has an invalid change: %w", i, ErrInvalidArgument)
 		}

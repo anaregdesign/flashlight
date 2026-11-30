@@ -1,6 +1,8 @@
 # Flashlight
 
-Flashlight is a single-node document database for server applications. It stores JSON documents in Tarp and exposes a Protobuf API over ConnectRPC.
+Flashlight is a single-node document database for server applications. It serves typed Protobuf documents over ConnectRPC and stores the same Document message in Tarp.
+
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
 ## Quick start with Docker
 
@@ -35,38 +37,47 @@ docker run -d --restart on-failure:5 --name flashlight \
   "$image"
 ```
 
-The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. Reuse the data volume when replacing the container. Place Docker options such as `--env` and `--env-file` before the image name and end each invocation at the image name. See the [configuration reference](docs/configuration.md) and the [mutual TLS setup](docs/mutual-tls.md).
+The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. Reuse the data volume when replacing a container with the same release. Place Docker options such as `--env` and `--env-file` before the image name and end each invocation at the image name. See the [configuration reference](docs/configuration.md) and the [mutual TLS setup](docs/mutual-tls.md).
 
 ## API
 
 | RPC | Behavior |
 | --- | --- |
 | `Get` | Read a document by collection and ID. |
+| `BatchGet` | Read multiple keys from one snapshot and report found and missing results in request order. |
 | `List` | Read one page of a collection in ID order. |
 | `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
-| `Apply` | Check document revisions and commit conditional `Put` and `Delete` operations atomically. |
+| `Apply` | Evaluate preconditions and commit `Put` and `Delete` operations atomically. |
 
-`Put` requires either `if_absent` to insert a document or `expected_revision` to replace it. `Delete` requires `expected_revision`. `Apply` returns fresh revisions for its `Put` operations in input order. The Go SDK also exposes single-operation `Put` and `Delete` methods that use `Apply`.
+`Get`, `BatchGet`, and `List` accept an optional field mask. Use an empty mask to read only the key and timestamps. `Query` accepts a `select` projection. Use `__name__` for metadata only.
 
-Use `CheckRevision` in an `Apply` batch when a mutation depends on an unchanged document. The check validates the expected revision without changing the document, its revision, or its secondary indexes. If a checked document is missing or its revision changed, the whole batch fails. This works across collections.
+`Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. `Put` and `Delete` accept an optional `current_document` precondition that checks existence or the current update time. Use `Check` to apply a required precondition without editing the checked document. A failed precondition leaves the entire batch unapplied. Only `Put` operations return new update times, in input order.
 
-Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the ConnectRPC bindings in `pb` directly. In Connect JSON requests, `jsonBody` contains base64-encoded JSON bytes. This example stores `{"active":true}` and reads it back.
+Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the generated ConnectRPC bindings directly. The Go SDK uses binary Protobuf. Read results expose typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`.
 
-```sh
-curl --fail-with-body -sS --cacert ./flashlight-demo-ca.pem \
-  https://localhost:8080/flashlight.v1.DocumentService/Apply \
-  -H 'Content-Type: application/json' \
-  --data '{"operations":[{"key":{"collection":"accounts","id":"example"},"put":{"jsonBody":"eyJhY3RpdmUiOnRydWV9","ifAbsent":{}}}]}'
+```go
+import (
+	"context"
 
-curl --fail-with-body -sS --cacert ./flashlight-demo-ca.pem \
-  https://localhost:8080/flashlight.v1.DocumentService/Get \
-  -H 'Content-Type: application/json' \
-  --data '{"key":{"collection":"accounts","id":"example"}}'
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	"github.com/anaregdesign/flashlight/sdk"
+)
+
+func insertAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
+	key := sdk.Key{Collection: "accounts", ID: "example"}
+	body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		"active": {Kind: &flashlightv1.Value_BooleanValue{BooleanValue: true}},
+	}}
+	if _, err := client.Put(ctx, key, sdk.NewPut(body, sdk.Exists(false))); err != nil {
+		return sdk.Document{}, err
+	}
+	return client.Get(ctx, key, sdk.DocumentMask{"active"})
+}
 ```
 
 ## Recover from an uncertain commit
 
-A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave the result of `Apply` uncertain. Use `Get` to inspect the current documents before deciding how to proceed. If a revision changed, compute any new operation from the current state.
+A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave the result of `Apply` uncertain. Use `Get` to inspect the current documents before deciding how to proceed. If an update time changed, compute any new operation from the current state.
 
 When storage requires recovery, the Server fences the handle, stops accepting new requests, and exits with an error after draining. Configure a supervisor to restart against the same data directory. Use `/readyz` for readiness and a bounded `Get` of a known document to validate the mounted database before returning traffic. `/livez` reports process liveness. See the [operations runbook](docs/operations.md#supervised-recovery).
 
@@ -93,7 +104,7 @@ docker run --rm --entrypoint /usr/local/bin/flashlight-restore \
 
 The restore destination must be a new directory under an existing parent. `flashlight-verify-backup` reports the committed sequence and live storage key count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying. [Backup scheduling and restore drills](docs/operations.md#scheduled-off-host-backup)
 
-`flashlight-restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `Query` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
+`flashlight-restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `Query` requests before reopening traffic. Clients should discard cached update times, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
 
 ## Compaction
 
@@ -141,9 +152,7 @@ The application uses bounded method, status, and outcome labels. Tarp counters a
 
 Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. The [release workflow](.github/workflows/release-go.yml) checks the tagged source and builds or installs the module in a fresh Go module before creating a GitHub Release.
 
-Flashlight provides no backward compatibility guarantees during `v0.*.*`. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases. Review the release notes before upgrading.
-
-Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [v0.3.0 service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and revision checks.
+Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
 ## Go modules
 

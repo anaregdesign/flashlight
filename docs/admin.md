@@ -2,6 +2,8 @@
 
 Flashlight serves `flashlight.admin.v1.AdminService` over ConnectRPC on the same listener as the Document API. The Admin API is disabled by default. Enable it with mutual TLS, a dedicated archive directory, and at least one Admin role. [Protobuf contract](../pb/proto/flashlight/admin/v1/admin.proto)
 
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Admin RPCs, operation records, and backup formats can change. Use the Admin client and recovery tools for the running release.
+
 ## Enable the service
 
 Configure the server TLS certificate and key, the client CA bundle, and the Document API allowlist. Add Admin reader or operator allowlists as JSON arrays of exact certificate URI SANs. Keep the Document, metrics, Admin reader, and Admin operator allowlists disjoint. Issue a separate client certificate with one role URI for each identity and use a private network for the listener. Application and metrics identities continue to serve as probe identities. [Mutual TLS setup](mutual-tls.md)
@@ -117,4 +119,4 @@ docker run --rm --entrypoint /usr/local/bin/flashlight-restore \
   "$image"
 ```
 
-Compare the verified sequence with the operation's recorded sequence. Start a Server on the restored volume with traffic disabled and the Document API's TLS settings. Use the application or monitoring identity to confirm that `/readyz` returns `204`. Use an application identity for a bounded `Get` of a known document and compare its body and revision with the backup cut. Run a representative `Query` through a restored index and confirm the results. For a drill, verify that known post-cut updates are absent. Reconcile external application state before redirecting traffic. [Restore drill and cutover](operations.md#restore-drill-and-cutover)
+Compare the verified sequence with the operation's recorded sequence. Start a Server on the restored volume with traffic disabled and the Document API's TLS settings. Use the application or monitoring identity to confirm that `/readyz` returns `204`. Use an application identity for a bounded `Get` of a known document and compare its fields and timestamps with the backup cut. Run a representative `Query` through a restored index and confirm the results. For a drill, verify that known post-cut updates are absent. Reconcile external application state before redirecting traffic. [Restore drill and cutover](operations.md#restore-drill-and-cutover)

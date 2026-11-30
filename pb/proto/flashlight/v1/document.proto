@@ -2,8 +2,12 @@ syntax = "proto3";
 
 package flashlight.v1;
 
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+
 service DocumentService {
   rpc Get(GetRequest) returns (GetResponse);
+  rpc BatchGet(BatchGetRequest) returns (BatchGetResponse);
   rpc List(ListRequest) returns (ListResponse);
   rpc Query(QueryRequest) returns (QueryResponse);
   rpc Apply(ApplyRequest) returns (ApplyResponse);
@@ -14,20 +18,79 @@ message DocumentKey {
   string id = 2;
 }
 
+// A document's identity, typed fields, and server-assigned timestamps.
 message Document {
   DocumentKey key = 1;
-  // The original bytes of a UTF-8 JSON object.
-  bytes json_body = 2;
-  // Opaque server-generated value used for equality checks.
-  bytes revision = 3;
+  map<string, Value> fields = 2;
+  // A server-assigned time used for equality checks, at microsecond precision.
+  google.protobuf.Timestamp update_time = 3;
+  // The server-assigned time of the current document's creation.
+  google.protobuf.Timestamp create_time = 4;
+}
+
+message MapValue {
+  map<string, Value> fields = 1;
+}
+
+message ArrayValue {
+  repeated Value values = 1;
+}
+
+enum NullValue {
+  NULL_VALUE_UNSPECIFIED = 0;
+  NULL_VALUE_NULL = 1;
+}
+
+message Value {
+  oneof kind {
+    NullValue null_value = 1;
+    bool boolean_value = 2;
+    string string_value = 3;
+    sint64 integer_value = 4;
+    uint64 unsigned_integer_value = 5;
+    // A finite IEEE 754 double-precision value.
+    double double_value = 6;
+    // An exact base-10 number represented as a string.
+    string decimal_value = 7;
+    MapValue map_value = 8;
+    ArrayValue array_value = 9;
+    // A complete Gregorian calendar date with year, month, and day.
+    google.type.Date date_value = 10;
+    google.protobuf.Timestamp timestamp_value = 11;
+  }
 }
 
 message GetRequest {
   DocumentKey key = 1;
+  // An omitted mask returns all fields. An empty mask returns metadata only.
+  DocumentMask mask = 2;
 }
 
 message GetResponse {
   Document document = 1;
+}
+
+message BatchGetRequest {
+  repeated DocumentKey keys = 1;
+  // Applies to every found document. An empty mask returns metadata only.
+  DocumentMask mask = 2;
+}
+
+message BatchGetResponse {
+  // Results appear in request order, including missing keys.
+  repeated BatchGetResult results = 1;
+}
+
+message BatchGetResult {
+  oneof result {
+    Document found = 1;
+    DocumentKey missing = 2;
+  }
+}
+
+// Selects document fields by path.
+message DocumentMask {
+  repeated string field_paths = 1;
 }
 
 message ListRequest {
@@ -35,6 +98,8 @@ message ListRequest {
   // Zero selects the server default.
   uint32 page_size = 2;
   string page_token = 3;
+  // An omitted mask returns all fields. An empty mask returns metadata only.
+  DocumentMask mask = 4;
 }
 
 message ListResponse {
@@ -53,12 +118,22 @@ message QueryRequest {
   // Zero selects the server default.
   uint32 page_size = 5;
   string page_token = 6;
+  // An empty projection returns all fields. Use __name__ for metadata only.
+  DocumentMask select = 7;
 }
 
 message Scalar {
   oneof value {
     string string_value = 1;
-    int64 int64_value = 2;
+    int64 integer_value = 2;
+    bool boolean_value = 3;
+    uint64 unsigned_integer_value = 4;
+    double double_value = 5;
+    string decimal_value = 6;
+    // A complete Gregorian calendar date with year, month, and day.
+    google.type.Date date_value = 7;
+    google.protobuf.Timestamp timestamp_value = 8;
+    NullValue null_value = 9;
   }
 }
 
@@ -82,41 +157,41 @@ message ApplyRequest {
 }
 
 message Operation {
-  reserved 3;
-
   DocumentKey key = 1;
   oneof change {
     Put put = 2;
-    Delete delete = 4;
-    CheckRevision check_revision = 5;
+    Delete delete = 3;
+    Check check = 4;
   }
 }
 
 message Put {
-  bytes json_body = 1;
-  // Required. An expected revision matches a version of an existing document.
-  oneof condition {
-    IfAbsent if_absent = 2;
-    bytes expected_revision = 3;
+  MapValue body = 1;
+  Precondition current_document = 2;
+  // A supplied mask applies a partial update. A selected field missing from
+  // the supplied body is deleted. An omitted mask replaces all fields.
+  DocumentMask update_mask = 3;
+}
+
+message Delete {
+  Precondition current_document = 1;
+}
+
+message Check {
+  // Required. The check leaves the document and its timestamps unchanged.
+  Precondition current_document = 1;
+}
+
+message Precondition {
+  oneof condition_type {
+    bool exists = 1;
+    google.protobuf.Timestamp update_time = 2;
   }
 }
 
-message IfAbsent {}
-
-message Delete {
-  // Required. The revision must match a version of an existing document.
-  bytes expected_revision = 1;
-}
-
-message CheckRevision {
-  // Required. The revision must match an existing document. The check leaves
-  // the document and its revision unchanged.
-  bytes expected_revision = 1;
-}
-
 message ApplyResponse {
-  // New revisions for Put operations, in request order.
-  repeated bytes revisions = 1;
+  // New update times for Put operations, in request order.
+  repeated google.protobuf.Timestamp update_times = 1;
 }
 
 // Detail on UNAVAILABLE when the server cannot determine whether Apply committed.

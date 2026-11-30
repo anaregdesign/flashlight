@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"io/fs"
 	"net/http/httptest"
@@ -9,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
@@ -43,7 +45,8 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 	if err := store.Backup(ctx, backup); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("backup over existing destination = %v, want ErrExist", err)
 	}
-	if info, err := tarpstore.VerifyBackup(ctx, backup); err != nil || info.LastUserSequence != 3 || info.LiveKeys != 3 {
+	// The batch wrote three documents and the database clock.
+	if info, err := tarpstore.VerifyBackup(ctx, backup); err != nil || info.LastUserSequence != 4 || info.LiveKeys != 4 {
 		t.Fatalf("verify backup = %+v, %v", info, err)
 	}
 
@@ -71,9 +74,11 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 	if len(docs) != 2 || docs[0].GetKey().GetId() != "a" || docs[1].GetKey().GetId() != "b" || page.Msg.GetNextPageToken() != "" {
 		t.Fatalf("restored records = %v", page.Msg)
 	}
-	if !bytes.Equal(docs[0].GetJsonBody(), payload) || !bytes.Equal(docs[0].GetRevision(), result.Msg.GetRevisions()[1]) ||
-		!bytes.Equal(docs[1].GetRevision(), result.Msg.GetRevisions()[0]) {
-		t.Fatal("restored record body or revision changed")
+	if !proto.Equal(documenttest.Fields(docs[0]), documenttest.Object(string(payload))) ||
+		docs[0].GetUpdateTime() == nil || !proto.Equal(docs[0].GetUpdateTime(), result.Msg.GetUpdateTimes()[1]) ||
+		docs[1].GetUpdateTime() == nil || !proto.Equal(docs[1].GetUpdateTime(), result.Msg.GetUpdateTimes()[0]) ||
+		!proto.Equal(docs[0].GetCreateTime(), docs[0].GetUpdateTime()) || !proto.Equal(docs[1].GetCreateTime(), docs[1].GetUpdateTime()) {
+		t.Fatal("restored record body or timestamps changed")
 	}
 	event, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{
 		Key: &flashlightv1.DocumentKey{Collection: "audit", Id: "batch"},
@@ -81,8 +86,8 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(event.Msg.GetDocument().GetJsonBody(), audit) ||
-		!bytes.Equal(event.Msg.GetDocument().GetRevision(), result.Msg.GetRevisions()[2]) {
+	if !proto.Equal(documenttest.Fields(event.Msg.GetDocument()), documenttest.Object(string(audit))) ||
+		event.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(event.Msg.GetDocument().GetUpdateTime(), result.Msg.GetUpdateTimes()[2]) {
 		t.Fatal("the cross-collection operation changed during restore")
 	}
 }
@@ -92,6 +97,7 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db")
 	initTestDatabase(t, dir)
 	client, store, _ := startMaintenanceTestDB(t, dir)
+	initial := store.Stats()
 	live := maintenancePut("records", "live", []byte(` { "value": 9007199254740993 } `))
 	expired := maintenancePut("cache", "expired", []byte(`{"data":"`+strings.Repeat("x", 32<<10)+`"}`))
 	put, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
@@ -103,7 +109,7 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{{
 		Key: expired.GetKey(),
 		Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
-			ExpectedRevision: put.Msg.GetRevisions()[1],
+			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_UpdateTime{UpdateTime: put.Msg.GetUpdateTimes()[1]}},
 		}},
 	}}}))
 	if err != nil {
@@ -113,7 +119,7 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 		t.Fatalf("Get deleted document immediately after Apply = %v", err)
 	}
 	before := store.Stats()
-	if before.SelectedSegments != 1 || before.TombstoneBytes == 0 || before.ObsoletePutBytes == 0 {
+	if before.SelectedSegments != initial.SelectedSegments || before.TombstoneBytes == 0 || before.ObsoletePutBytes == 0 {
 		t.Fatalf("wanted obsolete data in one active segment, got %+v", before)
 	}
 	compaction, err := store.Compact(ctx)
@@ -125,8 +131,8 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 		t.Fatalf("compaction did not reclaim obsolete DATA: before=%+v, after=%+v", before, after)
 	}
 	got, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: live.GetKey()}))
-	if err != nil || !bytes.Equal(got.Msg.GetDocument().GetJsonBody(), live.GetPut().GetJsonBody()) ||
-		!bytes.Equal(got.Msg.GetDocument().GetRevision(), put.Msg.GetRevisions()[0]) {
+	if err != nil || !proto.Equal(documenttest.Fields(got.Msg.GetDocument()), live.GetPut().GetBody()) ||
+		got.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(got.Msg.GetDocument().GetUpdateTime(), put.Msg.GetUpdateTimes()[0]) {
 		t.Fatalf("live document changed after compact: Get = %v, %v", got, err)
 	}
 	if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: expired.GetKey()})); connect.CodeOf(err) != connect.CodeNotFound {
@@ -155,8 +161,8 @@ func maintenancePut(collection, id string, body []byte) *flashlightv1.Operation 
 	return &flashlightv1.Operation{
 		Key: &flashlightv1.DocumentKey{Collection: collection, Id: id},
 		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			JsonBody:  body,
-			Condition: &flashlightv1.Put_IfAbsent{IfAbsent: &flashlightv1.IfAbsent{}},
+			Body:            documenttest.Object(string(body)),
+			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
 		}},
 	}
 }

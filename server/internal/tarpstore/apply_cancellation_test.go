@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
+
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
@@ -114,7 +117,7 @@ func TestApplyCancellationAtCommitBoundary(t *testing.T) {
 					t.Fatalf("Get %v: %v", key, err)
 				}
 				doc := response.Msg.GetDocument()
-				if string(doc.GetJsonBody()) != body || len(doc.GetRevision()) != document.RevisionBytes {
+				if !proto.Equal(documenttest.Fields(doc), documenttest.Object(body)) || doc.GetUpdateTime().CheckValid() != nil || doc.GetCreateTime().CheckValid() != nil {
 					t.Fatalf("unexpected reconciled document %v", doc)
 				}
 			}
@@ -135,14 +138,14 @@ type observedApplyStore struct {
 	calls    atomic.Int32
 }
 
-func (s *observedApplyStore) Apply(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
+func (s *observedApplyStore) Apply(ctx context.Context, operations []document.Operation) ([]document.UpdateTime, error) {
 	if s.calls.Add(1) != 1 {
 		return s.Store.Apply(ctx, operations)
 	}
 	s.started <- ctx
-	revisions, err := s.Store.Apply(ctx, operations)
+	updateTimes, err := s.Store.Apply(ctx, operations)
 	s.finished <- err
-	return revisions, err
+	return updateTimes, err
 }
 
 func awaitApplyEvent[T any](t *testing.T, ctx context.Context, event <-chan T, action string) T {

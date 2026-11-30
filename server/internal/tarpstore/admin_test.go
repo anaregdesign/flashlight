@@ -6,6 +6,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
@@ -26,7 +29,7 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	service := document.NewService(store)
 	key := fixtureKey("one")
 	const oldBody = `{"status":"pending","created":1}`
-	oldRevision := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfAbsent, Body: []byte(oldBody)})[0]
+	oldUpdateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(oldBody)})[0]
 	status := store.AdminStatus()
 	if status.Fenced || status.AvailableBytes == 0 || status.SelectedDataBytes == 0 {
 		t.Fatalf("AdminStatus = %+v", status)
@@ -45,12 +48,12 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	}
 
 	const newBody = `{"status":"completed","created":2}`
-	newRevision := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfRevisionMatches, Expected: oldRevision, Body: []byte(newBody)})[0]
+	newUpdateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: matchingUpdateTime(oldUpdateTime), Body: documenttest.Object(newBody)})[0]
 	if _, err := store.Compact(ctx); err != nil {
 		t.Fatal(err)
 	}
 	page := mustQuery(t, service, queryStatus("completed"))
-	if len(page.Documents) != 1 || page.Documents[0].Revision != newRevision || string(page.Documents[0].Body) != newBody {
+	if len(page.Documents) != 1 || readDocumentTime(t, page.Documents[0].GetUpdateTime()) != newUpdateTime || !proto.Equal(readDocumentBody(t, page.Documents[0]), documenttest.Object(newBody)) {
 		t.Fatalf("live query after compaction = %+v", page)
 	}
 	if store.AdminStatus().Fenced {
@@ -63,7 +66,7 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	}
 	restored := openIndexedTestStore(t, ctx, restoreDir)
 	page = mustQuery(t, document.NewService(restored), queryStatus("pending"))
-	if len(page.Documents) != 1 || page.Documents[0].Revision != oldRevision || string(page.Documents[0].Body) != oldBody {
+	if len(page.Documents) != 1 || readDocumentTime(t, page.Documents[0].GetUpdateTime()) != oldUpdateTime || !proto.Equal(readDocumentBody(t, page.Documents[0]), documenttest.Object(oldBody)) {
 		t.Fatalf("restored query = %+v", page)
 	}
 }

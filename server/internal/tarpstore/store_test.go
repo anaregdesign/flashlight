@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
@@ -17,7 +19,33 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 	"github.com/anaregdesign/tarp"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func missingDocumentCondition() *document.Precondition {
+	return &document.Precondition{Kind: document.ExistsCondition}
+}
+
+func matchingUpdateTime(updateTime document.UpdateTime) *document.Precondition {
+	return &document.Precondition{Kind: document.UpdateTimeCondition, UpdateTime: updateTime}
+}
+
+func readDocumentBody(t testing.TB, doc *document.Document) *flashlightv1.MapValue {
+	t.Helper()
+	if doc == nil {
+		t.Fatal("missing stored document")
+	}
+	return &flashlightv1.MapValue{Fields: doc.GetFields()}
+}
+
+func readDocumentTime(t testing.TB, timestamp *timestamppb.Timestamp) document.UpdateTime {
+	t.Helper()
+	value, err := document.ParseUpdateTime(timestamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
 
 func openTestStore(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
 	db, err := tarp.OpenContext(ctx, dir, Options{}.tarpOptions())
@@ -76,7 +104,7 @@ func TestApplyOutcomesAndFence(t *testing.T) {
 			request := connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{putAbsent(key, `{"private-body":true}`)}})
 			response, err := client.Apply(t.Context(), request)
 			if tc.commit {
-				if err != nil || len(response.Msg.GetRevisions()) != 1 || len(response.Msg.GetRevisions()[0]) != document.RevisionBytes {
+				if err != nil || len(response.Msg.GetUpdateTimes()) != 1 || response.Msg.GetUpdateTimes()[0].CheckValid() != nil {
 					t.Fatalf("committed Apply returned %v, %v", response, err)
 				}
 			} else {
@@ -121,8 +149,8 @@ func putAbsent(key *flashlightv1.DocumentKey, body string) *flashlightv1.Operati
 	return &flashlightv1.Operation{
 		Key: key,
 		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			Condition: &flashlightv1.Put_IfAbsent{IfAbsent: &flashlightv1.IfAbsent{}},
-			JsonBody:  []byte(body),
+			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
+			Body:            documenttest.Object(body),
 		}},
 	}
 }

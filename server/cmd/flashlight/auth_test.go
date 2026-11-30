@@ -22,6 +22,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
+
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
@@ -67,7 +70,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 			Operations: []*flashlightv1.Operation{{
 				Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: id},
 				Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-					JsonBody: []byte(body), Condition: &flashlightv1.Put_IfAbsent{},
+					Body: documenttest.Object(body), CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
 				}},
 			}},
 		})
@@ -121,7 +124,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	replacement := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
 	rotatedAPI := flashlightv1connect.NewDocumentServiceClient(replacement, baseURL)
 	response, err := rotatedAPI.Get(t.Context(), get("authorized"))
-	if err != nil || string(response.Msg.GetDocument().GetJsonBody()) != body {
+	if err != nil || !proto.Equal(documenttest.Fields(response.Msg.GetDocument()), documenttest.Object(body)) {
 		t.Fatalf("Get using replacement certificate: %v, %v", response, err)
 	}
 

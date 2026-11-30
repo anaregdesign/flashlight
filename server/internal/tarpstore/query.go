@@ -28,25 +28,27 @@ func (idx readyIndex) bounds(prefix []byte, request document.Query) (queryBounds
 	}
 	base := bytes.Clone(prefix)
 	for i, value := range request.EqualPrefix {
-		if err := value.Validate(fields[i].Type); err != nil {
+		var err error
+		base, err = appendIndexScalar(base, fields[i].Type, value)
+		if err != nil {
 			return queryBounds{}, err
 		}
-		base = appendIndexScalar(base, value)
 	}
 	lower, upper := tarp.PrefixRange(base)
 	if interval := request.NextRange; interval != nil {
 		field := fields[n].Type
+		var err error
 		if interval.Lower != nil {
-			if err := interval.Lower.Validate(field); err != nil {
+			lower, err = appendIndexScalar(bytes.Clone(base), field, *interval.Lower)
+			if err != nil {
 				return queryBounds{}, err
 			}
-			lower = appendIndexScalar(bytes.Clone(base), *interval.Lower)
 		}
 		if interval.Upper != nil {
-			if err := interval.Upper.Validate(field); err != nil {
+			upper, err = appendIndexScalar(bytes.Clone(base), field, *interval.Upper)
+			if err != nil {
 				return queryBounds{}, err
 			}
-			upper = appendIndexScalar(bytes.Clone(base), *interval.Upper)
 		}
 		if bytes.Compare(lower, upper) >= 0 {
 			return queryBounds{}, fmt.Errorf("range lower bound must precede the upper bound: %w", document.ErrInvalidArgument)
@@ -135,7 +137,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 			return err
 		}
 		docKey := document.Key{Collection: request.Collection, ID: id}
-		raw, err := snapshot.GetContext(ctx, storageKey(docKey))
+		doc, err := snapshot.GetContext(ctx, storageKey(docKey))
 		documents++
 		if err != nil {
 			if errors.Is(err, tarp.ErrNotFound) {
@@ -143,8 +145,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 			}
 			return s.storageError(err)
 		}
-		doc, err := decode(docKey, raw)
-		if err != nil {
+		if err := validateDocumentIdentity(docKey, doc); err != nil {
 			return err
 		}
 		kept, err := page.Add(doc)
@@ -160,7 +161,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	return nil
 }
 
-func (s *Store) indexSnapshot(ctx context.Context, collection, name string) (readyIndex, *tarp.Snapshot, error) {
+func (s *Store) indexSnapshot(ctx context.Context, collection, name string) (readyIndex, *tarp.TypedSnapshot[[]byte, *document.Document], error) {
 	if err := ctx.Err(); err != nil {
 		return readyIndex{}, nil, err
 	}

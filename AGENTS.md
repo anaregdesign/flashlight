@@ -2,10 +2,10 @@
 
 ## Compatibility before v1
 
-- Flashlight provides no backward compatibility guarantees for any `v0.*.*` release. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases.
-- Remove code that exists solely for backward compatibility when you find it. Avoid adding compatibility aliases, adapters, and fallback paths.
+- Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases. Public APIs, RPC and Protobuf contracts, SDKs, configuration, on-disk formats, and backup formats may change in every release.
+- Remove compatibility-only code, including aliases, adapters, fallback codecs, and automatic migrations.
 - Choose the simplest correct interface and data model for current requirements. Make breaking changes when they improve the design.
-- Reject unsupported on-disk formats before modifying data.
+- Use Tarp's storage checks when opening a database and the current Flashlight codec when accessing records. Keep data transfer between releases explicit.
 
 ## Command boundary
 

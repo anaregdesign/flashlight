@@ -13,6 +13,7 @@ import (
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -91,7 +92,7 @@ func TestCompoundQueryContract(t *testing.T) {
 						page := readQuery(t, client, request)
 						for _, doc := range page.GetDocuments() {
 							ids = append(ids, doc.GetKey().GetId())
-							if doc.GetKey().GetCollection() != collection || len(doc.GetRevision()) != document.RevisionBytes {
+							if doc.GetKey().GetCollection() != collection || doc.GetUpdateTime().CheckValid() != nil || doc.GetCreateTime().CheckValid() != nil {
 								t.Fatalf("bad document metadata: %v", doc)
 							}
 						}
@@ -147,7 +148,7 @@ func TestCompoundQueryContract(t *testing.T) {
 }
 
 func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
-	const count = 14
+	const count = 18
 	collection := strings.Repeat("c", document.MaxCollectionBytes)
 	index := strings.Repeat("i", document.MaxIndexNameBytes)
 	term := strings.Repeat("\x00", document.MaxIndexStringBytes)
@@ -195,14 +196,18 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 			if n := len(first.GetDocuments()); n == 0 || n >= count || first.GetNextPageToken() == "" {
 				t.Fatalf("encoded page limit failed: %d documents", n)
 			}
-			request.PageToken = first.GetNextPageToken()
-			second := readQuery(t, client, request)
-			all := append(first.GetDocuments(), second.GetDocuments()...)
-			if len(all) != count || second.GetNextPageToken() != "" {
+			all := first.GetDocuments()
+			for next := first.GetNextPageToken(); next != ""; {
+				request.PageToken = next
+				page := readQuery(t, client, request)
+				all = append(all, page.GetDocuments()...)
+				next = page.GetNextPageToken()
+			}
+			if len(all) != count {
 				t.Fatalf("pagination yielded %d documents", len(all))
 			}
 			for i, doc := range all {
-				if doc.GetKey().GetId() != id(i) || len(doc.GetJsonBody()) != len(body) {
+				if doc.GetKey().GetId() != id(i) || !proto.Equal(documenttest.Fields(doc), documenttest.Object(string(body))) {
 					t.Fatalf("document %d came back with wrong body size or ID", i)
 				}
 			}
@@ -224,5 +229,5 @@ func stringOperand(s string) *pb.Scalar {
 }
 
 func intOperand(n int64) *pb.Scalar {
-	return &pb.Scalar{Value: &pb.Scalar_Int64Value{Int64Value: n}}
+	return &pb.Scalar{Value: &pb.Scalar_IntegerValue{IntegerValue: n}}
 }

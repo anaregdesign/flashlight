@@ -60,7 +60,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		return res.Body.String()
 	}
 
-	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"jsonBody":"e30=","ifAbsent":{}}}]}`
+	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{},"currentDocument":{"exists":false}}}]}`
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusOK)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusConflict)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
@@ -84,9 +84,9 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			"flashlight_storage_commit_duration_seconds_count 1",
 			`flashlight_storage_commit_outcomes_total{outcome="committed"} 1`,
 			`flashlight_storage_commit_outcomes_total{outcome="unknown"} 0`,
-			"tarp_live_keys 1",
+			"tarp_live_keys 2",
 			"tarp_apply_commits_total 1",
-			"tarp_applied_records_total 1",
+			"tarp_applied_records_total 2",
 			"tarp_compaction_last_error 0",
 		} {
 			if !slices.Contains(lines, want) {

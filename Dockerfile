@@ -4,11 +4,15 @@ FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine@sha256:87c65a688975c0b1d458
 RUN apk add --no-cache git
 
 WORKDIR /src
-COPY server/ ./
+COPY go.work ./
+COPY pb/ ./pb/
+COPY sdk/go.mod sdk/go.sum ./sdk/
+COPY server/ ./server/
+WORKDIR /src/server
 
 ARG TARGETOS
 ARG TARGETARCH
-ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=off
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=/src/go.work
 RUN mkdir -p /rootfs/data /rootfs/admin /rootfs/usr/local/bin \
     && chmod 0700 /rootfs/data /rootfs/admin \
     && chown 65532:65532 /rootfs/data /rootfs/admin \

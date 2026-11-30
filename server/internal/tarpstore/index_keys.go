@@ -3,10 +3,11 @@ package tarpstore
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
 )
@@ -16,7 +17,7 @@ const (
 	indexEntryPrefix    = 3
 	generationBytes     = 16
 	maxIndexKeyBytes    = 3 + document.MaxCollectionBytes + document.MaxIndexNameBytes + generationBytes +
-		document.MaxIndexFields*(2*document.MaxIndexStringBytes+2) + document.MaxIDBytes
+		document.MaxIndexFields*max(maxIndexStringKeyBytes, maxIndexDecimalKeyBytes) + document.MaxIDBytes
 )
 
 type indexGeneration [generationBytes]byte
@@ -43,15 +44,6 @@ func (idx readyIndex) prefix() []byte {
 	return append(key, idx.generation[:]...)
 }
 
-func appendIndexScalar(dst []byte, value document.Scalar) []byte {
-	if value.Type == document.StringField {
-		encoded, _ := (tarp.OrderedStringCodec{}).Encode(value.String)
-		return append(dst, encoded...)
-	}
-	encoded, _ := (tarp.OrderedInt64Codec{}).Encode(value.Int64)
-	return append(dst, encoded...)
-}
-
 var errInvalidIndexKey = errors.New("invalid stored index key")
 
 // entryID validates a complete encoded tuple and separates its document ID.
@@ -61,23 +53,11 @@ func (idx readyIndex) entryID(prefix, key []byte) (string, error) {
 	}
 	tail := key[len(prefix):]
 	for _, field := range idx.definition.Fields {
-		switch field.Type {
-		case document.StringField:
-			n := bytes.Index(tail, []byte{0, 0})
-			if n < 0 || n > 2*document.MaxIndexStringBytes {
-				return "", errInvalidIndexKey
-			}
-			text, err := (tarp.OrderedStringCodec{}).Decode(tail[:n+2])
-			if err != nil || (document.Scalar{Type: field.Type, String: text}).Validate(field.Type) != nil {
-				return "", errInvalidIndexKey
-			}
-			tail = tail[n+2:]
-		case document.Int64Field:
-			if len(tail) < 8 {
-				return "", errInvalidIndexKey
-			}
-			tail = tail[8:]
+		length, err := indexScalarSize(tail, field.Type)
+		if err != nil {
+			return "", err
 		}
+		tail = tail[length:]
 	}
 	id := string(tail)
 	if !(document.Key{Collection: idx.definition.Collection, ID: id}).Valid() {
@@ -86,66 +66,39 @@ func (idx readyIndex) entryID(prefix, key []byte) (string, error) {
 	return id, nil
 }
 
-func indexObject(body []byte) (map[string]any, error) {
-	if body == nil {
-		return nil, nil
-	}
-	var obj map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := decoder.Decode(&obj); err != nil || obj == nil {
-		return nil, errors.New("invalid stored index document")
-	}
-	return obj, nil
+func (idx readyIndex) entryKey(body *flashlightv1.MapValue, id string) ([]byte, error) {
+	var values [document.MaxIndexFields]document.Scalar
+	return idx.entryKeyForValues(idx.fieldValues(body, values[:]), id)
 }
 
-func (idx readyIndex) entryKey(obj map[string]any, id string) ([]byte, error) {
-	var values [document.MaxIndexFields]document.Scalar
+func (idx readyIndex) fieldValues(body *flashlightv1.MapValue, values []document.Scalar) []document.Scalar {
 	for i, field := range idx.definition.Fields {
-		value, ok := indexFieldValue(obj, field)
+		value, ok := document.IndexFieldValue(body, field)
 		if !ok {
-			return nil, nil
+			return nil
 		}
 		values[i] = value
 	}
+	return values[:len(idx.definition.Fields)]
+}
+
+func (idx readyIndex) entryKeyForValues(values []document.Scalar, id string) ([]byte, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
 	key := idx.prefix()
-	for _, value := range values[:len(idx.definition.Fields)] {
-		if len(value.String) > document.MaxIndexStringBytes {
-			return nil, fmt.Errorf("index %q has a string exceeding %d bytes: %w",
-				idx.definition.Name, document.MaxIndexStringBytes, document.ErrResourceLimit)
+	for i, field := range idx.definition.Fields {
+		var err error
+		key, err = appendIndexScalar(key, field.Type, values[i])
+		if err != nil {
+			return nil, fmt.Errorf("index %q field %d: %w", idx.definition.Name, i+1, err)
 		}
-		key = appendIndexScalar(key, value)
 	}
 	key = append(key, id...)
 	return key, nil
 }
 
-func indexFieldValue(obj map[string]any, field document.IndexField) (document.Scalar, bool) {
-	for _, segment := range field.Path[:len(field.Path)-1] {
-		nested, ok := obj[segment].(map[string]any)
-		if !ok {
-			return document.Scalar{}, false
-		}
-		obj = nested
-	}
-	value := obj[field.Path[len(field.Path)-1]]
-	switch field.Type {
-	case document.StringField:
-		text, ok := value.(string)
-		return document.Scalar{Type: field.Type, String: text}, ok
-	case document.Int64Field:
-		number, ok := value.(json.Number)
-		if !ok {
-			return document.Scalar{}, false
-		}
-		integer, err := number.Int64()
-		return document.Scalar{Type: field.Type, Int64: integer}, err == nil
-	default:
-		return document.Scalar{}, false
-	}
-}
-
-func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key document.Key, oldBody, newBody []byte, pendingErr *error) error {
+func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key document.Key, oldBody, newBody *flashlightv1.MapValue, pendingErr *error) error {
 	// Publication also takes the mutation gate, so this catalog stays stable
 	// through the foreground batch commit.
 	indexes := s.indexes[key.Collection]
@@ -157,36 +110,46 @@ func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	oldObj, err := indexObject(oldBody)
-	if err != nil {
-		return err
-	}
-	newObj, err := indexObject(newBody)
-	if err != nil {
-		return err
-	}
+	var oldFields, newFields [document.MaxIndexFields]document.Scalar
 	for _, idx := range indexes {
-		oldKey, err := idx.entryKey(oldObj, key.ID)
-		if err != nil {
+		oldValues := idx.fieldValues(oldBody, oldFields[:])
+		newValues := idx.fieldValues(newBody, newFields[:])
+		if err := idx.updateEntry(batch, oldValues, newValues, key.ID, false); err != nil {
 			return err
 		}
-		newKey, err := idx.entryKey(newObj, key.ID)
-		if err != nil {
-			return err
-		}
-		changeIndexEntry(batch, oldKey, newKey)
 	}
 	if building {
 		// An old value may violate a definition that has not been published.
 		// Replacing or deleting it must remain possible during the build.
-		oldKey, _ := pending.index.entryKey(oldObj, key.ID)
-		newKey, err := pending.index.entryKey(newObj, key.ID)
-		if err != nil {
+		oldValues := pending.index.fieldValues(oldBody, oldFields[:])
+		newValues := pending.index.fieldValues(newBody, newFields[:])
+		if err := pending.index.updateEntry(batch, oldValues, newValues, key.ID, true); err != nil {
 			*pendingErr = err
-		} else {
-			changeIndexEntry(batch, oldKey, newKey)
 		}
 	}
+	return nil
+}
+
+func (idx readyIndex) updateEntry(batch *tarp.WriteBatch, oldValues, newValues []document.Scalar, id string, pending bool) error {
+	if slices.Equal(oldValues, newValues) {
+		// Equal tuples use the same key, but new values still have to satisfy
+		// the definition, including when an index is being built.
+		for i, value := range newValues {
+			if err := value.Validate(idx.definition.Fields[i].Type); err != nil {
+				return fmt.Errorf("index %q field %d: %w", idx.definition.Name, i+1, err)
+			}
+		}
+		return nil
+	}
+	oldKey, err := idx.entryKeyForValues(oldValues, id)
+	if err != nil && !pending {
+		return err
+	}
+	newKey, err := idx.entryKeyForValues(newValues, id)
+	if err != nil {
+		return err
+	}
+	changeIndexEntry(batch, oldKey, newKey)
 	return nil
 }
 

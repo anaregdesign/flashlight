@@ -101,17 +101,28 @@ func indexPosition(collection, token string) (string, string, error) {
 	return afterCollection, afterName, nil
 }
 
+var indexFieldTypes = map[adminv1.IndexFieldType]document.FieldType{
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING:    document.StringField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_INT64:     document.Int64Field,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_UINT64:    document.Uint64Field,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_DOUBLE:    document.DoubleField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_DECIMAL:   document.DecimalField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_BOOL:      document.BoolField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_DATE:      document.DateField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_TIMESTAMP: document.TimestampField,
+	adminv1.IndexFieldType_INDEX_FIELD_TYPE_NULL:      document.NullField,
+}
+
 func toIndex(index document.IndexDefinition) *adminv1.IndexDefinition {
 	fields := make([]*adminv1.IndexField, len(index.Fields))
 	for i, field := range index.Fields {
-		var fieldType adminv1.IndexFieldType
-		switch field.Type {
-		case document.StringField:
-			fieldType = adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING
-		case document.Int64Field:
-			fieldType = adminv1.IndexFieldType_INDEX_FIELD_TYPE_INT64
+		fields[i] = &adminv1.IndexField{Path: field.Path}
+		for protoType, fieldType := range indexFieldTypes {
+			if fieldType == field.Type {
+				fields[i].Type = protoType
+				break
+			}
 		}
-		fields[i] = &adminv1.IndexField{Path: field.Path, Type: fieldType}
 	}
 	return &adminv1.IndexDefinition{Collection: index.Collection, Name: index.Name, Fields: fields}
 }
@@ -124,14 +135,7 @@ func fromIndex(index *adminv1.IndexDefinition) document.IndexDefinition {
 	result := document.IndexDefinition{Collection: index.GetCollection(), Name: index.GetName()}
 	result.Fields = make([]document.IndexField, len(fields))
 	for i, field := range fields {
-		var fieldType document.FieldType
-		switch field.GetType() {
-		case adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING:
-			fieldType = document.StringField
-		case adminv1.IndexFieldType_INDEX_FIELD_TYPE_INT64:
-			fieldType = document.Int64Field
-		}
-		result.Fields[i] = document.IndexField{Path: field.GetPath(), Type: fieldType}
+		result.Fields[i] = document.IndexField{Path: field.GetPath(), Type: indexFieldTypes[field.GetType()]}
 	}
 	return result
 }
