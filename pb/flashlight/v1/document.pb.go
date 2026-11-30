@@ -609,7 +609,7 @@ func (x *GetResponse) GetDocument() *Document {
 type BatchGetRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Keys  []*DocumentKey         `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
-	// Applies to every found document. An empty mask returns metadata only.
+	// An omitted mask returns all fields. An empty mask returns metadata only.
 	Mask          *DocumentMask `protobuf:"bytes,2,opt,name=mask,proto3" json:"mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -789,7 +789,7 @@ func (*BatchGetResult_Missing) isBatchGetResult_Result() {}
 // Selects document fields by path.
 type DocumentMask struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	FieldPaths    []string               `protobuf:"bytes,1,rep,name=field_paths,json=fieldPaths,proto3" json:"field_paths,omitempty"`
+	FieldPaths    []*FieldPath           `protobuf:"bytes,2,rep,name=field_paths,json=fieldPaths,proto3" json:"field_paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -824,7 +824,7 @@ func (*DocumentMask) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *DocumentMask) GetFieldPaths() []string {
+func (x *DocumentMask) GetFieldPaths() []*FieldPath {
 	if x != nil {
 		return x.FieldPaths
 	}
@@ -965,8 +965,8 @@ type QueryRequest struct {
 	// Zero selects the server default.
 	PageSize  uint32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	// An empty projection returns all fields. Use __name__ for metadata only.
-	Select        *DocumentMask `protobuf:"bytes,7,opt,name=select,proto3" json:"select,omitempty"`
+	// An omitted mask returns all fields. An empty mask returns metadata only.
+	Mask          *DocumentMask `protobuf:"bytes,7,opt,name=mask,proto3" json:"mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1043,9 +1043,9 @@ func (x *QueryRequest) GetPageToken() string {
 	return ""
 }
 
-func (x *QueryRequest) GetSelect() *DocumentMask {
+func (x *QueryRequest) GetMask() *DocumentMask {
 	if x != nil {
-		return x.Select
+		return x.Mask
 	}
 	return nil
 }
@@ -1356,7 +1356,7 @@ type ApplyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Checks and mutations are evaluated against the same committed state.
 	// All operations succeed or none are applied. Each key may appear once.
-	Operations    []*Operation `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
+	Batch         []*Operation `protobuf:"bytes,2,rep,name=batch,proto3" json:"batch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1391,9 +1391,9 @@ func (*ApplyRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{17}
 }
 
-func (x *ApplyRequest) GetOperations() []*Operation {
+func (x *ApplyRequest) GetBatch() []*Operation {
 	if x != nil {
-		return x.Operations
+		return x.Batch
 	}
 	return nil
 }
@@ -1406,9 +1406,11 @@ type Operation struct {
 	//	*Operation_Put
 	//	*Operation_Delete
 	//	*Operation_Check
-	Change        isOperation_Change `protobuf_oneof:"change"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Change isOperation_Change `protobuf_oneof:"change"`
+	// Required for Check. Optional for Put and Delete.
+	CurrentDocument *Precondition `protobuf:"bytes,5,opt,name=current_document,json=currentDocument,proto3" json:"current_document,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Operation) Reset() {
@@ -1482,6 +1484,13 @@ func (x *Operation) GetCheck() *Check {
 	return nil
 }
 
+func (x *Operation) GetCurrentDocument() *Precondition {
+	if x != nil {
+		return x.CurrentDocument
+	}
+	return nil
+}
+
 type isOperation_Change interface {
 	isOperation_Change()
 }
@@ -1505,11 +1514,12 @@ func (*Operation_Delete) isOperation_Change() {}
 func (*Operation_Check) isOperation_Change() {}
 
 type Put struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Body            *MapValue              `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
-	CurrentDocument *Precondition          `protobuf:"bytes,2,opt,name=current_document,json=currentDocument,proto3" json:"current_document,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required, including for a partial update.
+	Body *MapValue `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
 	// A supplied mask applies a partial update. A selected field missing from
 	// the supplied body is deleted. An omitted mask replaces all fields.
+	// An empty mask preserves all fields and still advances the update time.
 	UpdateMask    *DocumentMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1552,13 +1562,6 @@ func (x *Put) GetBody() *MapValue {
 	return nil
 }
 
-func (x *Put) GetCurrentDocument() *Precondition {
-	if x != nil {
-		return x.CurrentDocument
-	}
-	return nil
-}
-
 func (x *Put) GetUpdateMask() *DocumentMask {
 	if x != nil {
 		return x.UpdateMask
@@ -1567,10 +1570,9 @@ func (x *Put) GetUpdateMask() *DocumentMask {
 }
 
 type Delete struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	CurrentDocument *Precondition          `protobuf:"bytes,1,opt,name=current_document,json=currentDocument,proto3" json:"current_document,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Delete) Reset() {
@@ -1603,19 +1605,11 @@ func (*Delete) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{20}
 }
 
-func (x *Delete) GetCurrentDocument() *Precondition {
-	if x != nil {
-		return x.CurrentDocument
-	}
-	return nil
-}
-
+// Checks Operation.current_document without changing fields or timestamps.
 type Check struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. The check leaves the document and its timestamps unchanged.
-	CurrentDocument *Precondition `protobuf:"bytes,1,opt,name=current_document,json=currentDocument,proto3" json:"current_document,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Check) Reset() {
@@ -1646,13 +1640,6 @@ func (x *Check) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Check.ProtoReflect.Descriptor instead.
 func (*Check) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{21}
-}
-
-func (x *Check) GetCurrentDocument() *Precondition {
-	if x != nil {
-		return x.CurrentDocument
-	}
-	return nil
 }
 
 type Precondition struct {
@@ -1739,8 +1726,8 @@ func (*Precondition_UpdateTime) isPrecondition_ConditionType() {}
 
 type ApplyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// New update times for Put operations, in request order.
-	UpdateTimes   []*timestamppb.Timestamp `protobuf:"bytes,1,rep,name=update_times,json=updateTimes,proto3" json:"update_times,omitempty"`
+	// The update time assigned to every Put in the batch. Absent if there are no Puts.
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1775,9 +1762,9 @@ func (*ApplyResponse) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{23}
 }
 
-func (x *ApplyResponse) GetUpdateTimes() []*timestamppb.Timestamp {
+func (x *ApplyResponse) GetUpdateTime() *timestamppb.Timestamp {
 	if x != nil {
-		return x.UpdateTimes
+		return x.UpdateTime
 	}
 	return nil
 }
@@ -1823,7 +1810,7 @@ var File_flashlight_v1_document_proto protoreflect.FileDescriptor
 
 const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\n" +
-	"\x1cflashlight/v1/document.proto\x12\rflashlight.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16google/type/date.proto\"=\n" +
+	"\x1cflashlight/v1/document.proto\x12\rflashlight.v1\x1a\x1eflashlight/v1/field_path.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16google/type/date.proto\"=\n" +
 	"\vDocumentKey\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
@@ -1878,10 +1865,10 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x0eBatchGetResult\x12/\n" +
 	"\x05found\x18\x01 \x01(\v2\x17.flashlight.v1.DocumentH\x00R\x05found\x126\n" +
 	"\amissing\x18\x02 \x01(\v2\x1a.flashlight.v1.DocumentKeyH\x00R\amissingB\b\n" +
-	"\x06result\"/\n" +
-	"\fDocumentMask\x12\x1f\n" +
-	"\vfield_paths\x18\x01 \x03(\tR\n" +
-	"fieldPaths\"\x9a\x01\n" +
+	"\x06result\"O\n" +
+	"\fDocumentMask\x129\n" +
+	"\vfield_paths\x18\x02 \x03(\v2\x18.flashlight.v1.FieldPathR\n" +
+	"fieldPathsJ\x04\b\x01\x10\x02\"\x9a\x01\n" +
 	"\vListRequest\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
@@ -1892,7 +1879,7 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x04mask\x18\x04 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\"m\n" +
 	"\fListResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa4\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa8\x02\n" +
 	"\fQueryRequest\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
@@ -1903,8 +1890,8 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"next_range\x18\x04 \x01(\v2\x14.flashlight.v1.RangeR\tnextRange\x12\x1b\n" +
 	"\tpage_size\x18\x05 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x06 \x01(\tR\tpageToken\x123\n" +
-	"\x06select\x18\a \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x06select\"\xbe\x03\n" +
+	"page_token\x18\x06 \x01(\tR\tpageToken\x12/\n" +
+	"\x04mask\x18\a \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04maskR\x06select\"\xbe\x03\n" +
 	"\x06Scalar\x12#\n" +
 	"\fstring_value\x18\x01 \x01(\tH\x00R\vstringValue\x12%\n" +
 	"\rinteger_value\x18\x02 \x01(\x03H\x00R\fintegerValue\x12%\n" +
@@ -1923,33 +1910,31 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x05upper\x18\x02 \x01(\v2\x15.flashlight.v1.ScalarR\x05upper\"n\n" +
 	"\rQueryResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"H\n" +
-	"\fApplyRequest\x128\n" +
-	"\n" +
-	"operations\x18\x01 \x03(\v2\x18.flashlight.v1.OperationR\n" +
-	"operations\"\xca\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"P\n" +
+	"\fApplyRequest\x12.\n" +
+	"\x05batch\x18\x02 \x03(\v2\x18.flashlight.v1.OperationR\x05batchJ\x04\b\x01\x10\x02R\n" +
+	"operations\"\x92\x02\n" +
 	"\tOperation\x12,\n" +
 	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12&\n" +
 	"\x03put\x18\x02 \x01(\v2\x12.flashlight.v1.PutH\x00R\x03put\x12/\n" +
 	"\x06delete\x18\x03 \x01(\v2\x15.flashlight.v1.DeleteH\x00R\x06delete\x12,\n" +
-	"\x05check\x18\x04 \x01(\v2\x14.flashlight.v1.CheckH\x00R\x05checkB\b\n" +
-	"\x06change\"\xb8\x01\n" +
+	"\x05check\x18\x04 \x01(\v2\x14.flashlight.v1.CheckH\x00R\x05check\x12F\n" +
+	"\x10current_document\x18\x05 \x01(\v2\x1b.flashlight.v1.PreconditionR\x0fcurrentDocumentB\b\n" +
+	"\x06change\"\x88\x01\n" +
 	"\x03Put\x12+\n" +
-	"\x04body\x18\x01 \x01(\v2\x17.flashlight.v1.MapValueR\x04body\x12F\n" +
-	"\x10current_document\x18\x02 \x01(\v2\x1b.flashlight.v1.PreconditionR\x0fcurrentDocument\x12<\n" +
+	"\x04body\x18\x01 \x01(\v2\x17.flashlight.v1.MapValueR\x04body\x12<\n" +
 	"\vupdate_mask\x18\x03 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\n" +
-	"updateMask\"P\n" +
-	"\x06Delete\x12F\n" +
-	"\x10current_document\x18\x01 \x01(\v2\x1b.flashlight.v1.PreconditionR\x0fcurrentDocument\"O\n" +
-	"\x05Check\x12F\n" +
-	"\x10current_document\x18\x01 \x01(\v2\x1b.flashlight.v1.PreconditionR\x0fcurrentDocument\"y\n" +
+	"updateMaskJ\x04\b\x02\x10\x03R\x10current_document\" \n" +
+	"\x06DeleteJ\x04\b\x01\x10\x02R\x10current_document\"\x1f\n" +
+	"\x05CheckJ\x04\b\x01\x10\x02R\x10current_document\"y\n" +
 	"\fPrecondition\x12\x18\n" +
 	"\x06exists\x18\x01 \x01(\bH\x00R\x06exists\x12=\n" +
 	"\vupdate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\n" +
 	"updateTimeB\x10\n" +
-	"\x0econdition_type\"N\n" +
-	"\rApplyResponse\x12=\n" +
-	"\fupdate_times\x18\x01 \x03(\v2\x1a.google.protobuf.TimestampR\vupdateTimes\"\x16\n" +
+	"\x0econdition_type\"`\n" +
+	"\rApplyResponse\x12;\n" +
+	"\vupdate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTimeJ\x04\b\x01\x10\x02R\fupdate_times\"\x16\n" +
 	"\x14CommitOutcomeUnknown*<\n" +
 	"\tNullValue\x12\x1a\n" +
 	"\x16NULL_VALUE_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -2007,6 +1992,7 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	nil,                           // 27: flashlight.v1.MapValue.FieldsEntry
 	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
 	(*date.Date)(nil),             // 29: google.type.Date
+	(*FieldPath)(nil),             // 30: flashlight.v1.FieldPath
 }
 var file_flashlight_v1_document_proto_depIdxs = []int32{
 	1,  // 0: flashlight.v1.Document.key:type_name -> flashlight.v1.DocumentKey
@@ -2028,46 +2014,45 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	10, // 16: flashlight.v1.BatchGetResponse.results:type_name -> flashlight.v1.BatchGetResult
 	2,  // 17: flashlight.v1.BatchGetResult.found:type_name -> flashlight.v1.Document
 	1,  // 18: flashlight.v1.BatchGetResult.missing:type_name -> flashlight.v1.DocumentKey
-	11, // 19: flashlight.v1.ListRequest.mask:type_name -> flashlight.v1.DocumentMask
-	2,  // 20: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
-	15, // 21: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
-	16, // 22: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
-	11, // 23: flashlight.v1.QueryRequest.select:type_name -> flashlight.v1.DocumentMask
-	29, // 24: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
-	28, // 25: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
-	0,  // 26: flashlight.v1.Scalar.null_value:type_name -> flashlight.v1.NullValue
-	15, // 27: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
-	15, // 28: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
-	2,  // 29: flashlight.v1.QueryResponse.documents:type_name -> flashlight.v1.Document
-	19, // 30: flashlight.v1.ApplyRequest.operations:type_name -> flashlight.v1.Operation
-	1,  // 31: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
-	20, // 32: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
-	21, // 33: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
-	22, // 34: flashlight.v1.Operation.check:type_name -> flashlight.v1.Check
-	3,  // 35: flashlight.v1.Put.body:type_name -> flashlight.v1.MapValue
-	23, // 36: flashlight.v1.Put.current_document:type_name -> flashlight.v1.Precondition
-	11, // 37: flashlight.v1.Put.update_mask:type_name -> flashlight.v1.DocumentMask
-	23, // 38: flashlight.v1.Delete.current_document:type_name -> flashlight.v1.Precondition
-	23, // 39: flashlight.v1.Check.current_document:type_name -> flashlight.v1.Precondition
-	28, // 40: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
-	28, // 41: flashlight.v1.ApplyResponse.update_times:type_name -> google.protobuf.Timestamp
-	5,  // 42: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
-	5,  // 43: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
-	6,  // 44: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
-	8,  // 45: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
-	12, // 46: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	14, // 47: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
-	18, // 48: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
-	7,  // 49: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
-	9,  // 50: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
-	13, // 51: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	17, // 52: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
-	24, // 53: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
-	49, // [49:54] is the sub-list for method output_type
-	44, // [44:49] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	30, // 19: flashlight.v1.DocumentMask.field_paths:type_name -> flashlight.v1.FieldPath
+	11, // 20: flashlight.v1.ListRequest.mask:type_name -> flashlight.v1.DocumentMask
+	2,  // 21: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
+	15, // 22: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
+	16, // 23: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
+	11, // 24: flashlight.v1.QueryRequest.mask:type_name -> flashlight.v1.DocumentMask
+	29, // 25: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
+	28, // 26: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
+	0,  // 27: flashlight.v1.Scalar.null_value:type_name -> flashlight.v1.NullValue
+	15, // 28: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
+	15, // 29: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
+	2,  // 30: flashlight.v1.QueryResponse.documents:type_name -> flashlight.v1.Document
+	19, // 31: flashlight.v1.ApplyRequest.batch:type_name -> flashlight.v1.Operation
+	1,  // 32: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
+	20, // 33: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
+	21, // 34: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
+	22, // 35: flashlight.v1.Operation.check:type_name -> flashlight.v1.Check
+	23, // 36: flashlight.v1.Operation.current_document:type_name -> flashlight.v1.Precondition
+	3,  // 37: flashlight.v1.Put.body:type_name -> flashlight.v1.MapValue
+	11, // 38: flashlight.v1.Put.update_mask:type_name -> flashlight.v1.DocumentMask
+	28, // 39: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
+	28, // 40: flashlight.v1.ApplyResponse.update_time:type_name -> google.protobuf.Timestamp
+	5,  // 41: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
+	5,  // 42: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
+	6,  // 43: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
+	8,  // 44: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
+	12, // 45: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
+	14, // 46: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
+	18, // 47: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
+	7,  // 48: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
+	9,  // 49: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
+	13, // 50: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
+	17, // 51: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
+	24, // 52: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
+	48, // [48:53] is the sub-list for method output_type
+	43, // [43:48] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_v1_document_proto_init() }
@@ -2075,6 +2060,7 @@ func file_flashlight_v1_document_proto_init() {
 	if File_flashlight_v1_document_proto != nil {
 		return
 	}
+	file_flashlight_v1_field_path_proto_init()
 	file_flashlight_v1_document_proto_msgTypes[4].OneofWrappers = []any{
 		(*Value_NullValue)(nil),
 		(*Value_BooleanValue)(nil),

@@ -3,8 +3,6 @@ package document
 import (
 	"fmt"
 	"maps"
-	"strings"
-	"unicode/utf8"
 
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 )
@@ -14,7 +12,6 @@ const MaxMaskPaths = 128
 // FieldMask is an immutable selection of document field paths.
 type FieldMask struct {
 	root      fieldMaskNode
-	metadata  bool
 	conflicts bool
 }
 
@@ -23,20 +20,14 @@ type fieldMaskNode struct {
 	children map[string]*fieldMaskNode
 }
 
-// ParseFieldMask parses dot-separated names. Backticks quote a literal segment;
-// backslash escapes a backtick or backslash within a quoted segment.
-func ParseFieldMask(paths []string) (FieldMask, error) {
+// ParseFieldMask validates literal field paths and builds the selection.
+func ParseFieldMask(paths [][]string) (FieldMask, error) {
 	if len(paths) > MaxMaskPaths {
 		return FieldMask{}, ErrResourceLimit
 	}
 	var mask FieldMask
-	for i, raw := range paths {
-		if raw == "__name__" {
-			mask.metadata = true
-			continue
-		}
-		path, err := parseMaskPath(raw)
-		if err != nil {
+	for i, path := range paths {
+		if err := ValidateFieldPath(path); err != nil {
 			return FieldMask{}, fmt.Errorf("field mask path %d: %w", i+1, err)
 		}
 		node := &mask.root
@@ -58,89 +49,8 @@ func ParseFieldMask(paths []string) (FieldMask, error) {
 	return mask, nil
 }
 
-func parseMaskPath(raw string) ([]string, error) {
-	if len(raw) > MaxFieldPathBytes {
-		return nil, ErrResourceLimit
-	}
-	if raw == "" || !utf8.ValidString(raw) {
-		return nil, ErrInvalidArgument
-	}
-	var path []string
-	for {
-		if len(path) == MaxValueDepth {
-			return nil, ErrResourceLimit
-		}
-		var name, rest string
-		if raw[0] == '`' {
-			var err error
-			name, rest, err = quotedMaskSegment(raw)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			end := strings.IndexByte(raw, '.')
-			if end < 0 {
-				end = len(raw)
-			}
-			name, rest = raw[:end], raw[end:]
-			if !simpleMaskSegment(name) {
-				return nil, ErrInvalidArgument
-			}
-		}
-		path = append(path, name)
-		if rest == "" {
-			return path, nil
-		}
-		if rest[0] != '.' || len(rest) == 1 {
-			return nil, ErrInvalidArgument
-		}
-		raw = rest[1:]
-	}
-}
-
-func simpleMaskSegment(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i := range len(name) {
-		c := name[i]
-		if c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || i > 0 && '0' <= c && c <= '9' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func quotedMaskSegment(raw string) (name, rest string, err error) {
-	var decoded strings.Builder
-	start := 1
-	for i := 1; i < len(raw); i++ {
-		switch raw[i] {
-		case '`':
-			if start == 1 {
-				return raw[1:i], raw[i+1:], nil
-			}
-			decoded.WriteString(raw[start:i])
-			return decoded.String(), raw[i+1:], nil
-		case '\\':
-			if i+1 >= len(raw) || raw[i+1] != '\\' && raw[i+1] != '`' {
-				return "", "", ErrInvalidArgument
-			}
-			decoded.WriteString(raw[start:i])
-			i++
-			decoded.WriteByte(raw[i])
-			start = i + 1
-		}
-	}
-	return "", "", ErrInvalidArgument
-}
-
-// ValidateUpdate rejects metadata paths and overlapping field assignments.
+// ValidateUpdate rejects overlapping field assignments.
 func (m FieldMask) ValidateUpdate() error {
-	if m.metadata {
-		return fmt.Errorf("field mask selects the document name: %w", ErrInvalidArgument)
-	}
 	if m.conflicts {
 		return fmt.Errorf("field mask contains duplicate or overlapping paths: %w", ErrInvalidArgument)
 	}

@@ -52,7 +52,7 @@ func TestTypedDateAndTimestampQuery(t *testing.T) {
 			}
 			dateValue := &pb.Value{Kind: &pb.Value_DateValue{DateValue: eventDate}}
 			first := initEvent("first", dateValue, lower)
-			updateTimes := apply(t, client, first, initEvent("upper", dateValue, upper),
+			updateTime := apply(t, client, first, initEvent("upper", dateValue, upper),
 				initEvent("string", &pb.Value{Kind: &pb.Value_StringValue{StringValue: "2024-02-29"}}, lower))
 			query := &pb.QueryRequest{
 				Collection:  "events",
@@ -78,7 +78,7 @@ func TestTypedDateAndTimestampQuery(t *testing.T) {
 					!proto.Equal(schedule["time"].GetTimestampValue(), lower) {
 					t.Fatalf("Query returned the wrong event: %v", got)
 				}
-				apply(t, client, deleteOperation(first.GetKey(), updateTimes[0]))
+				apply(t, client, deleteOperation(first.GetKey(), updateTime))
 			}
 			query.EqualPrefix = []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "2024-02-29"}}}
 			_, err := client.Query(ctx, connect.NewRequest(query))

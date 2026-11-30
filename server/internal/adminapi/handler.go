@@ -152,6 +152,10 @@ func rpcError(err error) *connect.Error {
 	switch {
 	case errors.Is(err, admin.ErrInvalidArgument):
 		return connect.NewError(connect.CodeInvalidArgument, admin.ErrInvalidArgument)
+	case errors.Is(err, document.ErrInvalidArgument):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, document.ErrResourceLimit):
+		return connect.NewError(connect.CodeResourceExhausted, err)
 	case errors.Is(err, admin.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, admin.ErrNotFound)
 	case errors.Is(err, admin.ErrConflict):

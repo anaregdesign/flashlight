@@ -38,14 +38,14 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 			attempt := applies.Add(1)
 			guard := wireUpdatedAt(testTime(int(attempt)))
-			want := &pb.ApplyRequest{Operations: []*pb.Operation{
-				{Key: wireKey(keys[1]), Change: &pb.Operation_Put{Put: &pb.Put{Body: body, CurrentDocument: wireExists(false)}}},
-				{Key: wireKey(keys[4]), Change: &pb.Operation_Delete{Delete: &pb.Delete{CurrentDocument: guard}}},
-				{Key: wireKey(keys[0]), Change: &pb.Operation_Put{Put: &pb.Put{
-					Body: body, CurrentDocument: guard, UpdateMask: &pb.DocumentMask{FieldPaths: []string{"active"}},
+			want := &pb.ApplyRequest{Batch: []*pb.Operation{
+				{Key: wireKey(keys[1]), CurrentDocument: wireExists(false), Change: &pb.Operation_Put{Put: &pb.Put{Body: body}}},
+				{Key: wireKey(keys[4]), CurrentDocument: guard, Change: &pb.Operation_Delete{Delete: &pb.Delete{}}},
+				{Key: wireKey(keys[0]), CurrentDocument: guard, Change: &pb.Operation_Put{Put: &pb.Put{
+					Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"active"}}}},
 				}}},
-				{Key: wireKey(keys[2]), Change: &pb.Operation_Check{Check: &pb.Check{CurrentDocument: guard}}},
-				{Key: wireKey(keys[3]), Change: &pb.Operation_Check{Check: &pb.Check{CurrentDocument: wireExists(false)}}},
+				{Key: wireKey(keys[2]), CurrentDocument: guard, Change: &pb.Operation_Check{Check: &pb.Check{}}},
+				{Key: wireKey(keys[3]), CurrentDocument: wireExists(false), Change: &pb.Operation_Check{Check: &pb.Check{}}},
 			}}
 			if !proto.Equal(req, want) {
 				t.Errorf("guarded Apply %d = %v, want %v", attempt, req, want)
@@ -53,7 +53,7 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 			if attempt == 1 {
 				return nil, connect.NewError(connect.CodeAborted, errors.New("read guard changed"))
 			}
-			return transactionUpdated(10, 11), nil
+			return &pb.ApplyResponse{UpdateTime: timestamppb.New(testTime(10))}, nil
 		},
 	})
 
@@ -70,7 +70,7 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		patch, err := sdk.PatchOperation(found.Key, `{"active":true}`, sdk.DocumentMask{"active"}, sdk.Exists(true))
+		patch, err := sdk.PatchOperation(found.Key, `{"active":true}`, sdk.DocumentMask{{"active"}}, sdk.Exists(true))
 		if err != nil {
 			return nil, err
 		}
@@ -80,8 +80,7 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 			patch,
 		}, nil
 	})
-	if err != nil || calls != 2 || reads.Load() != 2 || applies.Load() != 2 || len(updated) != 2 ||
-		!updated[0].Equal(testTime(10)) || !updated[1].Equal(testTime(11)) {
+	if err != nil || calls != 2 || reads.Load() != 2 || applies.Load() != 2 || updated == nil || !updated.Equal(testTime(10)) {
 		t.Fatalf("RunTransaction = %v, %v with reads=%d, applies=%d, callback calls=%d", updated, err, reads.Load(), applies.Load(), calls)
 	}
 }
@@ -166,12 +165,40 @@ func TestRunTransactionNeverAppliesAfterReadOnlyOrCallbackError(t *testing.T) {
 		updated, err := client.RunTransaction(t.Context(), []sdk.Key{key}, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error) {
 			return nil, want
 		})
-		if err != want || len(updated) != 0 {
+		if err != want || updated != nil {
 			t.Fatalf("read-only transaction = %v, %v, want %v", updated, err, want)
 		}
 	}
 	if reads.Load() != 2 || applies.Load() != 0 {
 		t.Fatalf("expected just the two snapshot reads, got reads=%d, Apply=%d", reads.Load(), applies.Load())
+	}
+}
+
+func TestRunTransactionDeleteReturnsNoUpdateTime(t *testing.T) {
+	key := sdk.Key{Collection: "items", ID: "a"}
+	var applies atomic.Int32
+	client := newTransactionTestClient(t, transactionTestServer{
+		read: func(req *pb.BatchGetRequest) (*pb.BatchGetResponse, error) {
+			return transactionSnapshot(req, 1), nil
+		},
+		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
+			applies.Add(1)
+			want := &pb.ApplyRequest{Batch: []*pb.Operation{{
+				Key:             wireKey(key),
+				CurrentDocument: wireUpdatedAt(testTime(1)),
+				Change:          &pb.Operation_Delete{Delete: &pb.Delete{}},
+			}}}
+			if !proto.Equal(req, want) {
+				t.Errorf("guarded Apply = %v, want %v", req, want)
+			}
+			return &pb.ApplyResponse{}, nil
+		},
+	})
+	updated, err := client.RunTransaction(t.Context(), []sdk.Key{key}, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error) {
+		return []sdk.Operation{sdk.DeleteOperation(key, nil)}, nil
+	})
+	if updated != nil || err != nil || applies.Load() != 1 {
+		t.Fatalf("delete transaction = %v, %v with applies=%d, want nil timestamp and one Apply", updated, err, applies.Load())
 	}
 }
 
@@ -296,14 +323,6 @@ func transactionSnapshot(req *pb.BatchGetRequest, stamp int, missing ...int) *pb
 			result.Result = &pb.BatchGetResult_Missing{Missing: key}
 		}
 		res.Results = append(res.Results, result)
-	}
-	return res
-}
-
-func transactionUpdated(stamps ...int) *pb.ApplyResponse {
-	res := &pb.ApplyResponse{}
-	for _, stamp := range stamps {
-		res.UpdateTimes = append(res.UpdateTimes, timestamppb.New(testTime(stamp)))
 	}
 	return res
 }

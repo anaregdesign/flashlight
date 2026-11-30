@@ -30,7 +30,7 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 	audit := []byte(`{"event": "started"}`)
 	payload := []byte(`{ "value": 9007199254740993 }`)
 	result, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{
+		Batch: []*flashlightv1.Operation{
 			maintenancePut("records", "b", []byte(`{}`)),
 			maintenancePut("records", "a", payload),
 			maintenancePut("audit", "batch", audit),
@@ -51,7 +51,7 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 	}
 
 	if _, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{maintenancePut("records", "later", []byte(`{}`))},
+		Batch: []*flashlightv1.Operation{maintenancePut("records", "later", []byte(`{}`))},
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +75,8 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 		t.Fatalf("restored records = %v", page.Msg)
 	}
 	if !proto.Equal(documenttest.Fields(docs[0]), documenttest.Object(string(payload))) ||
-		docs[0].GetUpdateTime() == nil || !proto.Equal(docs[0].GetUpdateTime(), result.Msg.GetUpdateTimes()[1]) ||
-		docs[1].GetUpdateTime() == nil || !proto.Equal(docs[1].GetUpdateTime(), result.Msg.GetUpdateTimes()[0]) ||
+		docs[0].GetUpdateTime() == nil || !proto.Equal(docs[0].GetUpdateTime(), result.Msg.GetUpdateTime()) ||
+		docs[1].GetUpdateTime() == nil || !proto.Equal(docs[1].GetUpdateTime(), result.Msg.GetUpdateTime()) ||
 		!proto.Equal(docs[0].GetCreateTime(), docs[0].GetUpdateTime()) || !proto.Equal(docs[1].GetCreateTime(), docs[1].GetUpdateTime()) {
 		t.Fatal("restored record body or timestamps changed")
 	}
@@ -87,7 +87,7 @@ func TestLiveBackupAndOfflineRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !proto.Equal(documenttest.Fields(event.Msg.GetDocument()), documenttest.Object(string(audit))) ||
-		event.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(event.Msg.GetDocument().GetUpdateTime(), result.Msg.GetUpdateTimes()[2]) {
+		event.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(event.Msg.GetDocument().GetUpdateTime(), result.Msg.GetUpdateTime()) {
 		t.Fatal("the cross-collection operation changed during restore")
 	}
 }
@@ -101,16 +101,15 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 	live := maintenancePut("records", "live", []byte(` { "value": 9007199254740993 } `))
 	expired := maintenancePut("cache", "expired", []byte(`{"data":"`+strings.Repeat("x", 32<<10)+`"}`))
 	put, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{live, expired},
+		Batch: []*flashlightv1.Operation{live, expired},
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{{
-		Key: expired.GetKey(),
-		Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
-			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_UpdateTime{UpdateTime: put.Msg.GetUpdateTimes()[1]}},
-		}},
+	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{{
+		Key:             expired.GetKey(),
+		CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_UpdateTime{UpdateTime: put.Msg.GetUpdateTime()}},
+		Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
 	}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +131,7 @@ func TestLiveCompactReclaimsActiveSegment(t *testing.T) {
 	}
 	got, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: live.GetKey()}))
 	if err != nil || !proto.Equal(documenttest.Fields(got.Msg.GetDocument()), live.GetPut().GetBody()) ||
-		got.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(got.Msg.GetDocument().GetUpdateTime(), put.Msg.GetUpdateTimes()[0]) {
+		got.Msg.GetDocument().GetUpdateTime() == nil || !proto.Equal(got.Msg.GetDocument().GetUpdateTime(), put.Msg.GetUpdateTime()) {
 		t.Fatalf("live document changed after compact: Get = %v, %v", got, err)
 	}
 	if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: expired.GetKey()})); connect.CodeOf(err) != connect.CodeNotFound {
@@ -159,10 +158,8 @@ func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.Docum
 
 func maintenancePut(collection, id string, body []byte) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: &flashlightv1.DocumentKey{Collection: collection, Id: id},
-		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			Body:            documenttest.Object(string(body)),
-			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
-		}},
+		Key:             &flashlightv1.DocumentKey{Collection: collection, Id: id},
+		CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
+		Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: documenttest.Object(string(body))}},
 	}
 }

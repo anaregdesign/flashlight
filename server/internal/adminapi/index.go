@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	adminv1 "github.com/anaregdesign/flashlight/pb/flashlight/admin/v1"
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 )
@@ -116,7 +117,7 @@ var indexFieldTypes = map[adminv1.IndexFieldType]document.FieldType{
 func toIndex(index document.IndexDefinition) *adminv1.IndexDefinition {
 	fields := make([]*adminv1.IndexField, len(index.Fields))
 	for i, field := range index.Fields {
-		fields[i] = &adminv1.IndexField{Path: field.Path}
+		fields[i] = &adminv1.IndexField{Path: &flashlightv1.FieldPath{Segments: field.Path}}
 		for protoType, fieldType := range indexFieldTypes {
 			if fieldType == field.Type {
 				fields[i].Type = protoType
@@ -135,7 +136,7 @@ func fromIndex(index *adminv1.IndexDefinition) document.IndexDefinition {
 	result := document.IndexDefinition{Collection: index.GetCollection(), Name: index.GetName()}
 	result.Fields = make([]document.IndexField, len(fields))
 	for i, field := range fields {
-		result.Fields[i] = document.IndexField{Path: field.GetPath(), Type: indexFieldTypes[field.GetType()]}
+		result.Fields[i] = document.IndexField{Path: field.GetPath().GetSegments(), Type: indexFieldTypes[field.GetType()]}
 	}
 	return result
 }

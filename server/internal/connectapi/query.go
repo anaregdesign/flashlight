@@ -13,7 +13,7 @@ func (h *handler) Query(ctx context.Context, request *connect.Request[flashlight
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	mask, err := readMask(request.Msg.GetSelect(), true)
+	mask, err := readMask(request.Msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}

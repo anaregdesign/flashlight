@@ -5,11 +5,22 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
-func readMask(mask *flashlightv1.DocumentMask, emptyMeansAll bool) (*document.FieldMask, error) {
-	if mask == nil || emptyMeansAll && len(mask.GetFieldPaths()) == 0 {
+func readMask(mask *flashlightv1.DocumentMask) (*document.FieldMask, error) {
+	if mask == nil {
 		return nil, nil
 	}
-	parsed, err := document.ParseFieldMask(mask.GetFieldPaths())
+	if hasUnknownFields(mask.ProtoReflect()) {
+		return nil, document.ErrInvalidArgument
+	}
+	fieldPaths := mask.GetFieldPaths()
+	if len(fieldPaths) > document.MaxMaskPaths {
+		return nil, document.ErrResourceLimit
+	}
+	paths := make([][]string, len(fieldPaths))
+	for i, path := range fieldPaths {
+		paths[i] = path.GetSegments()
+	}
+	parsed, err := document.ParseFieldMask(paths)
 	if err != nil {
 		return nil, err
 	}

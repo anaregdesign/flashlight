@@ -123,7 +123,7 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 
 			started := time.Now()
 			if apply, ok := request.Any().(*flashlightv1.ApplyRequest); ok {
-				m.applyBatch.Observe(float64(len(apply.GetOperations())))
+				m.applyBatch.Observe(float64(len(apply.GetBatch())))
 			}
 			response, err := next(ctx, request)
 			m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())

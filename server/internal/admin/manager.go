@@ -211,8 +211,11 @@ func (m *Manager) StartIndex(kind Kind, requestID string, index document.IndexDe
 }
 
 func (m *Manager) start(op Operation) (Operation, error) {
-	if !validRequestID(op.RequestID) || !validActor(op.Actor) || !validTarget(op.Kind, op.BackupID, op.Index) {
+	if !validRequestID(op.RequestID) || !validActor(op.Actor) {
 		return Operation{}, ErrInvalidArgument
+	}
+	if err := validateTarget(op.Kind, op.BackupID, op.Index); err != nil {
+		return Operation{}, err
 	}
 
 	m.mu.Lock()
@@ -226,6 +229,11 @@ func (m *Manager) start(op Operation) (Operation, error) {
 			return Operation{}, ErrConflict
 		}
 		return copyOperation(previous), nil
+	}
+	if op.Kind == KindCreateIndex {
+		if err := op.Index.ValidateForCreation(); err != nil {
+			return Operation{}, err
+		}
 	}
 	if m.ctx.Err() != nil || m.persistErr != nil || (m.uncertain && op.Kind != KindVerifyBackup) {
 		return Operation{}, ErrUnavailable
@@ -481,20 +489,26 @@ func validActor(actor string) bool {
 		strings.IndexFunc(actor, func(ch rune) bool { return unicode.IsControl(ch) || unicode.IsSpace(ch) }) < 0
 }
 
-func validTarget(kind Kind, backupID string, index *document.IndexDefinition) bool {
+func validateTarget(kind Kind, backupID string, index *document.IndexDefinition) error {
 	switch kind {
 	case KindBackup, KindCompaction:
-		return backupID == "" && index == nil
+		if backupID == "" && index == nil {
+			return nil
+		}
 	case KindVerifyBackup:
-		return validID(backupID) && index == nil
+		if validID(backupID) && index == nil {
+			return nil
+		}
 	case KindCreateIndex:
-		return backupID == "" && index != nil && index.Validate() == nil
+		if backupID == "" && index != nil {
+			return index.Validate()
+		}
 	case KindRebuildIndex, KindDropIndex:
-		return backupID == "" && index != nil && len(index.Fields) == 0 &&
-			document.ValidateIndexName(index.Collection, index.Name) == nil
-	default:
-		return false
+		if backupID == "" && index != nil && len(index.Fields) == 0 {
+			return document.ValidateIndexName(index.Collection, index.Name)
+		}
 	}
+	return ErrInvalidArgument
 }
 
 func validPage(after string, limit int) bool {

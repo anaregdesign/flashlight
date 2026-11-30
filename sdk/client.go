@@ -88,7 +88,7 @@ func readMask(masks []DocumentMask) (*flashlightv1.DocumentMask, error) {
 	case 0:
 		return nil, nil
 	case 1:
-		return masks[0].toProto(), nil
+		return masks[0].toOptionalProto(), nil
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a read accepts at most one document mask"))
 	}
@@ -105,27 +105,24 @@ func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
 
 // Apply evaluates all operations against the same committed state and applies
 // their mutations atomically. A CheckOperation guards a document's state
-// without changing it. Only Put operations return new update times, in
-// request order.
-func (c *Client) Apply(ctx context.Context, operations ...Operation) ([]time.Time, error) {
-	request := &flashlightv1.ApplyRequest{Operations: make([]*flashlightv1.Operation, len(operations))}
-	putCount := 0
+// without changing it. Apply returns one shared update time for all Put
+// operations in the batch, or nil when the batch contains no Put.
+func (c *Client) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
+	request := &flashlightv1.ApplyRequest{Batch: make([]*flashlightv1.Operation, len(operations))}
+	hasPut := false
 	for i, operation := range operations {
 		if operation.message == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("operation %d is unset", i))
 		}
-		var condition *flashlightv1.Precondition
+		condition := operation.message.GetCurrentDocument()
 		switch change := operation.message.GetChange().(type) {
 		case *flashlightv1.Operation_Put:
 			if change.Put.GetBody() == nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("put operation %d has no body", i))
 			}
-			condition = change.Put.GetCurrentDocument()
-			putCount++
+			hasPut = true
 		case *flashlightv1.Operation_Delete:
-			condition = change.Delete.GetCurrentDocument()
 		case *flashlightv1.Operation_Check:
-			condition = change.Check.GetCurrentDocument()
 			if condition == nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("check operation %d has no precondition", i))
 			}
@@ -135,25 +132,24 @@ func (c *Client) Apply(ctx context.Context, operations ...Operation) ([]time.Tim
 		if err := validatePrecondition(condition); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("operation %d has an invalid precondition: %w", i, err))
 		}
-		request.Operations[i] = operation.message
+		request.Batch[i] = operation.message
 	}
 	response, err := c.documents.Apply(ctx, connect.NewRequest(request))
 	if err != nil {
 		return nil, err
 	}
-	raw := response.Msg.GetUpdateTimes()
-	if len(raw) != putCount {
-		return nil, fmt.Errorf("apply returned %d update times for %d puts", len(raw), putCount)
-	}
-	updated := make([]time.Time, len(raw))
-	for i, value := range raw {
-		at, err := parseMicrosecondTime(value)
-		if err != nil {
-			return nil, fmt.Errorf("invalid update time %d returned by apply: %w", i, err)
+	raw := response.Msg.GetUpdateTime()
+	if !hasPut {
+		if raw != nil {
+			return nil, errors.New("apply returned an update time for a batch without puts")
 		}
-		updated[i] = at
+		return nil, nil
 	}
-	return updated, nil
+	updated, err := parseMicrosecondTime(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid update time returned by apply: %w", err)
+	}
+	return &updated, nil
 }
 
 func validatePrecondition(condition *flashlightv1.Precondition) error {
@@ -183,6 +179,7 @@ func (c *Client) Put(ctx context.Context, key Key, bodyJSON string, condition *P
 
 // Patch writes only the fields selected by mask from a JSON object and
 // returns the new update time. A selected field missing from the object is deleted.
+// A nil or empty mask selects zero fields and still updates the timestamp.
 func (c *Client) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
 	operation, err := PatchOperation(key, bodyJSON, mask, condition)
 	if err != nil {
@@ -196,7 +193,7 @@ func (c *Client) applyPut(ctx context.Context, operation Operation) (time.Time, 
 	if err != nil {
 		return time.Time{}, err
 	}
-	return updated[0], nil
+	return *updated, nil
 }
 
 // Delete removes one document. A nil precondition permits unconditional deletion.

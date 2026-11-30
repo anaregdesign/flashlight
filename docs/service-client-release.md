@@ -46,7 +46,7 @@ From a shell with the `admin_rpc` function and operator credentials, start the i
 response=$(admin_rpc StartIndexCreation '{
   "requestId":"create-auth-expiry-v1",
   "index":{"collection":"auth_records","name":"by_expiry","fields":[
-    {"path":["expiry_ms"],"type":"INDEX_FIELD_TYPE_INT64"}
+    {"path":{"segments":["expiry_ms"]},"type":"INDEX_FIELD_TYPE_INT64"}
   ]}
 }')
 operation_id=$(printf '%s\n' "$response" | jq -er '.operation.id')
@@ -70,7 +70,7 @@ import (
 )
 
 func suspendAccount(ctx context.Context, client *sdk.Client, account sdk.Document) (time.Time, error) {
-	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{"active"}, sdk.UpdatedAt(account.UpdateTime))
+	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{{"active"}}, sdk.UpdatedAt(account.UpdateTime))
 }
 ```
 
@@ -97,7 +97,7 @@ func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64
 		NextRange:  &flashlightv1.Range{Upper: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
 		PageSize:   25,
 		PageToken:  pageToken,
-		Select:     sdk.DocumentMask{"expiry_ms"},
+		Mask:       sdk.DocumentMask{{"expiry_ms"}},
 	})
 }
 ```
@@ -114,7 +114,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) ([]time.Time, error) {
+func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
 	tokenKey := sdk.Key{Collection: "auth_records", ID: tokenID}
 	put, err := sdk.PutOperation(tokenKey, tokenBodyJSON, sdk.Exists(false))
 	if err != nil {
@@ -129,13 +129,13 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 }
 ```
 
-`Check` leaves the checked document and its timestamps intact. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. Only `Put` operations return new update times, in request order.
+`Check` leaves the checked document and its timestamps intact. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
 
 ## Run an optimistic transaction
 
-Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle JSON parsing errors from the first two before returning them. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
+Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot, and the encoded read must fit the 4 MiB response limit. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle JSON parsing errors from the first two before returning them. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
 
-The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update times follow the callback's `Put` order.
+The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update time is shared by every Put, and the return value is `nil` if no Put was committed.
 
 This transaction suspends an active account when a separate approval document authorizes the change.
 
@@ -149,13 +149,13 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func suspendAfterApproval(ctx context.Context, client *sdk.Client, accountKey, approvalKey sdk.Key) ([]time.Time, error) {
+func suspendAfterApproval(ctx context.Context, client *sdk.Client, accountKey, approvalKey sdk.Key) (*time.Time, error) {
 	return client.RunTransaction(ctx, []sdk.Key{accountKey, approvalKey}, func(_ context.Context, results []sdk.BatchGetResult) ([]sdk.Operation, error) {
 		account, approval := results[0].Document, results[1].Document
 		if account == nil || approval == nil || !account.Fields["active"].GetBooleanValue() || !approval.Fields["approved"].GetBooleanValue() {
 			return nil, nil
 		}
-		patch, err := sdk.PatchOperation(accountKey, `{"active":false}`, sdk.DocumentMask{"active"}, nil)
+		patch, err := sdk.PatchOperation(accountKey, `{"active":false}`, sdk.DocumentMask{{"active"}}, nil)
 		if err != nil {
 			return nil, err
 		}

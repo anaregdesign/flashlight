@@ -53,6 +53,7 @@ type IndexDefinition struct {
 	Fields     []IndexField `json:"fields"`
 }
 
+// Validate checks the structure of an index definition, including stored definitions.
 func (d IndexDefinition) Validate() error {
 	if err := ValidateIndexName(d.Collection, d.Name); err != nil {
 		return err
@@ -61,23 +62,56 @@ func (d IndexDefinition) Validate() error {
 		return fmt.Errorf("index must have 1 to %d fields: %w", MaxIndexFields, ErrInvalidArgument)
 	}
 	for i, field := range d.Fields {
-		if len(field.Path) == 0 || len(field.Path) > MaxValueDepth || !field.Type.valid() {
+		if !field.Type.valid() {
 			return fmt.Errorf("invalid index field %d: %w", i+1, ErrInvalidArgument)
 		}
-		pathBytes := 0
-		for _, segment := range field.Path {
-			if !utf8.ValidString(segment) {
-				return fmt.Errorf("invalid UTF-8 in index field %d: %w", i+1, ErrInvalidArgument)
-			}
-			pathBytes += len(segment)
-			if pathBytes > MaxFieldPathBytes {
-				return fmt.Errorf("index field %d exceeds %d path bytes: %w", i+1, MaxFieldPathBytes, ErrResourceLimit)
-			}
+		if err := ValidateFieldPath(field.Path); err != nil {
+			return fmt.Errorf("index field %d: %w", i+1, err)
 		}
 		for _, previous := range d.Fields[:i] {
 			if slices.Equal(previous.Path, field.Path) {
 				return fmt.Errorf("index field %d repeats a path: %w", i+1, ErrInvalidArgument)
 			}
+		}
+	}
+	return nil
+}
+
+// ValidateForCreation checks that a structurally valid index can match documents.
+func (d IndexDefinition) ValidateForCreation() error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	for i, field := range d.Fields {
+		for j, previous := range d.Fields[:i] {
+			// An indexed field must be a scalar, so it cannot also be a map
+			// that contains another indexed field.
+			commonLength := min(len(previous.Path), len(field.Path))
+			if slices.Equal(previous.Path[:commonLength], field.Path[:commonLength]) {
+				return fmt.Errorf("index fields %d and %d have overlapping paths: %w", j+1, i+1, ErrInvalidArgument)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateFieldPath checks the depth and UTF-8 byte count of literal map keys.
+// An empty segment addresses a map key whose name is empty.
+func ValidateFieldPath(segments []string) error {
+	if len(segments) == 0 {
+		return fmt.Errorf("field path must contain at least one segment: %w", ErrInvalidArgument)
+	}
+	if len(segments) > MaxValueDepth {
+		return fmt.Errorf("field path exceeds %d segments: %w", MaxValueDepth, ErrResourceLimit)
+	}
+	pathBytes := 0
+	for _, segment := range segments {
+		if !utf8.ValidString(segment) {
+			return fmt.Errorf("field path contains invalid UTF-8: %w", ErrInvalidArgument)
+		}
+		pathBytes += len(segment)
+		if pathBytes > MaxFieldPathBytes {
+			return fmt.Errorf("field path exceeds %d bytes: %w", MaxFieldPathBytes, ErrResourceLimit)
 		}
 	}
 	return nil

@@ -15,7 +15,7 @@ func (h *handler) batchGet(ctx context.Context, req *flashlightv1.BatchGetReques
 	if len(req.GetKeys()) > document.MaxBatchGetKeys {
 		return nil, nil, document.ErrResourceLimit
 	}
-	mask, err := readMask(req.GetMask(), false)
+	mask, err := readMask(req.GetMask())
 	if err != nil {
 		return nil, nil, err
 	}

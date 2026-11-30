@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package flashlight.v1;
 
+import "flashlight/v1/field_path.proto";
 import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
 
@@ -72,7 +73,7 @@ message GetResponse {
 
 message BatchGetRequest {
   repeated DocumentKey keys = 1;
-  // Applies to every found document. An empty mask returns metadata only.
+  // An omitted mask returns all fields. An empty mask returns metadata only.
   DocumentMask mask = 2;
 }
 
@@ -90,7 +91,9 @@ message BatchGetResult {
 
 // Selects document fields by path.
 message DocumentMask {
-  repeated string field_paths = 1;
+  reserved 1;
+
+  repeated FieldPath field_paths = 2;
 }
 
 message ListRequest {
@@ -109,6 +112,8 @@ message ListResponse {
 }
 
 message QueryRequest {
+  reserved "select";
+
   string collection = 1;
   string index = 2;
   // Fixes zero or more leading index fields by equality, in index order.
@@ -118,8 +123,8 @@ message QueryRequest {
   // Zero selects the server default.
   uint32 page_size = 5;
   string page_token = 6;
-  // An empty projection returns all fields. Use __name__ for metadata only.
-  DocumentMask select = 7;
+  // An omitted mask returns all fields. An empty mask returns metadata only.
+  DocumentMask mask = 7;
 }
 
 message Scalar {
@@ -151,9 +156,12 @@ message QueryResponse {
 }
 
 message ApplyRequest {
+  reserved 1;
+  reserved "operations";
+
   // Checks and mutations are evaluated against the same committed state.
   // All operations succeed or none are applied. Each key may appear once.
-  repeated Operation operations = 1;
+  repeated Operation batch = 2;
 }
 
 message Operation {
@@ -163,23 +171,31 @@ message Operation {
     Delete delete = 3;
     Check check = 4;
   }
+  // Required for Check. Optional for Put and Delete.
+  Precondition current_document = 5;
 }
 
 message Put {
+  reserved 2;
+  reserved "current_document";
+
+  // Required, including for a partial update.
   MapValue body = 1;
-  Precondition current_document = 2;
   // A supplied mask applies a partial update. A selected field missing from
   // the supplied body is deleted. An omitted mask replaces all fields.
+  // An empty mask preserves all fields and still advances the update time.
   DocumentMask update_mask = 3;
 }
 
 message Delete {
-  Precondition current_document = 1;
+  reserved 1;
+  reserved "current_document";
 }
 
+// Checks Operation.current_document without changing fields or timestamps.
 message Check {
-  // Required. The check leaves the document and its timestamps unchanged.
-  Precondition current_document = 1;
+  reserved 1;
+  reserved "current_document";
 }
 
 message Precondition {
@@ -190,8 +206,11 @@ message Precondition {
 }
 
 message ApplyResponse {
-  // New update times for Put operations, in request order.
-  repeated google.protobuf.Timestamp update_times = 1;
+  reserved 1;
+  reserved "update_times";
+
+  // The update time assigned to every Put in the batch. Absent if there are no Puts.
+  google.protobuf.Timestamp update_time = 2;
 }
 
 // Detail on UNAVAILABLE when the server cannot determine whether Apply committed.

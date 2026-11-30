@@ -9,7 +9,7 @@ import (
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type handler struct {
@@ -27,7 +27,7 @@ func NewHandler(service *document.Service, interceptors ...connect.Interceptor) 
 }
 
 func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.GetRequest]) (*connect.Response[flashlightv1.GetResponse], error) {
-	mask, err := readMask(req.Msg.GetMask(), false)
+	mask, err := readMask(req.Msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -40,7 +40,7 @@ func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.Get
 
 func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.ListRequest]) (*connect.Response[flashlightv1.ListResponse], error) {
 	msg := req.Msg
-	mask, err := readMask(msg.GetMask(), false)
+	mask, err := readMask(msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -57,10 +57,10 @@ func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.Li
 }
 
 func (h *handler) Apply(ctx context.Context, req *connect.Request[flashlightv1.ApplyRequest]) (*connect.Response[flashlightv1.ApplyResponse], error) {
-	if len(req.Msg.ProtoReflect().GetUnknown()) != 0 {
+	if hasUnknownFields(req.Msg.ProtoReflect()) {
 		return nil, rpcError(document.ErrInvalidArgument)
 	}
-	changes := req.Msg.GetOperations()
+	changes := req.Msg.GetBatch()
 	if len(changes) > document.MaxOperations {
 		return nil, rpcError(document.ErrResourceLimit)
 	}
@@ -73,13 +73,13 @@ func (h *handler) Apply(ctx context.Context, req *connect.Request[flashlightv1.A
 		operations[i] = op
 	}
 
-	updateTimes, err := h.service.Apply(ctx, operations)
+	updateTime, err := h.service.Apply(ctx, operations)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	response := &flashlightv1.ApplyResponse{UpdateTimes: make([]*timestamppb.Timestamp, len(updateTimes))}
-	for i := range updateTimes {
-		response.UpdateTimes[i] = updateTimes[i].Proto()
+	response := &flashlightv1.ApplyResponse{}
+	if updateTime != nil {
+		response.UpdateTime = updateTime.Proto()
 	}
 	return connect.NewResponse(response), nil
 }
@@ -89,36 +89,33 @@ func fromKey(key *flashlightv1.DocumentKey) document.Key {
 }
 
 func fromOperation(operation *flashlightv1.Operation) (document.Operation, error) {
-	if operation == nil || len(operation.ProtoReflect().GetUnknown()) != 0 {
+	if operation == nil {
 		return document.Operation{}, document.ErrInvalidArgument
 	}
 	op := document.Operation{Key: fromKey(operation.GetKey())}
-	var current *flashlightv1.Precondition
+	current := operation.GetCurrentDocument()
 	switch change := operation.GetChange().(type) {
 	case *flashlightv1.Operation_Put:
-		if change.Put == nil || len(change.Put.ProtoReflect().GetUnknown()) != 0 {
+		if change.Put == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
 		op.Kind = document.Put
 		op.Body = change.Put.GetBody()
-		current = change.Put.GetCurrentDocument()
-		mask, err := readMask(change.Put.GetUpdateMask(), false)
+		mask, err := readMask(change.Put.GetUpdateMask())
 		if err != nil {
 			return document.Operation{}, err
 		}
 		op.UpdateMask = mask
 	case *flashlightv1.Operation_Delete:
-		if change.Delete == nil || len(change.Delete.ProtoReflect().GetUnknown()) != 0 {
+		if change.Delete == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
 		op.Kind = document.Delete
-		current = change.Delete.GetCurrentDocument()
 	case *flashlightv1.Operation_Check:
-		if change.Check == nil || len(change.Check.ProtoReflect().GetUnknown()) != 0 {
+		if change.Check == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
 		op.Kind = document.Check
-		current = change.Check.GetCurrentDocument()
 		if current == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
@@ -134,9 +131,6 @@ func fromPrecondition(current *flashlightv1.Precondition) (*document.Preconditio
 	if current == nil {
 		return nil, nil
 	}
-	if len(current.ProtoReflect().GetUnknown()) != 0 {
-		return nil, document.ErrInvalidArgument
-	}
 	switch condition := current.GetConditionType().(type) {
 	case *flashlightv1.Precondition_Exists:
 		return &document.Precondition{Kind: document.ExistsCondition, Exists: condition.Exists}, nil
@@ -149,6 +143,37 @@ func fromPrecondition(current *flashlightv1.Precondition) (*document.Preconditio
 	default:
 		return nil, document.ErrInvalidArgument
 	}
+}
+
+// hasUnknownFields rejects fields with no meaning to the current write contract.
+func hasUnknownFields(message protoreflect.Message) bool {
+	if len(message.GetUnknown()) != 0 {
+		return true
+	}
+	var found bool
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		if field.Message() == nil {
+			return true
+		}
+		switch {
+		case field.IsMap():
+			if field.MapValue().Message() != nil {
+				value.Map().Range(func(_ protoreflect.MapKey, item protoreflect.Value) bool {
+					found = hasUnknownFields(item.Message())
+					return !found
+				})
+			}
+		case field.IsList():
+			list := value.List()
+			for i := 0; i < list.Len() && !found; i++ {
+				found = hasUnknownFields(list.Get(i).Message())
+			}
+		default:
+			found = hasUnknownFields(value.Message())
+		}
+		return !found
+	})
+	return found
 }
 
 func rpcError(err error) *connect.Error {

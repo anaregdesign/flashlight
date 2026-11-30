@@ -79,7 +79,7 @@ func TestApplyCancellationAtCommitBoundary(t *testing.T) {
 			result := make(chan error, 1)
 			go func() {
 				_, err := client.Apply(requestCtx, connect.NewRequest(&flashlightv1.ApplyRequest{
-					Operations: []*flashlightv1.Operation{putAbsent(keys[0], body), putAbsent(keys[1], body)},
+					Batch: []*flashlightv1.Operation{putAbsent(keys[0], body), putAbsent(keys[1], body)},
 				}))
 				result <- err
 			}()
@@ -138,14 +138,14 @@ type observedApplyStore struct {
 	calls    atomic.Int32
 }
 
-func (s *observedApplyStore) Apply(ctx context.Context, operations []document.Operation) ([]document.UpdateTime, error) {
+func (s *observedApplyStore) Apply(ctx context.Context, operations []document.Operation) (*document.UpdateTime, error) {
 	if s.calls.Add(1) != 1 {
 		return s.Store.Apply(ctx, operations)
 	}
 	s.started <- ctx
-	updateTimes, err := s.Store.Apply(ctx, operations)
+	updateTime, err := s.Store.Apply(ctx, operations)
 	s.finished <- err
-	return updateTimes, err
+	return updateTime, err
 }
 
 func awaitApplyEvent[T any](t *testing.T, ctx context.Context, event <-chan T, action string) T {
