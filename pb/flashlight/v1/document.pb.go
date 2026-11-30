@@ -337,6 +337,282 @@ func (x *ListResponse) GetNextPageToken() string {
 	return ""
 }
 
+type QueryRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Collection string                 `protobuf:"bytes,1,opt,name=collection,proto3" json:"collection,omitempty"`
+	Index      string                 `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`
+	// Fixes zero or more leading index fields by equality, in index order.
+	EqualPrefix []*Scalar `protobuf:"bytes,3,rep,name=equal_prefix,json=equalPrefix,proto3" json:"equal_prefix,omitempty"`
+	// Restricts the first index field after equal_prefix.
+	NextRange *Range `protobuf:"bytes,4,opt,name=next_range,json=nextRange,proto3" json:"next_range,omitempty"`
+	// Zero selects the server default.
+	PageSize      uint32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryRequest) Reset() {
+	*x = QueryRequest{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryRequest) ProtoMessage() {}
+
+func (x *QueryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryRequest.ProtoReflect.Descriptor instead.
+func (*QueryRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *QueryRequest) GetCollection() string {
+	if x != nil {
+		return x.Collection
+	}
+	return ""
+}
+
+func (x *QueryRequest) GetIndex() string {
+	if x != nil {
+		return x.Index
+	}
+	return ""
+}
+
+func (x *QueryRequest) GetEqualPrefix() []*Scalar {
+	if x != nil {
+		return x.EqualPrefix
+	}
+	return nil
+}
+
+func (x *QueryRequest) GetNextRange() *Range {
+	if x != nil {
+		return x.NextRange
+	}
+	return nil
+}
+
+func (x *QueryRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *QueryRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type Scalar struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Value:
+	//
+	//	*Scalar_StringValue
+	//	*Scalar_Int64Value
+	Value         isScalar_Value `protobuf_oneof:"value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Scalar) Reset() {
+	*x = Scalar{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Scalar) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Scalar) ProtoMessage() {}
+
+func (x *Scalar) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Scalar.ProtoReflect.Descriptor instead.
+func (*Scalar) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Scalar) GetValue() isScalar_Value {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+func (x *Scalar) GetStringValue() string {
+	if x != nil {
+		if x, ok := x.Value.(*Scalar_StringValue); ok {
+			return x.StringValue
+		}
+	}
+	return ""
+}
+
+func (x *Scalar) GetInt64Value() int64 {
+	if x != nil {
+		if x, ok := x.Value.(*Scalar_Int64Value); ok {
+			return x.Int64Value
+		}
+	}
+	return 0
+}
+
+type isScalar_Value interface {
+	isScalar_Value()
+}
+
+type Scalar_StringValue struct {
+	StringValue string `protobuf:"bytes,1,opt,name=string_value,json=stringValue,proto3,oneof"`
+}
+
+type Scalar_Int64Value struct {
+	Int64Value int64 `protobuf:"varint,2,opt,name=int64_value,json=int64Value,proto3,oneof"`
+}
+
+func (*Scalar_StringValue) isScalar_Value() {}
+
+func (*Scalar_Int64Value) isScalar_Value() {}
+
+type Range struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A supplied lower bound is inclusive.
+	Lower *Scalar `protobuf:"bytes,1,opt,name=lower,proto3" json:"lower,omitempty"`
+	// A supplied upper bound is exclusive.
+	Upper         *Scalar `protobuf:"bytes,2,opt,name=upper,proto3" json:"upper,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Range) Reset() {
+	*x = Range{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Range) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Range) ProtoMessage() {}
+
+func (x *Range) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Range.ProtoReflect.Descriptor instead.
+func (*Range) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Range) GetLower() *Scalar {
+	if x != nil {
+		return x.Lower
+	}
+	return nil
+}
+
+func (x *Range) GetUpper() *Scalar {
+	if x != nil {
+		return x.Upper
+	}
+	return nil
+}
+
+type QueryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Documents appear in ascending index tuple order, with IDs breaking ties.
+	Documents     []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
+	NextPageToken string      `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryResponse) Reset() {
+	*x = QueryResponse{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryResponse) ProtoMessage() {}
+
+func (x *QueryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryResponse.ProtoReflect.Descriptor instead.
+func (*QueryResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *QueryResponse) GetDocuments() []*Document {
+	if x != nil {
+		return x.Documents
+	}
+	return nil
+}
+
+func (x *QueryResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 type ApplyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// All operations succeed or none are applied. Each key may appear once.
@@ -347,7 +623,7 @@ type ApplyRequest struct {
 
 func (x *ApplyRequest) Reset() {
 	*x = ApplyRequest{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[6]
+	mi := &file_flashlight_v1_document_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -359,7 +635,7 @@ func (x *ApplyRequest) String() string {
 func (*ApplyRequest) ProtoMessage() {}
 
 func (x *ApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[6]
+	mi := &file_flashlight_v1_document_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -372,7 +648,7 @@ func (x *ApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyRequest.ProtoReflect.Descriptor instead.
 func (*ApplyRequest) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{6}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ApplyRequest) GetOperations() []*Operation {
@@ -396,7 +672,7 @@ type Operation struct {
 
 func (x *Operation) Reset() {
 	*x = Operation{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[7]
+	mi := &file_flashlight_v1_document_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +684,7 @@ func (x *Operation) String() string {
 func (*Operation) ProtoMessage() {}
 
 func (x *Operation) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[7]
+	mi := &file_flashlight_v1_document_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +697,7 @@ func (x *Operation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Operation.ProtoReflect.Descriptor instead.
 func (*Operation) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{7}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Operation) GetKey() *DocumentKey {
@@ -488,7 +764,7 @@ type Put struct {
 
 func (x *Put) Reset() {
 	*x = Put{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[8]
+	mi := &file_flashlight_v1_document_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -500,7 +776,7 @@ func (x *Put) String() string {
 func (*Put) ProtoMessage() {}
 
 func (x *Put) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[8]
+	mi := &file_flashlight_v1_document_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -513,7 +789,7 @@ func (x *Put) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Put.ProtoReflect.Descriptor instead.
 func (*Put) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{8}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Put) GetJsonBody() []byte {
@@ -572,7 +848,7 @@ type IfAbsent struct {
 
 func (x *IfAbsent) Reset() {
 	*x = IfAbsent{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[9]
+	mi := &file_flashlight_v1_document_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -584,7 +860,7 @@ func (x *IfAbsent) String() string {
 func (*IfAbsent) ProtoMessage() {}
 
 func (x *IfAbsent) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[9]
+	mi := &file_flashlight_v1_document_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -597,7 +873,7 @@ func (x *IfAbsent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IfAbsent.ProtoReflect.Descriptor instead.
 func (*IfAbsent) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{9}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{13}
 }
 
 type Delete struct {
@@ -610,7 +886,7 @@ type Delete struct {
 
 func (x *Delete) Reset() {
 	*x = Delete{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[10]
+	mi := &file_flashlight_v1_document_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +898,7 @@ func (x *Delete) String() string {
 func (*Delete) ProtoMessage() {}
 
 func (x *Delete) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[10]
+	mi := &file_flashlight_v1_document_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +911,7 @@ func (x *Delete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delete.ProtoReflect.Descriptor instead.
 func (*Delete) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{10}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Delete) GetExpectedRevision() []byte {
@@ -655,7 +931,7 @@ type ApplyResponse struct {
 
 func (x *ApplyResponse) Reset() {
 	*x = ApplyResponse{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[11]
+	mi := &file_flashlight_v1_document_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +943,7 @@ func (x *ApplyResponse) String() string {
 func (*ApplyResponse) ProtoMessage() {}
 
 func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[11]
+	mi := &file_flashlight_v1_document_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +956,7 @@ func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyResponse.ProtoReflect.Descriptor instead.
 func (*ApplyResponse) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{11}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ApplyResponse) GetRevisions() [][]byte {
@@ -699,7 +975,7 @@ type CommitOutcomeUnknown struct {
 
 func (x *CommitOutcomeUnknown) Reset() {
 	*x = CommitOutcomeUnknown{}
-	mi := &file_flashlight_v1_document_proto_msgTypes[12]
+	mi := &file_flashlight_v1_document_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -711,7 +987,7 @@ func (x *CommitOutcomeUnknown) String() string {
 func (*CommitOutcomeUnknown) ProtoMessage() {}
 
 func (x *CommitOutcomeUnknown) ProtoReflect() protoreflect.Message {
-	mi := &file_flashlight_v1_document_proto_msgTypes[12]
+	mi := &file_flashlight_v1_document_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,7 +1000,7 @@ func (x *CommitOutcomeUnknown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitOutcomeUnknown.ProtoReflect.Descriptor instead.
 func (*CommitOutcomeUnknown) Descriptor() ([]byte, []int) {
-	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{12}
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{16}
 }
 
 var File_flashlight_v1_document_proto protoreflect.FileDescriptor
@@ -755,6 +1031,28 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"m\n" +
 	"\fListResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xef\x01\n" +
+	"\fQueryRequest\x12\x1e\n" +
+	"\n" +
+	"collection\x18\x01 \x01(\tR\n" +
+	"collection\x12\x14\n" +
+	"\x05index\x18\x02 \x01(\tR\x05index\x128\n" +
+	"\fequal_prefix\x18\x03 \x03(\v2\x15.flashlight.v1.ScalarR\vequalPrefix\x123\n" +
+	"\n" +
+	"next_range\x18\x04 \x01(\v2\x14.flashlight.v1.RangeR\tnextRange\x12\x1b\n" +
+	"\tpage_size\x18\x05 \x01(\rR\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x06 \x01(\tR\tpageToken\"Y\n" +
+	"\x06Scalar\x12#\n" +
+	"\fstring_value\x18\x01 \x01(\tH\x00R\vstringValue\x12!\n" +
+	"\vint64_value\x18\x02 \x01(\x03H\x00R\n" +
+	"int64ValueB\a\n" +
+	"\x05value\"a\n" +
+	"\x05Range\x12+\n" +
+	"\x05lower\x18\x01 \x01(\v2\x15.flashlight.v1.ScalarR\x05lower\x12+\n" +
+	"\x05upper\x18\x02 \x01(\v2\x15.flashlight.v1.ScalarR\x05upper\"n\n" +
+	"\rQueryResponse\x125\n" +
+	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"H\n" +
 	"\fApplyRequest\x128\n" +
 	"\n" +
@@ -776,10 +1074,11 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x11expected_revision\x18\x01 \x01(\fR\x10expectedRevision\"-\n" +
 	"\rApplyResponse\x12\x1c\n" +
 	"\trevisions\x18\x01 \x03(\fR\trevisions\"\x16\n" +
-	"\x14CommitOutcomeUnknown2\xd4\x01\n" +
+	"\x14CommitOutcomeUnknown2\x98\x02\n" +
 	"\x0fDocumentService\x12<\n" +
 	"\x03Get\x12\x19.flashlight.v1.GetRequest\x1a\x1a.flashlight.v1.GetResponse\x12?\n" +
 	"\x04List\x12\x1a.flashlight.v1.ListRequest\x1a\x1b.flashlight.v1.ListResponse\x12B\n" +
+	"\x05Query\x12\x1b.flashlight.v1.QueryRequest\x1a\x1c.flashlight.v1.QueryResponse\x12B\n" +
 	"\x05Apply\x12\x1b.flashlight.v1.ApplyRequest\x1a\x1c.flashlight.v1.ApplyResponseB\xb9\x01\n" +
 	"\x11com.flashlight.v1B\rDocumentProtoP\x01Z@github.com/anaregdesign/flashlight/pb/flashlight/v1;flashlightv1\xa2\x02\x03FXX\xaa\x02\rFlashlight.V1\xca\x02\rFlashlight\\V1\xe2\x02\x19Flashlight\\V1\\GPBMetadata\xea\x02\x0eFlashlight::V1b\x06proto3"
 
@@ -795,7 +1094,7 @@ func file_flashlight_v1_document_proto_rawDescGZIP() []byte {
 	return file_flashlight_v1_document_proto_rawDescData
 }
 
-var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_flashlight_v1_document_proto_goTypes = []any{
 	(*DocumentKey)(nil),          // 0: flashlight.v1.DocumentKey
 	(*Document)(nil),             // 1: flashlight.v1.Document
@@ -803,35 +1102,46 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	(*GetResponse)(nil),          // 3: flashlight.v1.GetResponse
 	(*ListRequest)(nil),          // 4: flashlight.v1.ListRequest
 	(*ListResponse)(nil),         // 5: flashlight.v1.ListResponse
-	(*ApplyRequest)(nil),         // 6: flashlight.v1.ApplyRequest
-	(*Operation)(nil),            // 7: flashlight.v1.Operation
-	(*Put)(nil),                  // 8: flashlight.v1.Put
-	(*IfAbsent)(nil),             // 9: flashlight.v1.IfAbsent
-	(*Delete)(nil),               // 10: flashlight.v1.Delete
-	(*ApplyResponse)(nil),        // 11: flashlight.v1.ApplyResponse
-	(*CommitOutcomeUnknown)(nil), // 12: flashlight.v1.CommitOutcomeUnknown
+	(*QueryRequest)(nil),         // 6: flashlight.v1.QueryRequest
+	(*Scalar)(nil),               // 7: flashlight.v1.Scalar
+	(*Range)(nil),                // 8: flashlight.v1.Range
+	(*QueryResponse)(nil),        // 9: flashlight.v1.QueryResponse
+	(*ApplyRequest)(nil),         // 10: flashlight.v1.ApplyRequest
+	(*Operation)(nil),            // 11: flashlight.v1.Operation
+	(*Put)(nil),                  // 12: flashlight.v1.Put
+	(*IfAbsent)(nil),             // 13: flashlight.v1.IfAbsent
+	(*Delete)(nil),               // 14: flashlight.v1.Delete
+	(*ApplyResponse)(nil),        // 15: flashlight.v1.ApplyResponse
+	(*CommitOutcomeUnknown)(nil), // 16: flashlight.v1.CommitOutcomeUnknown
 }
 var file_flashlight_v1_document_proto_depIdxs = []int32{
 	0,  // 0: flashlight.v1.Document.key:type_name -> flashlight.v1.DocumentKey
 	0,  // 1: flashlight.v1.GetRequest.key:type_name -> flashlight.v1.DocumentKey
 	1,  // 2: flashlight.v1.GetResponse.document:type_name -> flashlight.v1.Document
 	1,  // 3: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
-	7,  // 4: flashlight.v1.ApplyRequest.operations:type_name -> flashlight.v1.Operation
-	0,  // 5: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
-	8,  // 6: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
-	10, // 7: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
-	9,  // 8: flashlight.v1.Put.if_absent:type_name -> flashlight.v1.IfAbsent
-	2,  // 9: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
-	4,  // 10: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	6,  // 11: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
-	3,  // 12: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
-	5,  // 13: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	11, // 14: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
-	12, // [12:15] is the sub-list for method output_type
-	9,  // [9:12] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	7,  // 4: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
+	8,  // 5: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
+	7,  // 6: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
+	7,  // 7: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
+	1,  // 8: flashlight.v1.QueryResponse.documents:type_name -> flashlight.v1.Document
+	11, // 9: flashlight.v1.ApplyRequest.operations:type_name -> flashlight.v1.Operation
+	0,  // 10: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
+	12, // 11: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
+	14, // 12: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
+	13, // 13: flashlight.v1.Put.if_absent:type_name -> flashlight.v1.IfAbsent
+	2,  // 14: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
+	4,  // 15: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
+	6,  // 16: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
+	10, // 17: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
+	3,  // 18: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
+	5,  // 19: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
+	9,  // 20: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
+	15, // 21: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
+	18, // [18:22] is the sub-list for method output_type
+	14, // [14:18] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_v1_document_proto_init() }
@@ -840,10 +1150,14 @@ func file_flashlight_v1_document_proto_init() {
 		return
 	}
 	file_flashlight_v1_document_proto_msgTypes[7].OneofWrappers = []any{
+		(*Scalar_StringValue)(nil),
+		(*Scalar_Int64Value)(nil),
+	}
+	file_flashlight_v1_document_proto_msgTypes[11].OneofWrappers = []any{
 		(*Operation_Put)(nil),
 		(*Operation_Delete)(nil),
 	}
-	file_flashlight_v1_document_proto_msgTypes[8].OneofWrappers = []any{
+	file_flashlight_v1_document_proto_msgTypes[12].OneofWrappers = []any{
 		(*Put_IfAbsent)(nil),
 		(*Put_ExpectedRevision)(nil),
 	}
@@ -853,7 +1167,7 @@ func file_flashlight_v1_document_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flashlight_v1_document_proto_rawDesc), len(file_flashlight_v1_document_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

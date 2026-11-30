@@ -84,6 +84,9 @@ var tarpMetrics = []tarpMetric{
 	newTarpMetric("tarp_compaction_pending_reclaim_bytes", "Estimated DATA savings in segments eligible for automatic compaction.", gauge, func(s tarpSnapshot) float64 {
 		return float64(s.PendingReclaimDataBytes)
 	}),
+	newTarpMetric("tarp_compaction_write_reserve_bytes", "Write admission reserve at the latest Tarp filesystem space sample.", gauge, func(s tarpSnapshot) float64 {
+		return float64(s.WriteReserveBytes)
+	}),
 	newTarpMetric("tarp_compaction_pinned_retired_bytes", "Retired DATA bytes still referenced at the last retirement sweep.", gauge, func(s tarpSnapshot) float64 {
 		return float64(s.PinnedRetiredDataBytes)
 	}),

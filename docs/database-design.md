@@ -27,11 +27,12 @@ Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protob
 | --- | --- | --- |
 | `Get` | Collection and ID | The document and its revision from a committed state, or `NOT_FOUND` |
 | `List` | Collection, optional page size, optional page token | A page of documents in ascending byte order by ID, with a token when more results exist |
+| `Query` | Collection, named secondary index, leading equality values, optional next-field range and page settings | A page of matching documents in index tuple and ID order, with a token when more results exist |
 | `Apply` | An ordered list of conditional `Put` and `Delete` operations | One atomic result, with new revisions for `Put` operations in input order |
 
 ### Pagination
 
-Each `List` call reads one Tarp snapshot and releases it before responding. An unused collection returns an empty page. A page may contain fewer documents than requested to stay within the response size limit. The next page starts strictly after the last returned ID. Treat page tokens as opaque and bind them to the collection. A sequence of pages can reflect operations committed between calls.
+Each `List` call reads one Tarp snapshot and releases it before responding. An unused collection returns an empty page. A page may contain fewer documents than requested to stay within the response size limit. The next page starts strictly after the last returned ID. Treat page tokens as opaque and bind them to the collection. A sequence of pages can reflect operations committed between calls. `Query` applies the same page budgets and binds its token to the index generation and predicate. See [Query and secondary indexes](query.md) for the search and maintenance contracts.
 
 ### Conditional operations
 
@@ -52,11 +53,12 @@ Every precondition is evaluated against the same committed state. If any precond
 | `ALREADY_EXISTS` | A `Put` with `if_absent` targets an existing key |
 | `NOT_FOUND` | A `Get`, revision-checked `Put`, or `Delete` targets a missing key |
 | `ABORTED` | The expected revision differs from the current revision |
+| `FAILED_PRECONDITION` | The requested ready secondary index is unavailable |
 | `UNAVAILABLE` | The service is recovering or cannot confirm the outcome of a commit. Mark an unknown commit outcome explicitly when the service can report it. |
 
 A lost response or client deadline can leave the outcome unknown. The caller can use `Get` to reconcile the affected state before deciding whether to submit a new batch. After a revision conflict, read the current state before recomputing an operation.
 
-Flashlight supports key lookup and collection listing. Applications can enforce uniqueness with a keyed reservation and `Put` with `if_absent` in the same batch as the corresponding document. Applications that manage expiry can traverse a collection with `List` and use revision-checked `Delete` for stale documents.
+Applications can enforce uniqueness with a keyed reservation and `Put` with `if_absent` in the same batch as the corresponding document. Applications that manage expiry can use a range query on an indexed expiry field and revision-checked `Delete` for stale documents.
 
 ## 3. Go architecture and persistence
 
@@ -86,7 +88,7 @@ See the [Tarp batch implementation](https://github.com/anaregdesign/tarp/blob/48
 | Flashlight | Own the document model, JSON and revision rules, RPC contracts, and the logical encoding of keys and values. Decide which keys to read, which ranges to scan, and which mutations must commit together. Evaluate document preconditions and translate storage outcomes into RPC results and service recovery behavior. Own maintenance commands and their operational policy, including when to stop the service and how to resume after restore. |
 | Tarp | Own the embedded ordered key-value engine and its physical files, exclusive directory lease, atomic durable batches and their outcomes, committed snapshots, and point and range reads over byte keys. Provide crash recovery, compaction and space reclamation, and backup, verification, and restore primitives. |
 
-For the Query and secondary indexes planned in [Issue #22](https://github.com/anaregdesign/flashlight/issues/22), Flashlight owns field extraction, index definitions, key layout, build and publication, query bounds, and cursors. It groups document and index mutations into one Tarp batch and reads index keys and document values from the same Tarp snapshot. Tarp supplies the atomicity, ordering, and read consistency for those operations.
+For Query and secondary indexes, Flashlight owns field extraction, index definitions, key layout, build and publication, query bounds, and cursors. It groups document and index mutations into one Tarp batch and reads index keys and document values from the same Tarp snapshot. Tarp supplies the atomicity, ordering, and read consistency for those operations.
 
 Backup verification from Tarp describes the stored key-value records. Flashlight owns document-level checks after restore and any document counts it reports. A Tarp live-key count can include index entries and index metadata alongside documents.
 
@@ -94,7 +96,9 @@ When Flashlight needs a missing storage-engine capability or finds a performance
 
 ## 4. Deployment and recovery
 
-The initial service binds to loopback by default and has no database client authentication. For a deployment with separate application hosts, use an explicitly configured listener, TLS, and a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
+The server binds to loopback by default. For a deployment with separate application hosts, use an explicitly configured listener, [mutual TLS](mutual-tls.md), and a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
+
+Create a new directory explicitly with `flashlight init`. The server opens existing databases and refuses absent or empty directories. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
 
 Use Tarp's backup, verification, and restore facilities in offline maintenance commands. Restore a verified backup into a new directory and validate it before using it as the database. After restoration, clients discard pre-restore revisions, page tokens, and unresolved operations. Reconcile application state against the backup cutoff before opening traffic.
 
@@ -103,7 +107,8 @@ Use Tarp's backup, verification, and restore facilities in offline maintenance c
 | Area | Scenarios |
 | --- | --- |
 | Document API | Verify input limits, original JSON preservation, ordered pagination, cross-collection batch atomicity, and one winner among competing revision-checked operations. |
+| Secondary indexes | Verify compound query bounds, ordered cursors, atomic document and index updates, and offline generation builds and recovery. |
 | Durability | Verify recovery after interruption before and after commit, including loss of the response. |
 | Maintenance | Verify offline backup and restore, capacity reclamation, and survival of live documents and revisions through compaction. |
 
-Replication, field queries, secondary indexes, and automatic expiration are outside the single-node scope.
+Replication and automatic expiration are outside the single-node scope.

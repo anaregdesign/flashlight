@@ -116,6 +116,8 @@ func rpcError(err error) *connect.Error {
 	switch {
 	case errors.Is(err, document.ErrInvalidArgument):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, document.ErrIndexNotReady):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, document.ErrResourceLimit):
 		return connect.NewError(connect.CodeResourceExhausted, err)
 	case errors.Is(err, document.ErrAlreadyExists):

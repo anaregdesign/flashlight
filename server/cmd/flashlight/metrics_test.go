@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
@@ -23,7 +24,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	mux := newHandler(store, telemetry)
+	mux := newHandler(store, telemetry, nil, defaultRequestLimits(), &atomic.Bool{})
 
 	request := func(method, path, body string, status int) string {
 		t.Helper()

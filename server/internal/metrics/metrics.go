@@ -30,6 +30,9 @@ type Metrics struct {
 	applyWait      prometheus.Histogram
 	commitDuration prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
+	admission      *prometheus.CounterVec
+	storageWrite   storageWriteMetrics
+	query          queryMetrics
 }
 
 func New() *Metrics {
@@ -72,16 +75,23 @@ func New() *Metrics {
 			Name: "flashlight_storage_commit_outcomes_total",
 			Help: "Tarp batch apply attempts by commit outcome.",
 		}, []string{"outcome"}),
+		admission: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "flashlight_rpc_admission_rejections_total",
+			Help: "Document requests rejected before decoding by reason.",
+		}, []string{"reason"}),
 	}
+	m.storageWrite = newStorageWriteMetrics(m.registry)
+	m.query = newQueryMetrics(m.registry)
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize,
-		m.applyWait, m.commitDuration, m.commitOutcomes,
+		m.applyWait, m.commitDuration, m.commitOutcomes, m.admission,
 	)
 	for _, procedure := range []string{
 		flashlightv1connect.DocumentServiceGetProcedure,
 		flashlightv1connect.DocumentServiceListProcedure,
+		flashlightv1connect.DocumentServiceQueryProcedure,
 		flashlightv1connect.DocumentServiceApplyProcedure,
 	} {
 		method := methodName(procedure)
@@ -91,6 +101,9 @@ func New() *Metrics {
 	}
 	for _, outcome := range []tarp.Outcome{tarp.Committed, tarp.NotApplied, tarp.Unknown} {
 		m.commitOutcomes.WithLabelValues(commitOutcome(outcome))
+	}
+	for _, reason := range []string{"overloaded", "draining", "body_limit"} {
+		m.admission.WithLabelValues(reason)
 	}
 	return m
 }
@@ -128,6 +141,10 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 
 func (m *Metrics) ObserveApplyWait(wait time.Duration) {
 	m.applyWait.Observe(wait.Seconds())
+}
+
+func (m *Metrics) ObserveAdmissionRejection(reason string) {
+	m.admission.WithLabelValues(reason).Inc()
 }
 
 func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome) {

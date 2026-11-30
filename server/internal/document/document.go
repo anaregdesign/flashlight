@@ -78,8 +78,8 @@ func (op Operation) Check(current Revision, exists bool) error {
 	return nil
 }
 
-func validKey(key Key) bool {
-	return validName(key.Collection, MaxCollectionBytes) && validName(key.ID, MaxIDBytes)
+func (k Key) Valid() bool {
+	return validName(k.Collection, MaxCollectionBytes) && validName(k.ID, MaxIDBytes)
 }
 
 func validName(value string, maxBytes int) bool {

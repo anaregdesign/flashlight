@@ -50,12 +50,12 @@ func TestApplyCancellationAtCommitBoundary(t *testing.T) {
 				return store.db.Apply(batch)
 			}
 			if tc.wantCommits == 0 {
-				store.mu.Lock()
+				store.mutation <- struct{}{}
 			}
 			release := sync.OnceFunc(func() {
 				close(allowCommit)
 				if tc.wantCommits == 0 {
-					store.mu.Unlock()
+					<-store.mutation
 				}
 			})
 			defer release()
@@ -90,8 +90,11 @@ func TestApplyCancellationAtCommitBoundary(t *testing.T) {
 				t.Fatalf("Apply returned %v, want canceled", err)
 			}
 			awaitApplyEvent(t, ctx, serverCtx.Done(), "server request cancellation")
-			release()
+			if tc.wantCommits != 0 {
+				release()
+			}
 			storeErr := awaitApplyEvent(t, ctx, observed.finished, "store Apply to finish")
+			release()
 			if tc.wantCommits == 0 && !errors.Is(storeErr, context.Canceled) {
 				t.Fatalf("store Apply returned %v, want canceled", storeErr)
 			}
