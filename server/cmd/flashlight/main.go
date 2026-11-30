@@ -14,10 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/connectapi"
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	connectprovider "github.com/anaregdesign/flashlight/server/internal/connectapi/provider"
+	documentprovider "github.com/anaregdesign/flashlight/server/internal/document/provider"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
+	metricsprovider "github.com/anaregdesign/flashlight/server/internal/metrics/provider"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	storeprovider "github.com/anaregdesign/flashlight/server/internal/tarpstore/provider"
 )
 
 func main() {
@@ -36,10 +38,10 @@ func run(ctx context.Context, args []string) error {
 			return runMaintenance(ctx, args[0], args[1:], os.Stdout)
 		}
 	}
-	return serve(ctx, args)
+	return serve(ctx, args, net.Listen)
 }
 
-func serve(ctx context.Context, args []string) (err error) {
+func serve(ctx context.Context, args []string, listen func(string, string) (net.Listener, error)) (err error) {
 	flags := flag.NewFlagSet("flashlight", flag.ContinueOnError)
 	data := flags.String("data", "", "Path to the database directory (required)")
 	address := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
@@ -74,26 +76,27 @@ func serve(ctx context.Context, args []string) (err error) {
 		return errors.New("a listener outside loopback requires TLS")
 	}
 
-	telemetry := metrics.New()
-	store, err := tarpstore.OpenWithObserver(ctx, *data, telemetry)
+	telemetry := metricsprovider.NewMetrics()
+	store, err := storeprovider.OpenStore(ctx, *data, telemetry)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 
-	server := &http.Server{
-		Addr:              *address,
-		Handler:           newHandler(store, telemetry),
-		ReadHeaderTimeout: 5 * time.Second,
+	server := connectprovider.NewServer(*address, newHandler(store, telemetry))
+	listener, err := listen("tcp", server.Addr)
+	if err != nil {
+		return err
 	}
+	defer listener.Close()
 
 	stopped := make(chan error, 1)
 	go func() {
 		if *cert != "" {
-			stopped <- server.ListenAndServeTLS(*cert, *key)
+			stopped <- server.ServeTLS(listener, *cert, *key)
 			return
 		}
-		stopped <- server.ListenAndServe()
+		stopped <- server.Serve(listener)
 	}()
 
 	select {
@@ -117,7 +120,8 @@ func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler
 	telemetry.RegisterTarp(store)
 
 	mux := http.NewServeMux()
-	path, handler := connectapi.NewHandler(document.NewService(store), telemetry.Interceptor())
+	service := documentprovider.NewService(store)
+	path, handler := connectprovider.NewHandler(service, telemetry.Interceptor())
 	mux.Handle(path, handler)
 	mux.Handle("GET /metrics", telemetry.Handler())
 	return mux

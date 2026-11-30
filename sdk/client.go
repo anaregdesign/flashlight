@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdk/provider"
 )
 
 // Client calls the Flashlight document API over Connect.
@@ -16,7 +17,7 @@ type Client struct {
 
 // NewClient connects to a Flashlight server at baseURL.
 func NewClient(httpClient connect.HTTPClient, baseURL string, options ...connect.ClientOption) *Client {
-	return &Client{documents: flashlightv1connect.NewDocumentServiceClient(httpClient, baseURL, options...)}
+	return &Client{documents: provider.NewDocumentClient(httpClient, baseURL, options...)}
 }
 
 // Get reads one document and its current revision.

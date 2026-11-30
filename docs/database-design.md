@@ -69,7 +69,7 @@ Use the Go standard library for application logic and operations. Flashlight use
 | Tarp adapter | Encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. |
 | `server/cmd/flashlight` | Assemble dependencies, parse configuration, and run the service and offline maintenance commands. |
 
-Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. Wire assembles the service from `provider` subpackages that construct instances and pass dependencies. Request processing, storage rules, and lifecycle remain in their owning packages.
+Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. The command assembles the service with explicit constructor injection. Component `provider` subpackages construct instances and pass dependencies. Request processing, storage rules, and lifecycle remain in their owning packages.
 
 One process owns a Tarp directory. Use a document key prefix and length-prefixed collection component followed by the ID bytes. This gives each collection a contiguous key range and preserves ID order within it. Store the revision and original JSON bytes together. Keep the on-disk encoding version independent of the RPC version.
 
