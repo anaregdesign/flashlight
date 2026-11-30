@@ -86,11 +86,11 @@ func readIndexCatalog(ctx context.Context, db *tarp.DB) (indexCatalog, error) {
 	return catalog, nil
 }
 
-func CreateIndex(ctx context.Context, dir string, def document.IndexDefinition) error {
+func (o Options) CreateIndex(ctx context.Context, dir string, def document.IndexDefinition) error {
 	if err := def.Validate(); err != nil {
 		return err
 	}
-	return withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+	return o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		catalog, err := readIndexCatalog(ctx, db)
 		if err != nil {
 			return err
@@ -114,8 +114,8 @@ func CreateIndex(ctx context.Context, dir string, def document.IndexDefinition) 
 	})
 }
 
-func ListIndexes(ctx context.Context, dir string) (definitions []document.IndexDefinition, err error) {
-	err = withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+func (o Options) ListIndexes(ctx context.Context, dir string) (definitions []document.IndexDefinition, err error) {
+	err = o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		catalog, err := readIndexCatalog(ctx, db)
 		if err != nil {
 			return err
@@ -137,8 +137,8 @@ func ListIndexes(ctx context.Context, dir string) (definitions []document.IndexD
 	return definitions, err
 }
 
-func RebuildIndex(ctx context.Context, dir, collection, name string) error {
-	return editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
+func (o Options) RebuildIndex(ctx context.Context, dir, collection, name string) error {
+	return o.editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
 		if m.Ready == (indexGeneration{}) {
 			return fmt.Errorf("index %q: %w", name, document.ErrIndexNotReady)
 		}
@@ -149,8 +149,8 @@ func RebuildIndex(ctx context.Context, dir, collection, name string) error {
 	})
 }
 
-func DropIndex(ctx context.Context, dir, collection, name string) error {
-	return editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
+func (o Options) DropIndex(ctx context.Context, dir, collection, name string) error {
+	return o.editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
 		if err := reclaimIncompleteIndex(ctx, db, &m); err != nil {
 			return err
 		}
@@ -165,8 +165,8 @@ func DropIndex(ctx context.Context, dir, collection, name string) error {
 	})
 }
 
-func withOfflineIndexDB(ctx context.Context, dir string, f func(*tarp.DB) error) (err error) {
-	db, err := tarp.OpenExisting(ctx, dir, databaseOptions())
+func (o Options) withOfflineIndexDB(ctx context.Context, dir string, f func(*tarp.DB) error) (err error) {
+	db, err := tarp.OpenExisting(ctx, dir, o.tarpOptions())
 	if err != nil {
 		return fmt.Errorf("open database for index maintenance: %w", err)
 	}
@@ -174,11 +174,11 @@ func withOfflineIndexDB(ctx context.Context, dir string, f func(*tarp.DB) error)
 	return f(db)
 }
 
-func editIndex(ctx context.Context, dir, collection, name string, f func(*tarp.DB, indexManifest) error) error {
+func (o Options) editIndex(ctx context.Context, dir, collection, name string, f func(*tarp.DB, indexManifest) error) error {
 	if err := document.ValidateIndexName(collection, name); err != nil {
 		return err
 	}
-	return withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+	return o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		if _, err := readIndexCatalog(ctx, db); err != nil {
 			return err
 		}

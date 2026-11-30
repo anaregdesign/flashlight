@@ -70,7 +70,8 @@ Use the Go standard library for application logic and operations. Flashlight use
 | `internal/connectapi` | Convert between Protobuf and Go types, apply wire message and response budgets, and map application errors to Connect status codes. |
 | `internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
 | `internal/tarpstore` | Initialize the database, encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. Run offline storage maintenance. |
-| `server/cmd/flashlight` | Assemble dependencies, parse CLI inputs, dispatch maintenance commands and present results, own the listener and database handle, and handle process signals and exit status. |
+| `internal/config` | Define the environment schema and read typed settings for the selected command. |
+| `server/cmd/flashlight` | Assemble dependencies, dispatch maintenance commands, present results, own the listener and database handle, and handle process signals and exit status. |
 
 Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. The command assembles the service with explicit constructor calls. It passes handlers and health callbacks to the HTTP server, and the Connect adapter supplies the response byte budget to the document service. This lets the application and storage layers apply pagination without depending on the wire encoding.
 
@@ -97,9 +98,9 @@ When Flashlight needs a missing storage-engine capability or finds a performance
 
 ## 4. Deployment and recovery
 
-The server binds to loopback by default. For a deployment with separate application hosts, use an explicitly configured listener, [mutual TLS](mutual-tls.md), and a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
+The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
-Create a new directory explicitly with `flashlight init`. The server opens existing databases and refuses absent or empty directories. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
+Set `FLASHLIGHT_DATA_DIR` to the intended directory and create it with `flashlight init`. The server opens existing databases and refuses absent or empty directories. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
 
 Use Tarp's backup, verification, and restore facilities in offline maintenance commands. Restore a verified backup into a new directory and validate it before using it as the database. After restoration, clients discard pre-restore revisions, page tokens, and unresolved operations. Reconcile application state against the backup cutoff before opening traffic.
 

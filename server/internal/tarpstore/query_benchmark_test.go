@@ -17,7 +17,7 @@ func BenchmarkSelectiveCompoundQuery(b *testing.B) {
 	const count = 100_000
 	ctx := b.Context()
 	dir := filepath.Join(b.TempDir(), "db")
-	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	db, err := tarp.OpenContext(ctx, dir, Options{}.tarpOptions())
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -39,11 +39,11 @@ func BenchmarkSelectiveCompoundQuery(b *testing.B) {
 	if err := db.Close(); err != nil {
 		b.Fatal(err)
 	}
-	if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 		b.Fatal(err)
 	}
 	telemetry := metrics.New()
-	store, err := OpenExistingWithObserver(ctx, dir, telemetry)
+	store, err := (Options{}).OpenExistingWithObserver(ctx, dir, telemetry)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func BenchmarkIndexedApply(b *testing.B) {
 			store := openIndexedTestStore(b, ctx, dir)
 			if test.indexed {
 				closeIndexedTestStore(b, store)
-				if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+				if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 					b.Fatal(err)
 				}
 				store = openIndexedTestStore(b, ctx, dir)

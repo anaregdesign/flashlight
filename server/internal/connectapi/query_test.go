@@ -56,7 +56,7 @@ func TestCompoundQueryContract(t *testing.T) {
 		{Collection: collection, Name: "nested", Fields: []document.IndexField{{Path: []string{"customer", "country"}, Type: stringField}}},
 		{Collection: collection, Name: "dotted", Fields: []document.IndexField{{Path: []string{"customer.country"}, Type: stringField}}},
 	} {
-		if err := tarpstore.CreateIndex(t.Context(), dir, index); err != nil {
+		if err := (tarpstore.Options{}).CreateIndex(t.Context(), dir, index); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,7 +180,7 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		fields = append(fields, document.IndexField{Path: []string{name}, Type: document.StringField})
 	}
-	if err := tarpstore.CreateIndex(t.Context(), dir, document.IndexDefinition{Collection: collection, Name: index, Fields: fields}); err != nil {
+	if err := (tarpstore.Options{}).CreateIndex(t.Context(), dir, document.IndexDefinition{Collection: collection, Name: index, Fields: fields}); err != nil {
 		t.Fatal(err)
 	}
 	store = openTestStore(t, dir)

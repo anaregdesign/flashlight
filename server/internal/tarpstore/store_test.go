@@ -20,7 +20,7 @@ import (
 )
 
 func openTestStore(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
-	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	db, err := tarp.OpenContext(ctx, dir, Options{}.tarpOptions())
 	if err != nil {
 		return nil, err
 	}

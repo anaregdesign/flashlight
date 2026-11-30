@@ -1,51 +1,70 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# != 3 ]]; then
-    printf 'Usage: %s SERVER_CONTAINER ARCHIVE_MOUNT NODE_EXPORTER_TEXTFILE_DIR\n' "$0" >&2
+if (( $# != 0 )); then
+    printf 'Set the FLASHLIGHT_BACKUP_* environment variables and run %s without arguments.\n' "$0" >&2
     exit 2
 fi
-
-archive_mount=$2
-textfile_dir=$3
-[[ $archive_mount == /* && $textfile_dir == /* ]]
-mountpoint -q "$archive_mount"
-[[ -d "$textfile_dir" ]]
-
-# Operators must serialize other maintenance on this Server with the backup job.
-exec 9>"/run/lock/flashlight-offline-backup.lock"
-flock -n 9
 
 fail() {
     printf '%s\n' "$1" >&2
     exit 1
 }
 
-uses_reference_database() {
-    local executable option directory= unused
-    IFS= read -r -d '' executable || return 1
-    [[ $executable == /usr/local/bin/flashlight ]] || return 1
-    while IFS= read -r -d '' option; do
-        case $option in
-            -data|--data) IFS= read -r -d '' directory || return 1 ;;
-            -data=*|--data=*) directory=${option#*=} ;;
-            --) break ;;
-            -*=*) ;;
-            -*) IFS= read -r -d '' unused || return 1 ;;
-            *) return 1 ;;
-        esac
-    done
-    [[ $directory == /data/db ]]
-}
+server_container=${FLASHLIGHT_BACKUP_SERVER_CONTAINER:?set the Server container name or ID}
+archive_mount=${FLASHLIGHT_BACKUP_ARCHIVE_MOUNT:?set the archive mount point}
+textfile_dir=${FLASHLIGHT_BACKUP_TEXTFILE_DIR:?set the node_exporter textfile directory}
+stop_timeout=${FLASHLIGHT_BACKUP_STOP_TIMEOUT_SECONDS-30}
+[[ $archive_mount == /* ]] && mountpoint -q "$archive_mount" \
+    || fail 'FLASHLIGHT_BACKUP_ARCHIVE_MOUNT must be an absolute mount point'
+[[ $textfile_dir == /* && -d $textfile_dir ]] \
+    || fail 'FLASHLIGHT_BACKUP_TEXTFILE_DIR must be an existing absolute directory'
+if ! [[ $stop_timeout =~ ^0*([1-9][0-9]{0,9})$ ]] || (( BASH_REMATCH[1] > 2147483647 )); then
+    fail 'FLASHLIGHT_BACKUP_STOP_TIMEOUT_SECONDS must be a decimal integer from 1 to 2147483647'
+fi
+stop_timeout=${BASH_REMATCH[1]}
+
+# Operators must serialize other maintenance on this Server with the backup job.
+exec 9>"/run/lock/flashlight-offline-backup.lock"
+flock -n 9
 
 # Resolve the name once so a replacement container cannot be stopped or started
 # as part of this backup. Match the serving path to the sidecar's volume layout.
-server=$(docker container inspect --format '{{.Id}}' -- "$1")
+server=$(docker container inspect --format '{{.Id}}' -- "$server_container")
 [[ $(docker container inspect --format '{{.State.Running}} {{.HostConfig.AutoRemove}}' "$server") == 'true false' ]] \
     || fail 'backup requires a running container with automatic removal disabled'
-if ! docker container inspect --format '{{printf "%s%c" .Path 0}}{{range .Args}}{{printf "%s%c" . 0}}{{end}}' "$server" | uses_reference_database; then
-    fail 'backup requires the Flashlight entrypoint serving -data /data/db'
-fi
+
+# Quote each selected entry so a value containing a newline cannot add a
+# setting. Tarp settings are decimal strings and need no unescaping.
+container_env=$(docker container inspect --format '
+{{- if and (eq .Path "/usr/local/bin/flashlight") (not .Args) -}}
+    {{- range .Config.Env -}}
+        {{- $name := index (split . "=") 0 -}}
+        {{- if eq $name "FLASHLIGHT_DATA_DIR" "FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES" "FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES" "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES" "FLASHLIGHT_TARP_READ_FILE_HANDLES" -}}
+            {{- printf "%q\n" . -}}
+        {{- end -}}
+    {{- end -}}
+{{- end -}}' "$server")
+backup_env=(--env FLASHLIGHT_DATA_DIR=/data/db --env FLASHLIGHT_BACKUP_DIR=/archive/image)
+declare -A seen_settings=()
+server_data=
+while IFS= read -r entry; do
+    [[ -n $entry ]] || continue
+    entry=${entry#\"}
+    entry=${entry%\"}
+    name=${entry%%=*}
+    value=${entry#*=}
+    [[ ! ${seen_settings[$name]+set} ]] || fail "backup requires a unique $name in the Server environment"
+    seen_settings[$name]=1
+    if [[ $name == FLASHLIGHT_DATA_DIR ]]; then
+        server_data=$value
+    else
+        [[ $value =~ ^[0-9]+$ && $value == *[1-9]* ]] || fail "backup requires a positive decimal value for $name"
+        backup_env+=(--env "$entry")
+    fi
+done <<<"$container_env"
+[[ $server_data == /data/db ]] \
+    || fail 'backup requires the Flashlight Server entrypoint with FLASHLIGHT_DATA_DIR=/data/db'
 volume=$(docker container inspect --format '{{range .Mounts}}{{if and (eq .Destination "/data") (eq .Type "volume")}}{{.Name}}{{end}}{{end}}' "$server")
 [[ -n "$volume" ]] || fail 'backup requires a named volume at /data'
 subpath=$(docker container inspect --format '{{range .HostConfig.Mounts}}{{if and (eq .Target "/data") .VolumeOptions}}{{.VolumeOptions.Subpath}}{{end}}{{end}}' "$server")
@@ -79,19 +98,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 restart_needed=1
-docker stop --time 30 "$server" >/dev/null
+docker stop --time "$stop_timeout" "$server" >/dev/null
 [[ $(docker container inspect --format '{{.State.ExitCode}}' "$server") == 0 ]]
 cutoff=$(date -u +%s)
 
 docker run --rm --mount "type=volume,source=$volume,target=/data" \
-    --mount "type=bind,source=$generation,target=/archive" "$image" \
-    backup -data /data/db -backup /archive/image
+    --mount "type=bind,source=$generation,target=/archive" \
+    "${backup_env[@]}" "$image" backup
 
 docker start "$server" >/dev/null
 restart_needed=0
 
-verification=$(docker run --rm --mount "type=bind,source=$generation,target=/archive,readonly" "$image" \
-    verify-backup -backup /archive/image)
+verification=$(docker run --rm --mount "type=bind,source=$generation,target=/archive,readonly" \
+    --env FLASHLIGHT_BACKUP_DIR=/archive/image "$image" verify-backup)
 sequence=$(awk '/^verified backup at sequence [0-9]+ / {print $5}' <<<"$verification")
 [[ $sequence =~ ^[0-9]+$ ]]
 verified=$(date -u +%s)

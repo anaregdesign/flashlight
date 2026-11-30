@@ -32,7 +32,7 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 			initial := openIndexedTestStore(t, ctx, dir)
 			closeIndexedTestStore(t, initial)
 			for _, key := range keys {
-				if err := CreateIndex(ctx, dir, document.IndexDefinition{
+				if err := (Options{}).CreateIndex(ctx, dir, document.IndexDefinition{
 					Collection: key.GetCollection(), Name: "state",
 					Fields: []document.IndexField{{Path: []string{"state"}, Type: document.StringField}},
 				}); err != nil {
@@ -82,7 +82,7 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
-			store, err := OpenExistingWithObserver(ctx, dir, nil)
+			store, err := (Options{}).OpenExistingWithObserver(ctx, dir, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,7 +188,7 @@ func TestApplyCrashProcess(t *testing.T) {
 	if dir == "" {
 		return
 	}
-	store, err := OpenExistingWithObserver(t.Context(), dir, nil)
+	store, err := (Options{}).OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

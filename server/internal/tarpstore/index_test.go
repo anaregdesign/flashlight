@@ -40,11 +40,11 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 		}
 		mustApply(t, service, ops...)
 	}
-	if err := CreateIndex(ctx, dir, fixtureIndex); err == nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err == nil {
 		t.Fatal("index build took an active database lease")
 	}
 	closeIndexedTestStore(t, store)
-	if err := CreateIndex(ctx, dir, fixtureIndex); !errors.Is(err, document.ErrResourceLimit) {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("partial index build error = %v", err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
@@ -66,7 +66,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	}
 	mustApply(t, service, replaceDocument(doc, `{"status":"pending","created":0}`))
 	closeIndexedTestStore(t, store)
-	if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
@@ -90,7 +90,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	// Leave the durable state an interrupted rebuild has after its first write.
 	interrupted := ready
 	interrupted.Pending = indexGeneration{3}
-	err = withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+	err = (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		if err := writeIndexManifest(ctx, db, interrupted); err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 		t.Fatalf("interrupted rebuild changed ready query: got %s", got)
 	}
 	closeIndexedTestStore(t, store)
-	if err := RebuildIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
+	if err := (Options{}).RebuildIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
 		t.Fatal(err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
@@ -125,11 +125,11 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	current := currentPage.Documents[0]
 	closeIndexedTestStore(t, store)
 	backupDir := filepath.Join(t.TempDir(), "backup")
-	if err := Backup(ctx, dir, backupDir); err != nil {
+	if err := (Options{}).Backup(ctx, dir, backupDir); err != nil {
 		t.Fatal(err)
 	}
 	restoredDir := filepath.Join(t.TempDir(), "restored")
-	if err := Restore(ctx, backupDir, restoredDir); err != nil {
+	if err := (Options{}).Restore(ctx, backupDir, restoredDir); err != nil {
 		t.Fatal(err)
 	}
 	restore := openIndexedTestStore(t, ctx, restoredDir)
@@ -137,7 +137,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if restored.Revision != current.Revision || !bytes.Equal(restored.Body, current.Body) {
 		t.Fatal("restored index points to a different document")
 	}
-	if err := DropIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
+	if err := (Options{}).DropIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
 		t.Fatal(err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
@@ -149,7 +149,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 		t.Fatalf("dropped index retains key %x: %v", key, err)
 	}
 	closeIndexedTestStore(t, store)
-	if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
 	store = openIndexedTestStore(t, ctx, dir)
@@ -163,7 +163,7 @@ func TestIndexedApplyAtomicTransitions(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
 	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
-	if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
 	service := document.NewService(openIndexedTestStore(t, ctx, dir))
@@ -218,7 +218,7 @@ func TestIndexedQueryReadsOneSnapshot(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
 	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
-	if err := CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
 	service := document.NewService(openIndexedTestStore(t, ctx, dir))
@@ -331,38 +331,38 @@ func TestIndexCatalogLimitsAndUnsupportedFormat(t *testing.T) {
 	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
 	def := fixtureIndex
 	def.Fields = []document.IndexField{def.Fields[0], def.Fields[0]}
-	if err := CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrInvalidArgument) {
+	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("repeated index field = %v", err)
 	}
 	def.Fields = []document.IndexField{{Path: []string{strings.Repeat("x", document.MaxFieldPathBytes+1)}, Type: document.StringField}}
-	if err := CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
+	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("oversized index path = %v", err)
 	}
 	def = fixtureIndex
 	for i := range document.MaxIndexes {
 		def.Name = fmt.Sprintf("index-%d", i)
-		if err := CreateIndex(ctx, dir, def); err != nil {
+		if err := (Options{}).CreateIndex(ctx, dir, def); err != nil {
 			t.Fatal(err)
 		}
 	}
 	def.Name = "excess"
-	if err := CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
+	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("excess index = %v", err)
 	}
-	err := withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+	err := (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		return db.Put(indexMetadataKey(def.Collection, def.Name), []byte(`{"version":2}`))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store, err := OpenExistingWithObserver(ctx, dir, nil); err == nil {
+	if store, err := (Options{}).OpenExistingWithObserver(ctx, dir, nil); err == nil {
 		closeIndexedTestStore(t, store)
 		t.Fatal("unsupported index metadata opened for writes")
 	}
-	if err := DropIndex(ctx, dir, def.Collection, "index-0"); err == nil {
+	if err := (Options{}).DropIndex(ctx, dir, def.Collection, "index-0"); err == nil {
 		t.Fatal("index modified despite an unsupported catalog format")
 	}
-	if err := withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
+	if err := (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
 		_, err := db.Get(indexMetadataKey(def.Collection, "index-0"))
 		return err
 	}); err != nil {
@@ -370,11 +370,11 @@ func TestIndexCatalogLimitsAndUnsupportedFormat(t *testing.T) {
 	}
 	// The physical backup remains valid for Tarp, but Flashlight cannot use it.
 	backupDir := filepath.Join(t.TempDir(), "backup")
-	if err := Backup(ctx, dir, backupDir); err != nil {
+	if err := (Options{}).Backup(ctx, dir, backupDir); err != nil {
 		t.Fatal(err)
 	}
 	restoredDir := filepath.Join(t.TempDir(), "restored")
-	if err := Restore(ctx, backupDir, restoredDir); err == nil || !strings.Contains(err.Error(), "unsupported index metadata version") {
+	if err := (Options{}).Restore(ctx, backupDir, restoredDir); err == nil || !strings.Contains(err.Error(), "unsupported index metadata version") {
 		t.Fatalf("Restore reported success for an unsupported catalog: %v", err)
 	}
 }

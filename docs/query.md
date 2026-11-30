@@ -6,17 +6,20 @@ Use `Get` for a known document ID, `List` to enumerate a collection by ID, and `
 
 An index belongs to one collection and consists of one to four ordered field descriptors. Each descriptor provides a JSON object path as an array of segments and a scalar type, `string` or `int64`. A path such as `["customer", "country"]` traverses two object keys. `["customer.country"]` selects one key that contains a period.
 
-Stop the server before running any index maintenance command. Each command opens the existing database and takes its exclusive lease.
+Stop the server before running any index maintenance command. Each command opens the existing database and takes its exclusive lease. These examples use the named volume, container, and `image` variable from the [Docker quick start](../README.md#quick-start-with-docker).
 
 ```sh
-flashlight index create -data ./flashlight-data -collection orders -name by_status_created \
-  -fields '[{"path":["status"],"type":"string"},{"path":["created_at_ms"],"type":"int64"}]'
-flashlight index list -data ./flashlight-data
-flashlight index rebuild -data ./flashlight-data -collection orders -name by_status_created
-flashlight index drop -data ./flashlight-data -collection orders -name by_status_created
+docker stop --time 30 flashlight
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  --env FLASHLIGHT_INDEX_COLLECTION=orders \
+  --env FLASHLIGHT_INDEX_NAME=by_status_created \
+  --env 'FLASHLIGHT_INDEX_FIELDS=[{"path":["status"],"type":"string"},{"path":["created_at_ms"],"type":"int64"}]' \
+  "$image" index create
+docker run --rm --mount type=volume,source=flashlight-data,target=/data "$image" index list
+docker start flashlight
 ```
 
-Create and rebuild scan the existing collection in bounded batches before publishing a complete generation. Rebuild retains the previous ready generation until the new one is complete. If maintenance is interrupted, check `index list` for the ready catalog, then rerun the maintenance command as needed. A retried build discards any unpublished generation. Drop makes the index unavailable before reclaiming its entries. Allow capacity for the new generation while building and for obsolete entries until Tarp reclaims disk space.
+For `index rebuild` or `index drop`, set the same collection and index name. Create and rebuild scan the existing collection in bounded batches before publishing a complete generation. Rebuild retains the previous ready generation until the new one is complete. If maintenance is interrupted, check `index list` for the ready catalog, then rerun the maintenance command as needed. A retried build discards any unpublished generation. Drop makes the index unavailable before reclaiming its entries. Allow capacity for the new generation while building and for obsolete entries until Tarp reclaims disk space.
 
 An entry requires a value of the declared type in every field. Missing fields, `null`, arrays, objects, wrong types, and out-of-range int64 values leave the document outside the index. Integer fields accept base-10 JSON integer literals, including the signed 64-bit endpoints. Fractions and exponential notation are excluded. Strings use exact, case-sensitive UTF-8 byte order. A collection supports eight ready indexes, field paths are limited to 32 segments and 1 KiB of path bytes, and each indexed string is limited to 1 KiB after JSON decoding. A complete tuple that contains a string beyond the limit fails the build or the entire `Apply` batch.
 
@@ -27,7 +30,8 @@ Each server mutation commits the document and affected index entries in the same
 Specify equality operands in the order of the leading index fields. Supply an optional range for the next field, using an inclusive lower bound, an exclusive upper bound, or both. A query needs at least one equality operand or a range. A range on the first field uses an empty equality prefix. The example below queries `pending` orders with a timestamp in the specified interval. Protobuf represents int64 operands as strings in Connect JSON.
 
 ```sh
-curl --fail-with-body -sS http://127.0.0.1:8080/flashlight.v1.DocumentService/Query \
+curl --fail-with-body -sS --cacert ./flashlight-demo-ca.pem \
+  https://localhost:8080/flashlight.v1.DocumentService/Query \
   -H 'Content-Type: application/json' \
   -d '{"collection":"orders","index":"by_status_created","equalPrefix":[{"stringValue":"pending"}],"nextRange":{"lower":{"int64Value":"1722470400000"},"upper":{"int64Value":"1722556800000"}},"pageSize":25}'
 ```

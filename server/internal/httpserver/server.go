@@ -22,25 +22,15 @@ type Config struct {
 	DocumentClientURIs []string
 	MetricsClientURIs  []string
 
-	ReadTimeout     time.Duration
-	WriteTimeout    time.Duration
-	IdleTimeout     time.Duration
-	RequestTimeout  time.Duration
-	MaxInFlight     int
-	MaxMessageBytes int64
-}
-
-// DefaultConfig provides the default listener policy for an encoded RPC limit.
-func DefaultConfig(maxMessageBytes int64) Config {
-	return Config{
-		Address:         "127.0.0.1:8080",
-		ReadTimeout:     15 * time.Second,
-		WriteTimeout:    30 * time.Second,
-		IdleTimeout:     60 * time.Second,
-		RequestTimeout:  20 * time.Second,
-		MaxInFlight:     32,
-		MaxMessageBytes: maxMessageBytes,
-	}
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	RequestTimeout    time.Duration
+	ShutdownTimeout   time.Duration
+	MaxInFlight       int
+	MaxHeaderBytes    int
+	MaxMessageBytes   int64
 }
 
 // Routes supplies the application's existing handlers and storage health signal.
@@ -63,7 +53,7 @@ type Server struct {
 // New validates the listener policy and reads TLS material before serving.
 func New(config Config) (*Server, error) {
 	if (config.TLSCertFile == "") != (config.TLSKeyFile == "") {
-		return nil, errors.New("provide both -tls-cert and -tls-key")
+		return nil, errors.New("configure both the TLS certificate and private key")
 	}
 	host, _, err := net.SplitHostPort(config.Address)
 	if err != nil {
@@ -73,11 +63,15 @@ func New(config Config) (*Server, error) {
 	if config.TLSCertFile == "" && !ip.Unmap().IsLoopback() {
 		return nil, errors.New("a listener outside loopback requires TLS")
 	}
-	if config.ReadTimeout <= 0 || config.WriteTimeout <= 0 || config.IdleTimeout <= 0 || config.RequestTimeout <= 0 {
-		return nil, errors.New("request timeouts must be positive")
+	if config.ReadHeaderTimeout <= 0 || config.ReadTimeout <= 0 || config.WriteTimeout <= 0 ||
+		config.IdleTimeout <= 0 || config.RequestTimeout <= 0 || config.ShutdownTimeout <= 0 {
+		return nil, errors.New("HTTP timeouts must be positive")
 	}
 	if config.MaxInFlight <= 0 {
-		return nil, errors.New("max-in-flight must be positive")
+		return nil, errors.New("maximum in-flight requests must be positive")
+	}
+	if config.MaxHeaderBytes <= 0 || config.MaxHeaderBytes > math.MaxInt32 {
+		return nil, errors.New("invalid HTTP header size limit")
 	}
 	if config.MaxMessageBytes <= 0 || config.MaxMessageBytes > math.MaxInt64-httpFramingAllowance {
 		return nil, errors.New("invalid RPC message size limit")
@@ -122,23 +116,24 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 		Addr:              s.config.Address,
 		Handler:           s.Handler(routes),
 		TLSConfig:         s.tlsConfig,
-		ReadHeaderTimeout: min(5*time.Second, s.config.ReadTimeout),
+		ReadHeaderTimeout: min(s.config.ReadHeaderTimeout, s.config.ReadTimeout),
 		ReadTimeout:       s.config.ReadTimeout,
 		WriteTimeout:      s.config.WriteTimeout,
 		IdleTimeout:       s.config.IdleTimeout,
+		MaxHeaderBytes:    s.config.MaxHeaderBytes,
 	}
 	return runHTTP(ctx, server, func() error {
 		if s.tlsConfig != nil {
 			return server.ServeTLS(listener, "", "")
 		}
 		return server.Serve(listener)
-	}, &s.draining, fenced)
+	}, &s.draining, fenced, s.config.ShutdownTimeout)
 }
 
 // ErrStorageFenced reports a terminal storage fence after HTTP drain.
 var ErrStorageFenced = errors.New("storage is fenced and requires restart")
 
-func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}) error {
+func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}, shutdownTimeout time.Duration) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- start() }()
 	select {
@@ -148,7 +143,7 @@ func runHTTP(ctx context.Context, server *http.Server, start func() error, drain
 	case <-fenced:
 	}
 	draining.Store(true)
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	shutdownErr := server.Shutdown(shutdown)
 	if shutdownErr != nil {

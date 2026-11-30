@@ -4,8 +4,8 @@ Enable mutual TLS on the Flashlight listener with a server certificate and key, 
 
 The client CA bundle contains one or more PEM CA certificates. Use client trust anchors whose issuance policy restricts each URI SAN to its intended workload. Give each service instance its own certificate and private key. Instances of the same service can use the same URI SAN.
 
-- Repeat `-tls-document-client-uri` for each service identity allowed to use the Document API.
-- Repeat `-tls-metrics-client-uri` for each monitoring identity allowed to scrape `/metrics`. In mTLS mode, at least one monitoring identity is required to enable scraping.
+- Set `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` to a JSON array of service identities allowed to use the Document API.
+- Set `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` to a JSON array of monitoring identities allowed to scrape `/metrics`. In mTLS mode, at least one monitoring identity is required to enable scraping.
 - Keep the application and monitoring allowlists disjoint. Either role can request `/readyz` and `/livez`.
 
 ## Server container
@@ -17,18 +17,19 @@ docker build --tag flashlight:local .
 docker volume create flashlight-data
 docker run --rm \
   --mount type=volume,source=flashlight-data,target=/data \
-  flashlight:local init -data /data/db
+  flashlight:local init
 
 docker run --rm --name flashlight \
   --publish 127.0.0.1:8080:8080 \
   --mount type=volume,source=flashlight-data,target=/data \
   --mount "type=bind,source=$(pwd)/tls,target=/tls,readonly" \
-  flashlight:local \
-  -data /data/db -listen 0.0.0.0:8080 \
-  -tls-cert /tls/server.pem -tls-key /tls/server-key.pem \
-  -tls-client-ca /tls/client-ca.pem \
-  -tls-document-client-uri spiffe://example.internal/services/orders \
-  -tls-metrics-client-uri spiffe://example.internal/services/prometheus
+  --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
+  --env FLASHLIGHT_TLS_CERT_FILE=/tls/server.pem \
+  --env FLASHLIGHT_TLS_KEY_FILE=/tls/server-key.pem \
+  --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/client-ca.pem \
+  --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://example.internal/services/orders"]' \
+  --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://example.internal/services/prometheus"]' \
+  flashlight:local
 ```
 
 The server certificate must cover the DNS name or IP address that clients use. Include any required intermediate certificates with the server certificate. Give the container's UID and GID `65532` read access to its TLS files and restrict access to the private key. Mount only the server's own key and its trust material into the server container.

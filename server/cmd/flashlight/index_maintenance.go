@@ -4,79 +4,39 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
-	"fmt"
 	"io"
-	"strings"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	"github.com/anaregdesign/flashlight/server/internal/config"
 )
 
-const indexUsage = `Usage: flashlight index create -data DB -collection COLLECTION -name INDEX -fields JSON
-       flashlight index list -data DB
-       flashlight index rebuild -data DB -collection COLLECTION -name INDEX
-       flashlight index drop -data DB -collection COLLECTION -name INDEX`
-
-func runIndexMaintenance(ctx context.Context, args []string, output io.Writer) error {
-	if len(args) == 0 {
-		return errors.New(indexUsage)
-	}
-	command := args[0]
+func runIndexMaintenance(ctx context.Context, command string, lookup config.Lookup, output io.Writer) error {
 	switch command {
-	case "-h", "--help", "-help":
-		_, err := fmt.Fprintln(output, indexUsage)
-		return err
 	case "create", "list", "rebuild", "drop":
 	default:
-		return fmt.Errorf("unknown index command %q", command)
+		return errors.New("use flashlight index create|list|rebuild|drop")
 	}
-	flags := flag.NewFlagSet("flashlight index "+command, flag.ContinueOnError)
-	flags.SetOutput(output)
-	flags.Usage = func() {
-		fmt.Fprintln(output, indexUsage)
-		flags.PrintDefaults()
-	}
-	data := flags.String("data", "", "Path to the existing database directory")
-	var def document.IndexDefinition
-	var fields string
-	if command != "list" {
-		flags.StringVar(&def.Collection, "collection", "", "Collection name")
-		flags.StringVar(&def.Name, "name", "", "Index name")
-	}
-	if command == "create" {
-		flags.StringVar(&fields, "fields", "", `Ordered field descriptors, for example [{"path":["status"],"type":"string"}]`)
-	}
-	if err := flags.Parse(args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
+	database, err := config.LoadDatabase(lookup)
+	if err != nil {
 		return err
 	}
-	if *data == "" || flags.NArg() != 0 {
-		return errors.New("provide the database directory with -data")
-	}
-
-	switch command {
-	case "create":
-		decoder := json.NewDecoder(strings.NewReader(fields))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&def.Fields); err != nil {
-			return fmt.Errorf("read index field descriptors: %w", err)
-		}
-		if _, err := decoder.Token(); err != io.EOF {
-			return errors.New("unexpected data after index field descriptors")
-		}
-		return tarpstore.CreateIndex(ctx, *data, def)
-	case "list":
-		definitions, err := tarpstore.ListIndexes(ctx, *data)
+	if command == "list" {
+		definitions, err := database.Options.ListIndexes(ctx, database.DataDir)
 		if err != nil {
 			return err
 		}
 		return json.NewEncoder(output).Encode(definitions)
+	}
+	definition, err := config.LoadIndex(lookup, command == "create")
+	if err != nil {
+		return err
+	}
+
+	switch command {
+	case "create":
+		return database.Options.CreateIndex(ctx, database.DataDir, definition)
 	case "rebuild":
-		return tarpstore.RebuildIndex(ctx, *data, def.Collection, def.Name)
+		return database.Options.RebuildIndex(ctx, database.DataDir, definition.Collection, definition.Name)
 	default:
-		return tarpstore.DropIndex(ctx, *data, def.Collection, def.Name)
+		return database.Options.DropIndex(ctx, database.DataDir, definition.Collection, definition.Name)
 	}
 }

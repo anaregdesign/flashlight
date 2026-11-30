@@ -9,19 +9,34 @@ import (
 	"github.com/anaregdesign/tarp"
 )
 
-func databaseOptions() tarp.Options {
-	return tarp.Options{IndexMode: tarp.IndexBTree}
+// Options configures the Tarp resources used by one database operation.
+// Zero fields use Tarp's defaults.
+type Options struct {
+	BTreeMemoryBudgetBytes int64
+	ValueCacheBudgetBytes  int64
+	TargetSegmentBytes     int64
+	ReadFileHandles        int
+}
+
+func (o Options) tarpOptions() tarp.Options {
+	return tarp.Options{
+		IndexMode:              tarp.IndexBTree,
+		BTreeMemoryBudgetBytes: o.BTreeMemoryBudgetBytes,
+		ValueCacheBudgetBytes:  o.ValueCacheBudgetBytes,
+		TargetSegmentBytes:     o.TargetSegmentBytes,
+		ReadFileHandles:        o.ReadFileHandles,
+	}
 }
 
 // Initialize creates a database in a new directory under an existing parent.
-func Initialize(ctx context.Context, dir string) error {
+func (o Options) Initialize(ctx context.Context, dir string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return fmt.Errorf("create database directory: %w", err)
 	}
-	db, err := tarp.OpenContext(ctx, dir, databaseOptions())
+	db, err := tarp.OpenContext(ctx, dir, o.tarpOptions())
 	if err != nil {
 		// Preserve the newly created directory for inspection if initialization
 		// fails after Tarp starts writing its files.
@@ -33,8 +48,8 @@ func Initialize(ctx context.Context, dir string) error {
 	return nil
 }
 
-func Backup(ctx context.Context, dataDir, backupDir string) (err error) {
-	db, err := tarp.OpenExisting(ctx, dataDir, databaseOptions())
+func (o Options) Backup(ctx context.Context, dataDir, backupDir string) (err error) {
+	db, err := tarp.OpenExisting(ctx, dataDir, o.tarpOptions())
 	if err != nil {
 		return fmt.Errorf("open database for backup: %w", err)
 	}
@@ -47,17 +62,16 @@ func VerifyBackup(ctx context.Context, backupDir string) (tarp.BackupInfo, error
 	return tarp.VerifyBackup(ctx, backupDir)
 }
 
-func Restore(ctx context.Context, backupDir, dataDir string) error {
-	options := databaseOptions()
+func (o Options) Restore(ctx context.Context, backupDir, dataDir string) error {
 	if err := tarp.Restore(ctx, tarp.RestoreRequest{
 		Source:      backupDir,
 		Destination: dataDir,
-		Limits:      options.RestoreLimits(),
+		Limits:      o.tarpOptions().RestoreLimits(),
 	}); err != nil {
 		return destinationError(err)
 	}
 
-	store, err := OpenExistingWithObserver(ctx, dataDir, nil)
+	store, err := o.OpenExistingWithObserver(ctx, dataDir, nil)
 	if err != nil {
 		return fmt.Errorf("restored database was published but could not be reopened: %w", err)
 	}
@@ -68,8 +82,8 @@ func Restore(ctx context.Context, backupDir, dataDir string) error {
 }
 
 // Compact builds a full checkpoint while no server holds the database lease.
-func Compact(ctx context.Context, dataDir string) (result tarp.CompactResult, err error) {
-	db, err := tarp.OpenExisting(ctx, dataDir, databaseOptions())
+func (o Options) Compact(ctx context.Context, dataDir string) (result tarp.CompactResult, err error) {
+	db, err := tarp.OpenExisting(ctx, dataDir, o.tarpOptions())
 	if err != nil {
 		return result, fmt.Errorf("open database for compaction: %w", err)
 	}

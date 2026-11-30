@@ -27,6 +27,8 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	original := filepath.Join(root, "original")
 	backup := filepath.Join(root, "backup")
 	restored := filepath.Join(root, "restored")
+	backupEnv := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": original, "FLASHLIGHT_BACKUP_DIR": backup})
+	restoreEnv := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": restored, "FLASHLIGHT_BACKUP_DIR": backup})
 
 	initTestDatabase(t, original)
 	client, _, stop := startMaintenanceTestDB(t, original)
@@ -42,19 +44,19 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); !errors.Is(err, tarp.ErrLocked) {
+	if err := run(ctx, []string{"backup"}, backupEnv, io.Discard); !errors.Is(err, tarp.ErrLocked) {
 		t.Fatalf("backup while serving = %v, want ErrLocked", err)
 	}
 	stop()
 
-	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); err != nil {
+	if err := run(ctx, []string{"backup"}, backupEnv, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); !errors.Is(err, fs.ErrExist) {
+	if err := run(ctx, []string{"backup"}, backupEnv, io.Discard); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("backup over existing destination = %v, want ErrExist", err)
 	}
 	var verification bytes.Buffer
-	if err := runMaintenance(ctx, "verify-backup", []string{"-backup", backup}, &verification); err != nil {
+	if err := run(ctx, []string{"verify-backup"}, testEnv(map[string]string{"FLASHLIGHT_BACKUP_DIR": backup}), &verification); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(verification.String(), "sequence 3 with 3 live keys") {
@@ -69,10 +71,10 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	}
 	stop()
 
-	if err := run(ctx, []string{"restore", "-backup", backup, "-data", restored}); err != nil {
+	if err := run(ctx, []string{"restore"}, restoreEnv, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ctx, []string{"restore", "-backup", backup, "-data", restored}); !errors.Is(err, fs.ErrExist) {
+	if err := run(ctx, []string{"restore"}, restoreEnv, io.Discard); !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("restore over existing destination = %v, want ErrExist", err)
 	}
 
@@ -114,10 +116,11 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, source := range []string{missing, empty} {
-		if err := run(ctx, []string{"backup", "-data", source, "-backup", backup}); !errors.Is(err, fs.ErrNotExist) {
+		lookup := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": source, "FLASHLIGHT_BACKUP_DIR": backup})
+		if err := run(ctx, []string{"backup"}, lookup, io.Discard); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("backup from %q = %v, want ErrNotExist", source, err)
 		}
-		if err := run(ctx, []string{"compact", "-data", source}); !errors.Is(err, fs.ErrNotExist) {
+		if err := run(ctx, []string{"compact"}, lookup, io.Discard); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("compact %q = %v, want ErrNotExist", source, err)
 		}
 	}
@@ -127,16 +130,18 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 	initTestDatabase(t, original)
 	_, _, stop := startMaintenanceTestDB(t, original)
 	stop()
-	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); err != nil {
+	backupEnv := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": original, "FLASHLIGHT_BACKUP_DIR": backup})
+	if err := run(ctx, []string{"backup"}, backupEnv, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(backup, "BACKUP"), []byte("corrupt backup metadata"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runMaintenance(ctx, "verify-backup", []string{"-backup", backup}, io.Discard); err == nil {
+	if err := run(ctx, []string{"verify-backup"}, backupEnv, io.Discard); err == nil {
 		t.Fatal("corrupt backup verified")
 	}
-	if err := run(ctx, []string{"restore", "-backup", backup, "-data", destination}); err == nil {
+	restoreEnv := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": destination, "FLASHLIGHT_BACKUP_DIR": backup})
+	if err := run(ctx, []string{"restore"}, restoreEnv, io.Discard); err == nil {
 		t.Fatal("corrupt backup restored")
 	}
 	if _, err := os.Stat(destination); !errors.Is(err, fs.ErrNotExist) {
@@ -169,7 +174,7 @@ func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
 	if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: expired.GetKey()})); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("Get deleted document immediately after Apply = %v", err)
 	}
-	if err := run(ctx, []string{"compact", "-data", dir}); !errors.Is(err, tarp.ErrLocked) {
+	if err := run(ctx, []string{"compact"}, dbTestEnv(dir), io.Discard); !errors.Is(err, tarp.ErrLocked) {
 		t.Fatalf("compact while serving = %v, want ErrLocked", err)
 	}
 	before := store.Stats()
@@ -178,7 +183,7 @@ func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
 	}
 	stop()
 	var output bytes.Buffer
-	if err := runMaintenance(ctx, "compact", []string{"-data", dir}, &output); err != nil {
+	if err := run(ctx, []string{"compact"}, dbTestEnv(dir), &output); err != nil {
 		t.Fatal(err)
 	}
 	var unlinked, pinned int64
@@ -203,7 +208,7 @@ func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
 
 func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.DocumentServiceClient, *tarpstore.Store, func()) {
 	t.Helper()
-	store, err := tarpstore.OpenExistingWithObserver(t.Context(), dir, nil)
+	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
