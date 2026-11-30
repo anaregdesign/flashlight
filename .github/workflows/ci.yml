@@ -28,9 +28,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version-file: server/go.mod
           cache-dependency-path: |
-            go.sum
+            server/go.sum
             pb/go.sum
 
       - name: Set up Buf
@@ -40,17 +40,19 @@ jobs:
           github_token: ${{ github.token }}
 
       - name: Check Protobuf and generated Go files
+        working-directory: pb
         run: |
           buf lint
           buf format --diff --exit-code
           buf generate
-          git diff --exit-code -- pb/
-          if [[ -n "$(git ls-files --others --exclude-standard -- pb/)" ]]; then
+          git diff --exit-code -- .
+          if [[ -n "$(git ls-files --others --exclude-standard -- .)" ]]; then
             echo "Commit the newly generated Protobuf files under pb/."
             exit 1
           fi
 
       - name: Check server module
+        working-directory: server
         run: |
           go mod tidy -diff
           go vet ./...
@@ -59,6 +61,14 @@ jobs:
 
       - name: Check standalone Protobuf module
         working-directory: pb
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          go test ./...
+          go build ./...
+
+      - name: Check SDK module
+        working-directory: sdk
         run: |
           go mod tidy -diff
           go vet ./...
