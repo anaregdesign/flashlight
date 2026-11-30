@@ -28,13 +28,15 @@ type ApplyObserver interface {
 
 type Store struct {
 	db       *tarp.DB
+	dir      string
 	apply    func(*tarp.WriteBatch) error
 	observer ApplyObserver
 
-	indexes     indexCatalog
-	mutation    chan struct{}
-	fenced      atomic.Bool
-	fenceSignal chan struct{}
+	indexes          indexCatalog
+	indexDefinitions []document.IndexDefinition
+	mutation         chan struct{}
+	fenced           atomic.Bool
+	fenceSignal      chan struct{}
 }
 
 func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
@@ -42,21 +44,23 @@ func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, obser
 	if err != nil {
 		return nil, err
 	}
-	return newStore(ctx, db, observer)
+	return newStore(ctx, db, dir, observer)
 }
 
-func newStore(ctx context.Context, db *tarp.DB, observer ApplyObserver) (*Store, error) {
+func newStore(ctx context.Context, db *tarp.DB, dir string, observer ApplyObserver) (*Store, error) {
 	indexes, err := readIndexCatalog(ctx, db)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &Store{
-		db:          db,
-		apply:       db.Apply,
-		observer:    observer,
-		indexes:     indexes,
-		mutation:    make(chan struct{}, 1),
-		fenceSignal: make(chan struct{}),
+		db:               db,
+		dir:              dir,
+		apply:            db.Apply,
+		observer:         observer,
+		indexes:          indexes,
+		indexDefinitions: indexes.definitions(),
+		mutation:         make(chan struct{}, 1),
+		fenceSignal:      make(chan struct{}),
 	}, nil
 }
 

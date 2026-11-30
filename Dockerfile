@@ -6,9 +6,9 @@ COPY server/ ./
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=off
-RUN mkdir -p /rootfs/data /rootfs/usr/local/bin \
-    && chmod 0700 /rootfs/data \
-    && chown 65532:65532 /rootfs/data \
+RUN mkdir -p /rootfs/data /rootfs/admin /rootfs/usr/local/bin \
+    && chmod 0700 /rootfs/data /rootfs/admin \
+    && chown 65532:65532 /rootfs/data /rootfs/admin \
     && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/flashlight ./cmd/flashlight
 
 # Include notices for Go and the modules linked into the server.

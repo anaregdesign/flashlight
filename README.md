@@ -68,6 +68,10 @@ A lost response, a deadline, or the `CommitOutcomeUnknown` detail on `UNAVAILABL
 
 When storage requires recovery, the Server fences the handle, stops accepting new requests, and exits with an error after draining. Configure a supervisor to restart against the same data directory. Use `/readyz` for readiness and a bounded `Get` of a known document to validate the mounted database before returning traffic. `/livez` reports process liveness. See the [operations runbook](docs/operations.md#supervised-recovery).
 
+## Administration
+
+Enable the Admin API with mutual TLS and a dedicated archive mount. Admin readers can inspect storage status, ready secondary indexes, operations, and verified backups. Admin operators can start online backup, backup verification, and full compaction. [Admin API setup and recovery](docs/admin.md)
+
 ## Offline backup and restore
 
 Pause dependent applications and stop Flashlight before backing up the database. Keep the backup directory immutable and restrict access to both the database and backup.
@@ -97,7 +101,7 @@ Tarp's automatic incremental compaction handles routine space reclamation on eli
 
 Monitor filesystem free space alongside `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, the compaction metrics, and `Apply` latency. The unlink counter includes metadata. Use actual filesystem free space to judge capacity.
 
-If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, schedule an offline full compaction. Verify a recent backup, arrange enough free space for staged DATA, parity, and metadata, and stop Flashlight before running it.
+If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, consider a full compaction. Verify a recent backup and arrange enough free space for staged DATA, parity, and metadata. Use `StartCompaction` on an enabled Admin API or stop Flashlight for the offline operation below. [Admin API maintenance](docs/admin.md#inspect-the-service-and-run-maintenance)
 
 ```sh
 docker stop --time 30 flashlight

@@ -63,6 +63,22 @@ func (c indexCatalog) find(collection, name string) (readyIndex, bool) {
 	return readyIndex{}, false
 }
 
+func (c indexCatalog) definitions() []document.IndexDefinition {
+	definitions := make([]document.IndexDefinition, 0)
+	for _, indexes := range c {
+		for _, idx := range indexes {
+			definitions = append(definitions, idx.definition)
+		}
+	}
+	slices.SortFunc(definitions, func(a, b document.IndexDefinition) int {
+		if compared := cmp.Compare(a.Collection, b.Collection); compared != 0 {
+			return compared
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return definitions
+}
+
 func readIndexCatalog(ctx context.Context, db *tarp.DB) (indexCatalog, error) {
 	catalog := make(indexCatalog)
 	lower, upper := tarp.PrefixRange([]byte{indexMetadataPrefix})
@@ -120,18 +136,7 @@ func (o Options) ListIndexes(ctx context.Context, dir string) (definitions []doc
 		if err != nil {
 			return err
 		}
-		definitions = make([]document.IndexDefinition, 0)
-		for _, indexes := range catalog {
-			for _, idx := range indexes {
-				definitions = append(definitions, idx.definition)
-			}
-		}
-		slices.SortFunc(definitions, func(a, b document.IndexDefinition) int {
-			if compared := cmp.Compare(a.Collection, b.Collection); compared != 0 {
-				return compared
-			}
-			return cmp.Compare(a.Name, b.Name)
-		})
+		definitions = catalog.definitions()
 		return nil
 	})
 	return definitions, err

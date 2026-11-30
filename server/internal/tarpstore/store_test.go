@@ -24,7 +24,7 @@ func openTestStore(ctx context.Context, dir string, observer ApplyObserver) (*St
 	if err != nil {
 		return nil, err
 	}
-	return newStore(ctx, db, observer)
+	return newStore(ctx, db, dir, observer)
 }
 
 func TestApplyOutcomesAndFence(t *testing.T) {

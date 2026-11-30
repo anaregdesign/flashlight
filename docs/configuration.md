@@ -12,7 +12,7 @@ The Docker image sets `FLASHLIGHT_OPERATION=serve`, `FLASHLIGHT_DATA_DIR=/data/d
 
 | Value | Behavior |
 | --- | --- |
-| `serve` | Open an existing database and serve the Document API. |
+| `serve` | Open an existing database and serve the Document API and, when enabled, the Admin API. |
 | `init` | Initialize a new database. |
 | `backup` | Create a backup image from an existing database. |
 | `verify-backup` | Verify a backup image and report its sequence and key count. |
@@ -44,7 +44,17 @@ Stop the serving process before running maintenance that opens the same database
 | `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | `[]` | JSON array of exact URI SAN strings authorized for the Document API. Mutual TLS requires at least one. |
 | `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | `[]` | JSON array of exact URI SAN strings authorized to scrape `/metrics` with mutual TLS. An empty list disables scraping in mutual TLS mode. |
 
-Keep the two allowlists disjoint. Either identity role can access the health probes. Use `[]` for an empty list. See the [mutual TLS setup](mutual-tls.md) for examples and certificate rotation.
+Keep all configured allowlists disjoint. Document and metrics identities can access the health probes. Use `[]` for an empty list. See the [mutual TLS setup](mutual-tls.md) for examples and certificate rotation.
+
+## Admin API
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_ADMIN_DIR` | Unset | Existing writable directory for maintenance job records and verified backup generations. Set it together with at least one Admin client URI on a mutual TLS listener. |
+| `FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS` | `[]` | JSON array of exact certificate URI SANs allowed to read the Admin API. |
+| `FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS` | `[]` | JSON array of exact certificate URI SANs allowed to read the Admin API and start maintenance jobs. |
+
+The Admin API is served on the same listener as the Document API. Set the Admin directory outside the database directory and give it a dedicated persistent mount. Production backups need an archive that remains available independently of the database host. Flashlight fails startup if the configured directory cannot be opened. [Admin API setup](admin.md#enable-the-service)
 
 ## HTTP limits and deadlines
 
@@ -54,9 +64,9 @@ Keep the two allowlists disjoint. Either identity role can access the health pro
 | `FLASHLIGHT_HTTP_READ_TIMEOUT` | `15s` | Maximum time to read the entire HTTP request, including its body. |
 | `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | `30s` | Maximum time to write an HTTP response. |
 | `FLASHLIGHT_HTTP_IDLE_TIMEOUT` | `60s` | Maximum time an idle keep-alive connection waits for its next request. |
-| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | `20s` | Deadline for an admitted Document API request, including time waiting for the storage mutation lock and cancellable work. |
+| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | `20s` | Deadline for an admitted RPC request. For the Document API it includes time waiting for the storage mutation lock and cancellable work. Accepted maintenance jobs have their own lifecycle. |
 | `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | `10s` | Time allowed for HTTP requests to drain after shutdown or a storage fence. Allow additional time for closing the database when setting the supervisor's stop grace period. |
-| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | `32` | Maximum number of concurrent Document API requests admitted for processing. |
+| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | `32` | Maximum number of concurrent requests admitted per API. The Document and Admin APIs have separate admission pools. |
 | `FLASHLIGHT_HTTP_MAX_HEADER_BYTES` | `1048576` (1 MiB) | Go HTTP parser's header size limit in bytes. The parser applies protocol and buffering allowances. |
 
 Durations, header bytes, and in-flight count must be positive. The header size can be at most `2147483647` bytes. The 4 MiB encoded RPC message cap, document and page limits, and index limits remain part of the [API and storage contract](database-design.md).

@@ -55,7 +55,7 @@ groups:
         for: 10m
 ```
 
-If measurement shows the offline schedule misses the RPO or the permitted outage, scope an operator-triggered online backup that calls Tarp `DB.Backup` through the running Server's open handle. Use an operator-configured destination and measure backup duration, foreground write latency, filesystem headroom, and delayed reclamation before adopting it. The restore drill and independently stored generations remain required.
+Use the Admin API to schedule online backups when a deployment needs to keep the Server running. The Admin archive holds both the durable operation catalog and the verified images. Ensure recovery infrastructure can access it independently of the source database and measure backup duration, foreground write p99, filesystem headroom, and delayed reclamation before settling on a schedule. Practice restore on separate infrastructure. [Admin API backup and recovery](admin.md#retain-and-restore-a-backup)
 
 ## Restore drill and cutover
 
