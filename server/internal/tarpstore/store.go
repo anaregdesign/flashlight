@@ -188,6 +188,9 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 		if err := op.Check(current.Revision, err == nil); err != nil {
 			return nil, err
 		}
+		if op.Kind == document.CheckRevision {
+			continue
+		}
 		newBody := op.Body
 		if op.Kind == document.Delete {
 			newBody = nil
@@ -208,6 +211,9 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if batch.Len() == 0 {
+		return revisions, nil
 	}
 
 	commitStarted := time.Now()

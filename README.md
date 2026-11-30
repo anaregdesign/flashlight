@@ -44,9 +44,11 @@ The image sets `FLASHLIGHT_DATA_DIR=/data/db` and `FLASHLIGHT_OPERATION=serve`. 
 | `Get` | Read a document by collection and ID. |
 | `List` | Read one page of a collection in ID order. |
 | `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
-| `Apply` | Commit conditional `Put` and `Delete` operations as one durable batch. |
+| `Apply` | Check document revisions and commit conditional `Put` and `Delete` operations atomically. |
 
 `Put` requires either `if_absent` to insert a document or `expected_revision` to replace it. `Delete` requires `expected_revision`. `Apply` returns fresh revisions for its `Put` operations in input order. The Go SDK also exposes single-operation `Put` and `Delete` methods that use `Apply`.
+
+Use `CheckRevision` in an `Apply` batch when a mutation depends on an unchanged document. The check validates the expected revision without changing the document, its revision, or its secondary indexes. If a checked document is missing or its revision changed, the whole batch fails. This works across collections.
 
 Go clients can import `github.com/anaregdesign/flashlight/sdk` or use the ConnectRPC bindings in `pb` directly. In Connect JSON requests, `jsonBody` contains base64-encoded JSON bytes. This example stores `{"active":true}` and reads it back.
 

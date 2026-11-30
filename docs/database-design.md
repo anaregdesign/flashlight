@@ -28,7 +28,7 @@ Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protob
 | `Get` | Collection and ID | The document and its revision from a committed state, or `NOT_FOUND` |
 | `List` | Collection, optional page size, optional page token | A page of documents in ascending byte order by ID, with a token when more results exist |
 | `Query` | Collection, named secondary index, leading equality values, optional next-field range and page settings | A page of matching documents in index tuple and ID order, with a token when more results exist |
-| `Apply` | An ordered list of conditional `Put` and `Delete` operations | One atomic result, with new revisions for `Put` operations in input order |
+| `Apply` | An ordered list of `CheckRevision` and conditional `Put` and `Delete` operations | One atomic result, with new revisions for `Put` operations in input order |
 
 ### Pagination
 
@@ -41,17 +41,18 @@ Each `List` call reads one Tarp snapshot and releases it before responding. An u
 | `Put` with `if_absent` | The key is absent | Insert the supplied body and assign a revision |
 | `Put` with `expected_revision` | The key exists and has the expected revision | Replace the entire body and assign a new revision |
 | `Delete` | The key exists and has the expected revision | Remove the document |
+| `CheckRevision` | The key exists and has the expected revision | Leave the document, revision, and index entries unchanged |
 
 Each `Put` specifies exactly one condition. The Go SDK submits single-operation `Put` and `Delete` methods through `Apply`.
 
-Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch becomes visible atomically, and Flashlight acknowledges it after durable commit. Each read observes committed state at a point during the request and includes batches completed before the read began.
+Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch with mutations becomes visible atomically, and Flashlight acknowledges it after durable commit. A batch containing only checks returns an empty revision list and performs no storage write. Each read observes committed state at a point during the request and includes batches completed before the read began.
 
 | Result code | Meaning |
 | --- | --- |
 | `INVALID_ARGUMENT` | Malformed key, JSON, operation, revision, or page token, or a repeated key in a batch |
 | `RESOURCE_EXHAUSTED` | A size, operation-count, or page-size limit was exceeded |
 | `ALREADY_EXISTS` | A `Put` with `if_absent` targets an existing key |
-| `NOT_FOUND` | A `Get`, revision-checked `Put`, or `Delete` targets a missing key |
+| `NOT_FOUND` | A `Get`, revision-checked `Put`, `Delete`, or `CheckRevision` targets a missing key |
 | `ABORTED` | The expected revision differs from the current revision |
 | `FAILED_PRECONDITION` | The requested ready secondary index is unavailable |
 | `UNAVAILABLE` | The service is recovering or cannot confirm the outcome of a commit. Mark an unknown commit outcome explicitly when the service can report it. |

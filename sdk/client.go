@@ -50,7 +50,10 @@ func (c *Client) Query(ctx context.Context, request *flashlightv1.QueryRequest) 
 	return response.Msg, nil
 }
 
-// Apply atomically applies the supplied conditional operations.
+// Apply evaluates all operations against the same committed state and applies
+// their mutations atomically. A CheckRevision operation guards an existing
+// document without changing it. Only Put operations return fresh revisions,
+// in request order.
 func (c *Client) Apply(ctx context.Context, operations ...*flashlightv1.Operation) (*flashlightv1.ApplyResponse, error) {
 	response, err := c.documents.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: operations}))
 	if err != nil {

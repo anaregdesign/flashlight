@@ -101,6 +101,9 @@ func fromOperation(operation *flashlightv1.Operation) (document.Operation, error
 	case *flashlightv1.Operation_Delete:
 		op.Kind = document.Delete
 		expected = change.Delete.GetExpectedRevision()
+	case *flashlightv1.Operation_CheckRevision:
+		op.Kind = document.CheckRevision
+		expected = change.CheckRevision.GetExpectedRevision()
 	default:
 		return document.Operation{}, document.ErrInvalidArgument
 	}
