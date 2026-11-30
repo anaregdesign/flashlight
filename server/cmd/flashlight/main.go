@@ -20,42 +20,31 @@ import (
 )
 
 func main() {
+	if len(os.Args) != 1 {
+		log.Fatal("Flashlight accepts no command-line arguments. Configure it with FLASHLIGHT_* environment variables.")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout); err != nil {
+	if err := run(ctx, os.LookupEnv, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
 }
 
-const usage = `Usage: flashlight [init|backup|verify-backup|restore|compact|help]
-       flashlight index create|list|rebuild|drop
-
-Without a command, Flashlight serves the Document API.
-Set parameters through environment variables. See docs/configuration.md.
-`
-
-func run(ctx context.Context, args []string, lookup config.Lookup, output io.Writer) error {
-	if len(args) == 0 {
-		return serve(ctx, lookup, net.Listen)
-	}
-	if args[0] == "index" {
-		if len(args) != 2 {
-			return errors.New("use flashlight index create|list|rebuild|drop and configure it through environment variables")
-		}
-		return runIndexMaintenance(ctx, args[1], lookup, output)
-	}
-	if len(args) != 1 {
-		return errors.New("unexpected arguments. Set parameters through environment variables (see flashlight help)")
-	}
-	switch args[0] {
-	case "help":
-		_, err := io.WriteString(output, usage)
+func run(ctx context.Context, lookup config.Lookup, output io.Writer) error {
+	operation, err := config.LoadOperation(lookup)
+	if err != nil {
 		return err
-	case "init", "backup", "verify-backup", "restore", "compact":
-		return runMaintenance(ctx, args[0], lookup, output)
+	}
+	switch operation {
+	case config.OperationServe:
+		return serve(ctx, lookup, net.Listen)
+	case config.OperationInit, config.OperationBackup, config.OperationVerifyBackup, config.OperationRestore, config.OperationCompact:
+		return runMaintenance(ctx, operation, lookup, output)
+	case config.OperationIndexCreate, config.OperationIndexList, config.OperationIndexRebuild, config.OperationIndexDrop:
+		return runIndexMaintenance(ctx, operation, lookup, output)
 	default:
-		return errors.New("unknown command. See flashlight help")
+		return fmt.Errorf("operation %q has no handler", operation)
 	}
 }
 

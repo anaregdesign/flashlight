@@ -6,20 +6,22 @@ Use `Get` for a known document ID, `List` to enumerate a collection by ID, and `
 
 An index belongs to one collection and consists of one to four ordered field descriptors. Each descriptor provides a JSON object path as an array of segments and a scalar type, `string` or `int64`. A path such as `["customer", "country"]` traverses two object keys. `["customer.country"]` selects one key that contains a period.
 
-Stop the server before running any index maintenance command. Each command opens the existing database and takes its exclusive lease. These examples use the named volume, container, and `image` variable from the [Docker quick start](../README.md#quick-start-with-docker).
+Stop the server before running index maintenance. Each operation opens the existing database and takes its exclusive lease. These examples use the named volume, container, and `image` variable from the [Docker quick start](../README.md#quick-start-with-docker).
 
 ```sh
 docker stop --time 30 flashlight
 docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  --env FLASHLIGHT_OPERATION=index-create \
   --env FLASHLIGHT_INDEX_COLLECTION=orders \
   --env FLASHLIGHT_INDEX_NAME=by_status_created \
   --env 'FLASHLIGHT_INDEX_FIELDS=[{"path":["status"],"type":"string"},{"path":["created_at_ms"],"type":"int64"}]' \
-  "$image" index create
-docker run --rm --mount type=volume,source=flashlight-data,target=/data "$image" index list
+  "$image"
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  --env FLASHLIGHT_OPERATION=index-list "$image"
 docker start flashlight
 ```
 
-For `index rebuild` or `index drop`, set the same collection and index name. Create and rebuild scan the existing collection in bounded batches before publishing a complete generation. Rebuild retains the previous ready generation until the new one is complete. If maintenance is interrupted, check `index list` for the ready catalog, then rerun the maintenance command as needed. A retried build discards any unpublished generation. Drop makes the index unavailable before reclaiming its entries. Allow capacity for the new generation while building and for obsolete entries until Tarp reclaims disk space.
+To rebuild or drop an index, set `FLASHLIGHT_OPERATION` to `index-rebuild` or `index-drop` with the same collection and index name. Create and rebuild scan the existing collection in bounded batches before publishing a complete generation. Rebuild retains the previous ready generation until the new one is complete. If maintenance is interrupted, use `index-list` to check the ready catalog, then rerun the maintenance operation as needed. A retried build discards any unpublished generation. Drop makes the index unavailable before reclaiming its entries. Allow capacity for the new generation while building and for obsolete entries until Tarp reclaims disk space.
 
 An entry requires a value of the declared type in every field. Missing fields, `null`, arrays, objects, wrong types, and out-of-range int64 values leave the document outside the index. Integer fields accept base-10 JSON integer literals, including the signed 64-bit endpoints. Fractions and exponential notation are excluded. Strings use exact, case-sensitive UTF-8 byte order. A collection supports eight ready indexes, field paths are limited to 32 segments and 1 KiB of path bytes, and each indexed string is limited to 1 KiB after JSON decoding. A complete tuple that contains a string beyond the limit fails the build or the entire `Apply` batch.
 

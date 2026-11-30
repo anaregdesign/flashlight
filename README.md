@@ -4,14 +4,15 @@ Flashlight is a single-node document database for server applications. It stores
 
 ## Quick start with Docker
 
-Build the current checkout, initialize a named data volume once, and create a local TLS certificate for `localhost`. The TLS helper exports the public certificate for `curl` and keeps the private key inside its Docker volume.
+Build the image from an up-to-date checkout of `main`, initialize a named data volume once, and create a local TLS certificate for `localhost`. The TLS helper exports the public certificate for `curl` and keeps the private key inside its Docker volume.
 
 ```sh
 docker build --tag flashlight:local .
 image=flashlight:local
 docker volume create flashlight-data
 docker volume create flashlight-demo-tls
-docker run --rm --mount type=volume,source=flashlight-data,target=/data "$image" init
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  --env FLASHLIGHT_OPERATION=init "$image"
 
 docker run --rm --mount type=volume,source=flashlight-demo-tls,target=/tls \
   alpine:3.24 sh -ec '
@@ -34,7 +35,7 @@ docker run -d --restart on-failure:5 --name flashlight \
   "$image"
 ```
 
-The image sets `FLASHLIGHT_DATA_DIR=/data/db`. Reuse the data volume when replacing the container. Set overrides with `--env` or `--env-file` before the image name, and put maintenance commands such as `init` and `backup` after it. See the [configuration reference](docs/configuration.md) for all settings and the [mutual TLS setup](docs/mutual-tls.md) for authenticating applications and monitoring clients.
+The image sets `FLASHLIGHT_DATA_DIR=/data/db` and `FLASHLIGHT_OPERATION=serve`. Reuse the data volume when replacing the container. Pass environment variables to Docker with `--env` or `--env-file` before the image name and end each Flashlight invocation at the image name. Set `FLASHLIGHT_OPERATION` to select a maintenance operation. See the [configuration reference](docs/configuration.md) for all settings and the [mutual TLS setup](docs/mutual-tls.md) for authenticating applications and monitoring clients.
 
 ## API
 
@@ -74,16 +75,16 @@ Pause dependent applications and stop Flashlight before backing up the database.
 ```sh
 docker stop --time 30 flashlight
 docker run --rm --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_BACKUP_DIR=/data/backup "$image" backup
+  --env FLASHLIGHT_OPERATION=backup --env FLASHLIGHT_BACKUP_DIR=/data/backup "$image"
 docker start flashlight
 
 docker run --rm --mount type=volume,source=flashlight-data,target=/archive,readonly \
-  --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image" verify-backup
+  --env FLASHLIGHT_OPERATION=verify-backup --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image"
 
 docker volume create flashlight-restored
 docker run --rm --mount type=volume,source=flashlight-data,target=/archive,readonly \
   --mount type=volume,source=flashlight-restored,target=/data \
-  --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image" restore
+  --env FLASHLIGHT_OPERATION=restore --env FLASHLIGHT_BACKUP_DIR=/archive/backup "$image"
 ```
 
 This example uses the quickstart's image, container, and data volume. The backup and restore destinations must be new directories under existing parents. `verify-backup` reports the committed sequence and live storage key count. Save a verified copy outside the database host. If a command reports uncertain publication, inspect its destination before retrying. The [operations runbook](docs/operations.md#scheduled-off-host-backup) includes a reference schedule, stale-backup alert, and restore drill.
@@ -92,7 +93,7 @@ This example uses the quickstart's image, container, and data volume. The backup
 
 ## Compaction
 
-Tarp automatically reclaims eligible sealed DATA segments in the background. `FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES` defaults to 256 MiB. A successful `Delete` removes the document from API results immediately. Space reclamation can lag while records are in the active segment or retired files are pinned by a snapshot.
+Tarp's automatic incremental compaction handles routine space reclamation on eligible sealed DATA segments. `FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES` defaults to 256 MiB. A successful `Delete` removes the document from API results immediately. Space reclamation can lag while records are in the active segment or retired files are pinned by a snapshot. [Tarp maintenance behavior](https://github.com/anaregdesign/tarp/blob/v0.17.0/docs/durability.md#maintenance-capacity-and-backup)
 
 Monitor filesystem free space alongside `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, the compaction metrics, and `Apply` latency. The unlink counter includes metadata. Use actual filesystem free space to judge capacity.
 
@@ -100,7 +101,8 @@ If obsolete data or tombstones persist and capacity projections show reclamation
 
 ```sh
 docker stop --time 30 flashlight
-docker run --rm --mount type=volume,source=flashlight-data,target=/data "$image" compact
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  --env FLASHLIGHT_OPERATION=compact "$image"
 ```
 
 Inspect the reported cleanup result, then run `docker start flashlight`. If space is already constrained, provision staging space before running compaction.
@@ -144,8 +146,6 @@ The application uses bounded method, status, and outcome labels. Tarp counters a
 Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. The [release workflow](.github/workflows/release-go.yml) checks the tagged source and builds or installs the module in a fresh Go module before creating a GitHub Release.
 
 Flashlight provides no backward compatibility guarantees during `v0.*.*`. Public APIs, RPC contracts, and on-disk formats may change between any two v0 releases. Review the release notes before upgrading.
-
-The `v0.0.0` tags use the original `Write` RPC. To migrate, send `Apply` with `Put{if_absent}` for an insertion and `Put{expected_revision}` for a replacement. Send `Delete` with the current revision in the same `Apply` shape. Update clients and servers together. Update dashboards to use the `Apply` RPC label and the batch, lock, and Tarp metric names above. The on-disk encoding is unchanged.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag when running a published image.
 

@@ -1,6 +1,6 @@
 # Single-node operations
 
-Keep one Server process attached to the database volume. Set `FLASHLIGHT_DATA_DIR` to the intended directory and run `flashlight init` to initialize it. The parent directory must exist. Run `flashlight` with that `FLASHLIGHT_DATA_DIR` after initialization or restore. Use the original path on restarts and container replacement.
+Keep one Server process attached to the database volume. Set `FLASHLIGHT_DATA_DIR` to the intended directory and run `flashlight` with `FLASHLIGHT_OPERATION=init` to initialize it. The parent directory must exist. Set `FLASHLIGHT_OPERATION=serve` or omit it to serve the initialized or restored database. Use the original data path on restarts and container replacement.
 
 ## Supervised recovery
 
@@ -16,7 +16,7 @@ Choose a recurring quiet window based on the deployment's recovery point objecti
 
 Use a dedicated archive filesystem backed by storage independent of the database host. Select a filesystem that supports Tarp's directory publication and sync semantics. A separate volume on the same host provides an isolation boundary for a drill, but it shares that host's failure domain. If the archive service uses object storage, stage and publish an immutable generation, then verify the downloaded image before recording it as recoverable. [Tarp backup and restore requirements](https://github.com/anaregdesign/tarp/blob/v0.17.0/docs/durability.md#L355-L392)
 
-The reference [backup script](../ops/offline-backup.sh) targets a Linux Docker host running the container layout in the README. It checks that the Flashlight entrypoint serves `/data/db` from the root of a named volume mounted at `/data`, without nested mounts. It checks the layout before stopping the Server. Use a persistent container name. The script requires Bash 4 or later, Docker, `mountpoint`, and `flock`. Run it as a privileged local operator or scheduled service with Docker access and permission to create and assign ownership on the archive mount. Keep traffic paused or withdrawn by readiness during the stop and restart. Schedule other maintenance outside this window or acquire the same host lock.
+The reference [backup script](../ops/offline-backup.sh) targets a Linux Docker host running the container layout in the README. Before stopping the Server, it checks that the Flashlight entrypoint runs the `serve` operation with `/data/db` on the root of a named volume mounted at `/data` without nested mounts. Use a persistent container name. The script requires Bash 4 or later, Docker, `mountpoint`, and `flock`. Run it as a privileged local operator or scheduled service with Docker access and permission to create and assign ownership on the archive mount. Keep traffic paused or withdrawn by readiness during the stop and restart. Schedule other maintenance outside this window or acquire the same host lock.
 
 Install the script at a stable path, then set its environment variables when running it.
 
@@ -66,12 +66,14 @@ If measurement shows the offline schedule misses the RPO or the permitted outage
    generation=/srv/flashlight-archive/flashlight-RECORDED-GENERATION
    docker volume create flashlight-restored
    docker run --rm --mount "type=bind,source=$generation,target=/archive,readonly" \
+     --env FLASHLIGHT_OPERATION=verify-backup \
      --env FLASHLIGHT_BACKUP_DIR=/archive/image \
-     "$image" verify-backup
+     "$image"
    docker run --rm --mount type=volume,source=flashlight-restored,target=/data \
      --mount "type=bind,source=$generation,target=/archive,readonly" \
+     --env FLASHLIGHT_OPERATION=restore \
      --env FLASHLIGHT_BACKUP_DIR=/archive/image \
-     "$image" restore
+     "$image"
    ```
 
 3. Start a Server using the new volume with traffic disabled. Wait for readiness and compare known document bodies and revisions against the expected backup cut. Check a representative `List` or `Query` after enabling secondary indexes. Confirm that post-cut changes are absent in a drill.
