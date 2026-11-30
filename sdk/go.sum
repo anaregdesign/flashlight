@@ -1,7 +1,7 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/flashlight/pb v0.4.0 h1:ZdrP7DjC/nsNLu9YD+VVctFSpgfuP2o51VSIDuIaCKY=
-github.com/anaregdesign/flashlight/pb v0.4.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
+github.com/anaregdesign/flashlight/pb v0.5.0 h1:IDYuYInY/1IkxMb2ypG+thzx0zKSeY9OwoDQe17NTR4=
+github.com/anaregdesign/flashlight/pb v0.5.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7 h1:XzmzkmB14QhVhgnawEVsOn6OFsnpyxNPRY9QV01dNB0=

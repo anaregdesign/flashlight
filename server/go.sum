@@ -1,7 +1,7 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/flashlight/pb v0.4.0 h1:ZdrP7DjC/nsNLu9YD+VVctFSpgfuP2o51VSIDuIaCKY=
-github.com/anaregdesign/flashlight/pb v0.4.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
+github.com/anaregdesign/flashlight/pb v0.5.0 h1:IDYuYInY/1IkxMb2ypG+thzx0zKSeY9OwoDQe17NTR4=
+github.com/anaregdesign/flashlight/pb v0.5.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
 github.com/anaregdesign/tarp v0.17.1-0.20261130154712-89a7fc326201 h1:b5szosYFzZInbkTrmXrHowuWUHErO05qgclyG4F+luc=
 github.com/anaregdesign/tarp v0.17.1-0.20261130154712-89a7fc326201/go.mod h1:V+x1ZRDKaituOeiBNQl7XvWP43S8iqPAVEfsN/JtUXc=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
