@@ -78,7 +78,7 @@ jobs:
 
           if [[ "$selected" == server ]]; then
             GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
-            for command in flashlight flashlight-init flashlight-restore flashlight-verify-backup flashlight-list-indexes; do
+            for command in flashlight flashlight-init flashlight-restore flashlight-verify-backup flashlight-list-indexes flashlight-probe; do
               if output=$("$consumer/bin/$command" unexpected 2>&1) || [[ "$output" != *'accepts no command-line arguments'* ]]; then
                 printf '%s did not reject an unexpected argument: %s\n' "$command" "$output" >&2
                 exit 1
