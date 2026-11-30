@@ -57,7 +57,18 @@ admin_rpc GetOperation "$(jq -nc --arg id "$operation_id" '{operationId: $id}')"
 
 Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write.
 
+The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed Protobuf `MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
+
 ```go
+package example
+
+import (
+	"context"
+	"time"
+
+	"github.com/anaregdesign/flashlight/sdk"
+)
+
 func suspendAccount(ctx context.Context, client *sdk.Client, account sdk.Document) (time.Time, error) {
 	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{"active"}, sdk.UpdatedAt(account.UpdateTime))
 }
@@ -70,9 +81,10 @@ The SDK converts integer literals to signed 64-bit values when they fit, then to
 Read one bounded page of records with `expiry_ms` strictly below the supplied cutoff. For additional pages, use `NextPageToken` with the same index and cutoff. The application enforces expiration and uses each result's `UpdateTime` when deleting a record. [Query ranges and pagination](query.md#run-a-query)
 
 ```go
+package example
+
 import (
 	"context"
-	"time"
 
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
@@ -93,6 +105,15 @@ func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64
 Use `client.BatchGet` to read the account, OAuth client, and grant from one snapshot. A result with a nil `Document` represents a missing key. After validating their state, guard the account and client while consuming the grant and inserting the new token record. Supply distinct keys and a JSON object string for the token body.
 
 ```go
+package example
+
+import (
+	"context"
+	"time"
+
+	"github.com/anaregdesign/flashlight/sdk"
+)
+
 func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) ([]time.Time, error) {
 	tokenKey := sdk.Key{Collection: "auth_records", ID: tokenID}
 	put, err := sdk.PutOperation(tokenKey, tokenBodyJSON, sdk.Exists(false))
@@ -115,3 +136,30 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle JSON parsing errors from the first two before returning them. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
 
 The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update times follow the callback's `Put` order.
+
+This transaction suspends an active account when a separate approval document authorizes the change.
+
+```go
+package example
+
+import (
+	"context"
+	"time"
+
+	"github.com/anaregdesign/flashlight/sdk"
+)
+
+func suspendAfterApproval(ctx context.Context, client *sdk.Client, accountKey, approvalKey sdk.Key) ([]time.Time, error) {
+	return client.RunTransaction(ctx, []sdk.Key{accountKey, approvalKey}, func(_ context.Context, results []sdk.BatchGetResult) ([]sdk.Operation, error) {
+		account, approval := results[0].Document, results[1].Document
+		if account == nil || approval == nil || !account.Fields["active"].GetBooleanValue() || !approval.Fields["approved"].GetBooleanValue() {
+			return nil, nil
+		}
+		patch, err := sdk.PatchOperation(accountKey, `{"active":false}`, sdk.DocumentMask{"active"}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return []sdk.Operation{patch}, nil
+	})
+}
+```

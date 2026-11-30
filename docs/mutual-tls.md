@@ -38,9 +38,11 @@ The server certificate must cover the DNS name or IP address that clients use. I
 
 ## Go SDK
 
-Give the application its client certificate chain, client key and server CA bundle. The existing SDK accepts the resulting HTTP client. Create a request context with an appropriate deadline when calling the SDK.
+Give the application its client certificate chain, client key, and server CA bundle. Pass the resulting HTTP client to the SDK. Create a request context with an appropriate deadline when calling the SDK.
 
 ```go
+package example
+
 import (
 	"crypto/tls"
 	"crypto/x509"
@@ -72,6 +74,8 @@ func newFlashlightClient(baseURL, serverCAFile, clientCertFile, clientKeyFile st
 	return sdk.NewClient(&http.Client{Transport: transport}, baseURL), nil
 }
 ```
+
+With the configured client, pass a JSON object string to `Put` or `Patch`. [Go SDK write examples](service-client-release.md#write-and-patch-with-json)
 
 ## Prometheus and operational probes
 
