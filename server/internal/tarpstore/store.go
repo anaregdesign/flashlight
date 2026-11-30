@@ -122,30 +122,36 @@ func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, 
 	return s.readDocument(ctx, key, storageKey(key))
 }
 
-func (s *Store) BatchGet(ctx context.Context, keys []document.Key) ([]document.LookupResult, error) {
-	snapshot, err := s.readSnapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer snapshot.Close()
-
-	results := make([]document.LookupResult, len(keys))
-	for i, key := range keys {
-		results[i].Key = key
-		doc, err := snapshot.GetContext(ctx, storageKey(key))
-		if errors.Is(err, tarp.ErrNotFound) {
-			continue
-		}
+func (s *Store) BatchGet(ctx context.Context, keys []document.Key) iter.Seq2[document.LookupResult, error] {
+	return func(yield func(document.LookupResult, error) bool) {
+		snapshot, err := s.readSnapshot(ctx)
 		if err != nil {
-			return nil, s.storageError(err)
+			yield(document.LookupResult{}, err)
+			return
 		}
-		if err := validateDocumentIdentity(key, doc); err != nil {
-			return nil, err
+		defer snapshot.Close()
+
+		for _, key := range keys {
+			result := document.LookupResult{Key: key}
+			doc, err := snapshot.GetContext(ctx, storageKey(key))
+			switch {
+			case errors.Is(err, tarp.ErrNotFound):
+			case err != nil:
+				yield(document.LookupResult{}, s.storageError(err))
+				return
+			default:
+				if err := validateDocumentIdentity(key, doc); err != nil {
+					yield(document.LookupResult{}, err)
+					return
+				}
+				result.Document = doc
+				result.Found = true
+			}
+			if !yield(result, nil) {
+				return
+			}
 		}
-		results[i].Document = doc
-		results[i].Found = true
 	}
-	return results, nil
 }
 
 func (s *Store) readDocument(ctx context.Context, key document.Key, encodedKey []byte) (*document.Document, error) {
@@ -470,6 +476,8 @@ func (s *Store) storageError(err error) error {
 		return document.ErrNotFound
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
+	case errors.Is(err, tarp.ErrTooLarge):
+		return fmt.Errorf("%w: %w", document.ErrResourceLimit, err)
 	default:
 		return fmt.Errorf("%w: %w", document.ErrUnavailable, err)
 	}

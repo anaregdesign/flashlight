@@ -8,6 +8,13 @@ import (
 	"github.com/anaregdesign/tarp"
 )
 
+// MinTargetSegmentBytes leaves space for a complete Flashlight atomic write in
+// one Tarp DATA segment. Thirty-two maximum-size rewritten documents, their
+// keys and record headers, and the old and new entries for eight ready indexes
+// plus one unpublished rebuild use less than 13 MiB, including the timestamp
+// high-water record and segment header.
+const MinTargetSegmentBytes = 16 << 20
+
 // Options configures the Tarp resources used by one database operation.
 // Zero fields use Tarp's defaults.
 type Options struct {

@@ -59,7 +59,7 @@ func openTestManager(t *testing.T, dir string, backend Backend) *Manager {
 
 func startTestOperation(t *testing.T, m *Manager, kind Kind, id, backup, actor string) Operation {
 	t.Helper()
-	op, err := m.Start(kind, id, backup, actor)
+	op, err := m.Start(t.Context(), kind, id, backup, actor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +83,104 @@ func waitTestOperation(t *testing.T, m *Manager, id string) Operation {
 			t.Fatal("operation did not finish")
 		case <-time.After(5 * time.Millisecond):
 		}
+	}
+}
+
+type observedWaitContext struct {
+	context.Context
+	observe func()
+}
+
+func (ctx observedWaitContext) Done() <-chan struct{} {
+	ctx.observe()
+	return ctx.Context.Done()
+}
+
+func TestStartCancellationAndIndependentAcceptedJob(t *testing.T) {
+	release := make(chan struct{})
+	var workerRuns atomic.Int32
+	m := openTestManager(t, t.TempDir(), testBackend{
+		compact: func(ctx context.Context) (CompactionResult, error) {
+			workerRuns.Add(1)
+			select {
+			case <-ctx.Done():
+				return CompactionResult{}, ctx.Err()
+			case <-release:
+				return CompactionResult{}, nil
+			}
+		},
+	})
+
+	const requestID = "cancel-and-retry"
+	func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		waiting := make(chan struct{})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx = observedWaitContext{Context: ctx, observe: sync.OnceFunc(func() { close(waiting) })}
+		result := make(chan error, 1)
+		go func() {
+			_, err := m.Start(ctx, KindCompaction, requestID, "", actor)
+			result <- err
+		}()
+		select {
+		case <-waiting:
+		case <-time.After(5 * time.Second):
+			t.Fatal("start did not wait for the journal lock")
+		}
+		cancel()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled admission returned %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("canceled start did not return while the journal lock was held")
+		}
+	}()
+	entries, err := os.ReadDir(m.operationDir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("canceled admission left journal entries: %v, %v", entries, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	admitted, err := m.Start(ctx, KindCompaction, requestID, "", actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	replayed := startTestOperation(t, m, KindCompaction, requestID, "", actor)
+	if replayed.ID != admitted.ID {
+		t.Fatalf("replay returned %s, want operation %s", replayed.ID, admitted.ID)
+	}
+	close(release)
+	finished := waitTestOperation(t, m, admitted.ID)
+	if finished.State != StateSucceeded || workerRuns.Load() != 1 {
+		t.Fatalf("accepted operation completed as %s after %d executions", finished.State, workerRuns.Load())
+	}
+}
+
+func TestWriteOperationCancellationKeepsPublishedRecord(t *testing.T) {
+	dir := t.TempDir()
+	original := Operation{ID: "record", State: StateRunning}
+	if err := writeOperation(t.Context(), dir, original); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	update := Operation{ID: original.ID, State: StateSucceeded}
+	if err := writeOperation(ctx, dir, update); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled journal update returned %v", err)
+	}
+	got, err := readOperation(filepath.Join(dir, original.ID+".json"))
+	if err != nil || got.State != original.State {
+		t.Fatalf("canceled update changed the published record: %v, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("canceled update left additional journal entries: %v, %v", entries, err)
 	}
 }
 
@@ -130,17 +228,17 @@ func TestMaintenanceBackupIdempotencyCatalogAndRestart(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			op, err := m.Start(KindBackup, "first", "", actor)
+			op, err := m.Start(t.Context(), KindBackup, "first", "", actor)
 			if err != nil || op.ID != first.ID {
 				t.Errorf("idempotent retry: %+v, %v", op, err)
 			}
 		})
 	}
 	wg.Wait()
-	if _, err := m.Start(KindCompaction, "first", "", actor); !errors.Is(err, ErrConflict) {
+	if _, err := m.Start(t.Context(), KindCompaction, "first", "", actor); !errors.Is(err, ErrConflict) {
 		t.Fatalf("request ID conflict got %v", err)
 	}
-	if _, err := m.Start(KindCompaction, "first", "", anotherActor); !errors.Is(err, ErrBusy) {
+	if _, err := m.Start(t.Context(), KindCompaction, "first", "", anotherActor); !errors.Is(err, ErrBusy) {
 		t.Fatalf("another actor's request during maintenance got %v", err)
 	}
 	close(release)
@@ -212,25 +310,25 @@ func TestIndexRequestPersistsOrderedDefinitionAndIdempotency(t *testing.T) {
 	}}
 	m := openTestManager(t, dir, backend)
 	input := copyIndex(&definition)
-	started, err := m.StartIndex(KindCreateIndex, "create", *input, actor)
+	started, err := m.StartIndex(t.Context(), KindCreateIndex, "create", *input, actor)
 	if err != nil || started.State != StateRunning || !equalIndex(started.Index, &definition) {
 		t.Fatalf("unexpected index acknowledgement: %+v, %v", started, err)
 	}
 	started.Index.Fields[1].Path[0] = "changed-result"
 	input.Fields[0].Path[0] = "changed-input"
-	retry, err := m.StartIndex(KindCreateIndex, "create", definition, actor)
+	retry, err := m.StartIndex(t.Context(), KindCreateIndex, "create", definition, actor)
 	if err != nil || retry.ID != started.ID || !equalIndex(retry.Index, &definition) {
 		t.Fatalf("unexpected index retry: %+v, %v", retry, err)
 	}
 	reordered := copyIndex(&definition)
 	reordered.Fields[0], reordered.Fields[1] = reordered.Fields[1], reordered.Fields[0]
-	if _, err := m.StartIndex(KindCreateIndex, "create", *reordered, actor); !errors.Is(err, ErrConflict) {
+	if _, err := m.StartIndex(t.Context(), KindCreateIndex, "create", *reordered, actor); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reordered fields should conflict, got %v", err)
 	}
-	if _, err := m.Start(KindBackup, "create", "", actor); !errors.Is(err, ErrConflict) {
+	if _, err := m.Start(t.Context(), KindBackup, "create", "", actor); !errors.Is(err, ErrConflict) {
 		t.Fatalf("same request ID for backup should conflict, got %v", err)
 	}
-	if _, err := m.Start(KindBackup, "backup", "", actor); !errors.Is(err, ErrBusy) {
+	if _, err := m.Start(t.Context(), KindBackup, "backup", "", actor); !errors.Is(err, ErrBusy) {
 		t.Fatalf("backup during index creation should be busy, got %v", err)
 	}
 	close(release)
@@ -241,7 +339,7 @@ func TestIndexRequestPersistsOrderedDefinitionAndIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = openTestManager(t, dir, backend)
-	retry, err = m.StartIndex(KindCreateIndex, "create", definition, actor)
+	retry, err = m.StartIndex(t.Context(), KindCreateIndex, "create", definition, actor)
 	if err != nil || retry.ID != started.ID || retry.State != StateSucceeded || executions.Load() != 1 {
 		t.Fatalf("restarted index operation was not idempotent: %+v, %v", retry, err)
 	}
@@ -266,7 +364,7 @@ func TestStoredOverlappingIndexRequestCanReopen(t *testing.T) {
 		StartedAt: time.Now().UTC(),
 	}
 	op.FinishedAt = op.StartedAt
-	if err := writeOperation(operationDir, op); err != nil {
+	if err := writeOperation(t.Context(), operationDir, op); err != nil {
 		t.Fatal(err)
 	}
 	m := openTestManager(t, dir, testBackend{})
@@ -274,11 +372,11 @@ func TestStoredOverlappingIndexRequestCanReopen(t *testing.T) {
 	if err != nil || recovered.State != StateSucceeded || !equalIndex(recovered.Index, &definition) {
 		t.Fatalf("stored index request after reopen: %+v, %v", recovered, err)
 	}
-	retry, err := m.StartIndex(KindCreateIndex, op.RequestID, definition, actor)
+	retry, err := m.StartIndex(t.Context(), KindCreateIndex, op.RequestID, definition, actor)
 	if err != nil || retry.ID != op.ID || retry.State != StateSucceeded {
 		t.Fatalf("replay stored index request: %+v, %v", retry, err)
 	}
-	if _, err := m.StartIndex(KindCreateIndex, "new-create", definition, actor); !errors.Is(err, document.ErrInvalidArgument) {
+	if _, err := m.StartIndex(t.Context(), KindCreateIndex, "new-create", definition, actor); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("admit new overlapping index request: %v", err)
 	}
 }
@@ -293,7 +391,7 @@ func TestLargestEscapedIndexRequestCanReopen(t *testing.T) {
 		})
 	}
 	operator := strings.Repeat("<", 2048)
-	started, err := m.StartIndex(KindCreateIndex, "large", definition, operator)
+	started, err := m.StartIndex(t.Context(), KindCreateIndex, "large", definition, operator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +414,7 @@ func TestInterruptedBackupCanBeVerifiedWithoutReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	startedAt := time.Now().Add(-time.Hour).UTC()
-	if err := writeOperation(operationDir, Operation{
+	if err := writeOperation(t.Context(), operationDir, Operation{
 		ID: id, BackupID: id, Actor: actor, RequestID: "backup-id",
 		Kind: KindBackup, State: StateRunning, StartedAt: startedAt,
 	}); err != nil {
@@ -379,7 +477,7 @@ func TestUnknownPublicationPausesNewMutations(t *testing.T) {
 		result.Compaction == nil || result.Compaction.PinnedRetiredDataBytes != 42 {
 		t.Fatalf("unknown outcome lost: %+v", result)
 	}
-	if _, err := m.Start(KindBackup, "other", "", actor); !errors.Is(err, ErrUnavailable) {
+	if _, err := m.Start(t.Context(), KindBackup, "other", "", actor); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("new mutation after unknown outcome got %v", err)
 	}
 	retry := startTestOperation(t, m, KindCompaction, "uncertain", "", actor)
@@ -412,7 +510,7 @@ func TestTerminalPersistenceFailureDoesNotReportSuccess(t *testing.T) {
 	if result.State != StateInterrupted || result.ErrorCode != "record_unavailable" || result.Compaction != nil {
 		t.Fatalf("undurable result was reported: %+v", result)
 	}
-	if _, err := m.Start(KindCompaction, "later", "", actor); !errors.Is(err, ErrUnavailable) {
+	if _, err := m.Start(t.Context(), KindCompaction, "later", "", actor); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("manager admitted work with broken journal: %v", err)
 	}
 	if err := m.Close(); err == nil {
@@ -455,7 +553,7 @@ func TestUnsupportedJournalDoesNotModifyExistingRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "0000000000000001-00000000000000000000000000000001"
-	if err := writeOperation(operationDir, Operation{
+	if err := writeOperation(t.Context(), operationDir, Operation{
 		ID: id, Actor: actor, RequestID: "first", Kind: KindCompaction,
 		State: StateRunning, StartedAt: time.Now().UTC(),
 	}); err != nil {

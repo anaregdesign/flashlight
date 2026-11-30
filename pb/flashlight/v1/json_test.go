@@ -49,9 +49,38 @@ func TestParseJSONObjectRejectsInvalidInput(t *testing.T) {
 		`{"nested":{"field":false,"\u0066ield":true}}`,
 		`{"field":1}{}`, `{"field":NaN}`, `{"field":01}`,
 		`{"field":[1,]}`, `{"field":`, "{\"field\":\"\xff\"}",
+		`{"\ud800":"value"}`, `{"field":"\udfff"}`,
+		`{"nested":[{"\udc00":"value"}]}`, `{"nested":["\ud800\u0041"]}`,
+		`{"field":"\ud800\ud800"}`, `{"field":"\ud800\\udc00"}`,
+		`{"field":"\udc00\ud800"}`, `{"field":"\ud800\""}`,
 	} {
 		if out, err := flashlightv1.ParseJSONObject([]byte(raw)); err == nil || out != nil {
 			t.Errorf("ParseJSONObject(%q) = %v, %v, want an error", raw, out, err)
+		}
+	}
+}
+
+func TestParseJSONObjectPreservesValidUnicodeEscapes(t *testing.T) {
+	obj, err := flashlightv1.ParseJSONObject([]byte(`{
+		"\uD83D\udE00": {
+			"pair": "\uD800\uDc00\udbff\udfff",
+			"replacement": "�\uFFFD",
+			"escaped": "\"\\ud800",
+			"escapedAndPair": "\\\ud83d\ude00"
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := obj.GetFields()["😀"].GetMapValue().GetFields()
+	for name, want := range map[string]string{
+		"pair":           "\U00010000\U0010ffff",
+		"replacement":    "\ufffd\ufffd",
+		"escaped":        `"\ud800`,
+		"escapedAndPair": `\😀`,
+	} {
+		if got := fields[name].GetStringValue(); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
 }

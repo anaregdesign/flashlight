@@ -302,7 +302,10 @@ func TestJSONWritesRejectInvalidObjectsBeforeRPC(t *testing.T) {
 		return nil, errors.New("unexpected RPC for an invalid JSON object")
 	})}, "http://example.invalid")
 
-	for _, body := range []string{"", "{", "[]", "null", "{} {}", `{"active":true,"active":false}`} {
+	for _, body := range []string{
+		"", "{", "[]", "null", "{} {}", `{"active":true,"active":false}`,
+		`{"nested":[{"\ud800":true}]}`, `{"value":"\udc00"}`,
+	} {
 		if _, err := client.Put(t.Context(), key, body, nil); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("Put with %q returned %v, want invalid argument", body, err)
 		}

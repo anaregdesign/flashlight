@@ -5,10 +5,11 @@ const (
 	MaxPageSize     = 100
 )
 
-// PageBudget accounts for the bytes a document adds to a transport response.
+// PageBudget prepares the document to retain and accounts for its response
+// bytes. Prepare may project fields and must preserve the document metadata.
 type PageBudget struct {
-	Limit int
-	Size  func(*Document) (int, error)
+	Limit   int
+	Prepare func(*Document) (projected *Document, size int, err error)
 }
 
 type Page struct {
@@ -42,7 +43,7 @@ func (p *Page) Add(doc *Document) (bool, error) {
 		return false, nil
 	}
 	if p.budget != nil {
-		size, err := p.budget.Size(doc)
+		projected, size, err := p.budget.Prepare(doc)
 		if err != nil {
 			return false, err
 		}
@@ -53,6 +54,7 @@ func (p *Page) Add(doc *Document) (bool, error) {
 			return false, nil
 		}
 		p.encodedBytes += size
+		doc = projected
 	}
 	p.Documents = append(p.Documents, doc)
 	return true, nil

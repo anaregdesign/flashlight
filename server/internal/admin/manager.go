@@ -113,6 +113,24 @@ type requestKey struct {
 	id    string
 }
 
+type journalMutex chan struct{}
+
+func (m journalMutex) Lock()   { m <- struct{}{} }
+func (m journalMutex) Unlock() { <-m }
+
+func (m journalMutex) LockContext(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case m <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		m.Unlock()
+		return err
+	}
+	return nil
+}
+
 // Manager journals requests before execution and retains terminal outcomes for
 // idempotent retries. Only one maintenance job uses the backend at a time.
 type Manager struct {
@@ -123,7 +141,7 @@ type Manager struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 
-	mu           sync.Mutex
+	mu           journalMutex
 	operations   map[string]Operation
 	operationIDs []string // ascending operation ID
 	requests     map[requestKey]string
@@ -165,6 +183,7 @@ func Open(dir string, backend Backend) (_ *Manager, err error) {
 		operationDir: filepath.Join(dir, "operations"),
 		backupDir:    filepath.Join(dir, "backups"),
 		ownership:    ownership,
+		mu:           make(journalMutex, 1),
 		operations:   make(map[string]Operation),
 		requests:     make(map[requestKey]string),
 		backups:      make(map[string]Backup),
@@ -187,7 +206,7 @@ func Open(dir string, backend Backend) (_ *Manager, err error) {
 			op.State = StateInterrupted
 			op.ErrorCode = "server_restarted"
 			op.FinishedAt = finishTime(op.StartedAt)
-			if err = writeOperation(m.operationDir, op); err != nil {
+			if err = writeOperation(context.Background(), m.operationDir, op); err != nil {
 				return nil, err
 			}
 			m.operations[id] = op
@@ -198,19 +217,19 @@ func Open(dir string, backend Backend) (_ *Manager, err error) {
 	return m, nil
 }
 
-// Start accepts a job locally. Client cancellation cannot cancel durable
-// maintenance or transform a retry into another execution.
-func (m *Manager) Start(kind Kind, requestID, backupID, actor string) (Operation, error) {
-	return m.start(Operation{Kind: kind, RequestID: requestID, BackupID: backupID, Actor: actor})
+// Start admits a job until journal publication begins. Once admitted, the
+// work continues on the manager context and can be recovered by request ID.
+func (m *Manager) Start(ctx context.Context, kind Kind, requestID, backupID, actor string) (Operation, error) {
+	return m.start(ctx, Operation{Kind: kind, RequestID: requestID, BackupID: backupID, Actor: actor})
 }
 
 // StartIndex accepts a live index job. Rebuild and drop use only the index name
 // and collection. Creation records the ordered field definition as well.
-func (m *Manager) StartIndex(kind Kind, requestID string, index document.IndexDefinition, actor string) (Operation, error) {
-	return m.start(Operation{Kind: kind, RequestID: requestID, Index: &index, Actor: actor})
+func (m *Manager) StartIndex(ctx context.Context, kind Kind, requestID string, index document.IndexDefinition, actor string) (Operation, error) {
+	return m.start(ctx, Operation{Kind: kind, RequestID: requestID, Index: &index, Actor: actor})
 }
 
-func (m *Manager) start(op Operation) (Operation, error) {
+func (m *Manager) start(ctx context.Context, op Operation) (Operation, error) {
 	if !validRequestID(op.RequestID) || !validActor(op.Actor) {
 		return Operation{}, ErrInvalidArgument
 	}
@@ -218,7 +237,9 @@ func (m *Manager) start(op Operation) (Operation, error) {
 		return Operation{}, err
 	}
 
-	m.mu.Lock()
+	if err := m.mu.LockContext(ctx); err != nil {
+		return Operation{}, err
+	}
 	defer m.mu.Unlock()
 
 	key := requestKey{actor: op.Actor, id: op.RequestID}
@@ -258,7 +279,13 @@ func (m *Manager) start(op Operation) (Operation, error) {
 	if op.Kind == KindBackup {
 		op.BackupID = op.ID
 	}
-	if err := writeOperation(m.operationDir, op); err != nil {
+	if err := ctx.Err(); err != nil {
+		return Operation{}, err
+	}
+	if err := writeOperation(ctx, m.operationDir, op); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return Operation{}, err
+		}
 		m.persistErr = err
 		return Operation{}, ErrUnavailable
 	}
@@ -369,7 +396,7 @@ func (m *Manager) run(op Operation, createdAt time.Time) {
 	op.FinishedAt = finishTime(op.StartedAt)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if persistErr := writeOperation(m.operationDir, op); persistErr != nil {
+	if persistErr := writeOperation(context.Background(), m.operationDir, op); persistErr != nil {
 		m.persistErr = persistErr
 		op.State, op.ErrorCode = StateInterrupted, "record_unavailable"
 		op.Backup, op.Compaction = nil, nil
@@ -419,10 +446,11 @@ func outcome(err error) (State, string) {
 	switch {
 	case err == nil:
 		return StateSucceeded, ""
+	case errors.Is(err, ErrCommitted):
+		// Cleanup can have an unknown outcome after the requested change committed.
+		return StateFailed, "committed_with_error"
 	case errors.Is(err, ErrUncertain):
 		return StateInterrupted, "outcome_unknown"
-	case errors.Is(err, ErrCommitted):
-		return StateFailed, "committed_with_error"
 	case errors.Is(err, context.Canceled):
 		return StateInterrupted, "interrupted"
 	case errors.Is(err, context.DeadlineExceeded):

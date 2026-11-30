@@ -92,7 +92,7 @@ func (h *handler) start(ctx context.Context, kind admin.Kind, requestID, backupI
 	if err != nil {
 		return nil, err
 	}
-	operation, err := h.manager.Start(kind, requestID, backupID, actor)
+	operation, err := h.manager.Start(ctx, kind, requestID, backupID, actor)
 	if err != nil {
 		return nil, rpcError(err)
 	}

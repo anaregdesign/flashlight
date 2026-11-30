@@ -64,6 +64,8 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 		return err
 	}
 	defer listener.Close()
+	stopHealthWatch := store.WatchHealth(ctx)
+	defer stopHealthWatch()
 	return server.Serve(ctx, listener, routes, store.FenceSignal())
 }
 

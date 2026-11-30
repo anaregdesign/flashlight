@@ -177,8 +177,10 @@ func (c *Client) Put(ctx context.Context, key Key, bodyJSON string, condition *P
 	return c.applyPut(ctx, operation)
 }
 
-// Patch writes only the fields selected by mask from a JSON object and
+// Patch writes the fields selected by mask from a JSON object and
 // returns the new update time. A selected field missing from the object is deleted.
+// A nested assignment creates maps along the selected path, replacing any
+// scalar or array ancestors.
 // A nil or empty mask selects zero fields and still updates the timestamp.
 func (c *Client) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
 	operation, err := PatchOperation(key, bodyJSON, mask, condition)

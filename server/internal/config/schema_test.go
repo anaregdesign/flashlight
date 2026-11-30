@@ -63,7 +63,7 @@ func TestLoadServerOverrides(t *testing.T) {
 		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES":          "8192",
 		"FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES": "1048576",
 		"FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES":  "2097152",
-		"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES":      "4194304",
+		"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES":      "16777216",
 		"FLASHLIGHT_TARP_READ_FILE_HANDLES":         "12",
 	}
 	got, err := LoadServer(lookup(values))
@@ -76,7 +76,7 @@ func TestLoadServerOverrides(t *testing.T) {
 			Options: tarpstore.Options{
 				BTreeMemoryBudgetBytes: 1 << 20,
 				ValueCacheBudgetBytes:  2 << 20,
-				TargetSegmentBytes:     4 << 20,
+				TargetSegmentBytes:     16 << 20,
 				ReadFileHandles:        12,
 			},
 		},
@@ -90,6 +90,16 @@ func TestLoadServerOverrides(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("overrides = %+v, want %+v", got, want)
+	}
+}
+
+func TestLoadServerRejectsTargetSegmentBelowMinimum(t *testing.T) {
+	_, err := LoadServer(lookup(map[string]string{
+		"FLASHLIGHT_DATA_DIR":                  "/srv/db",
+		"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES": "16777215",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES:") || !strings.Contains(err.Error(), "16777216") {
+		t.Fatalf("target segment below minimum: %v", err)
 	}
 }
 
