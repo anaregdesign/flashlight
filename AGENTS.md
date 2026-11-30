@@ -9,8 +9,8 @@
 
 ## Command boundary
 
-- Keep `server/cmd/flashlight` focused on environment configuration loading, operation dispatch and output, explicit dependency assembly, resource ownership, and process signals and exit handling.
-- Define environment settings with typed readers in `server/internal/config`. Select operations with `FLASHLIGHT_OPERATION` and launch Flashlight without command-line arguments. Keep the configuration reference and Docker defaults aligned with the schema.
+- Keep `server/cmd/` focused on environment configuration, explicit dependency assembly, resource ownership, output, and process signals and exits. The `flashlight` binary always serves. Run live database maintenance through the Admin RPCs and keep bootstrap and offline recovery tools single-purpose.
+- Define environment settings with typed readers in `server/internal/config`. Launch the Server and recovery tools without command-line arguments. Keep the configuration reference and Docker defaults aligned with the schema.
 - Put HTTP authentication, admission, probes, and graceful drain in `server/internal/httpserver`. Keep Document and Admin Protobuf conversion and RPC transport rules in `server/internal/connectapi` and `server/internal/adminapi`, respectively.
 - Keep document behavior in `server/internal/document`, maintenance job orchestration and records in `server/internal/admin`, and database initialization and persistence in `server/internal/tarpstore`.
 

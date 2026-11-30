@@ -70,9 +70,10 @@ Use the Go standard library for application logic and operations. Flashlight use
 | Document model and application use cases | Express keys, documents, revisions, and conditional operation semantics in Go. Define the storage interface where the use cases consume it. |
 | `internal/connectapi` | Convert between Protobuf and Go types, apply wire message and response budgets, and map application errors to Connect status codes. |
 | `internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
-| `internal/tarpstore` | Initialize the database, encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. Run offline storage maintenance. |
-| `internal/config` | Define the environment schema and read typed settings for the selected operation. |
-| `server/cmd/flashlight` | Assemble dependencies, dispatch the operation selected by `FLASHLIGHT_OPERATION`, present results, own the listener and database handle, and handle process signals and exit status. |
+| `internal/tarpstore` | Initialize the database, encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. Apply online maintenance to the open handle and perform offline recovery. |
+| `internal/admin` and `internal/adminapi` | Admit, run, and record authorized Admin jobs. Translate between the job model and Protobuf. |
+| `internal/config` | Define the environment schema and read typed settings for each binary. |
+| `server/cmd/` | Assemble the serving process and the dedicated recovery tools. Own process signals, resource lifetimes, and output. |
 
 Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp. The command assembles the service with explicit constructor calls. It passes handlers and health callbacks to the HTTP server, and the Connect adapter supplies the response byte budget to the document service. This lets the application and storage layers apply pagination without depending on the wire encoding.
 
@@ -101,17 +102,17 @@ When Flashlight needs a missing storage-engine capability or finds a performance
 
 The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
-Set `FLASHLIGHT_DATA_DIR` to the intended directory and run `flashlight` with `FLASHLIGHT_OPERATION=init` to initialize it. Serving opens an existing database and refuses an absent or empty directory. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
+Set `FLASHLIGHT_DATA_DIR` to the intended directory and run `flashlight-init` to initialize it. The Server opens an existing database and refuses an absent or empty directory. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
 
-Use Tarp's backup, verification, and restore facilities in offline maintenance operations. Restore a verified backup into a new directory and validate it before using it as the database. After restoration, clients discard pre-restore revisions, page tokens, and unresolved operations. Reconcile application state against the backup cutoff before opening traffic.
+Use the Admin API to back up the running database. Restore a verified backup into a new directory with the dedicated offline tool and validate it before serving it. After restoration, clients discard pre-restore revisions, page tokens, and unresolved operations. Reconcile application state against the backup cutoff before opening traffic.
 
 ## 5. Acceptance criteria
 
 | Area | Scenarios |
 | --- | --- |
 | Document API | Verify input limits, original JSON preservation, ordered pagination, cross-collection batch atomicity, and one winner among competing revision-checked operations. |
-| Secondary indexes | Verify compound query bounds, ordered cursors, atomic document and index updates, and offline generation builds and recovery. |
+| Secondary indexes | Verify compound query bounds, ordered cursors, atomic document and index updates, online generation builds, and recovery. |
 | Durability | Verify recovery after interruption before and after commit, including loss of the response. |
-| Maintenance | Verify offline backup and restore, capacity reclamation, and survival of live documents and revisions through compaction. |
+| Maintenance | Verify online backup, offline verification and restore, capacity reclamation, and survival of live documents and revisions through compaction. |
 
 Replication and automatic expiration are outside the single-node scope.

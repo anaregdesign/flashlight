@@ -4,15 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"net"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/adminapi"
+	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -22,32 +19,9 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 1 {
-		log.Fatal("Flashlight accepts no command-line arguments. Configure it with FLASHLIGHT_* environment variables.")
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	if err := run(ctx, os.LookupEnv, os.Stdout); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func run(ctx context.Context, lookup config.Lookup, output io.Writer) error {
-	operation, err := config.LoadOperation(lookup)
-	if err != nil {
-		return err
-	}
-	switch operation {
-	case config.OperationServe:
-		return serve(ctx, lookup, net.Listen)
-	case config.OperationInit, config.OperationBackup, config.OperationVerifyBackup, config.OperationRestore, config.OperationCompact:
-		return runMaintenance(ctx, operation, lookup, output)
-	case config.OperationIndexCreate, config.OperationIndexList, config.OperationIndexRebuild, config.OperationIndexDrop:
-		return runIndexMaintenance(ctx, operation, lookup, output)
-	default:
-		return fmt.Errorf("operation %q has no handler", operation)
-	}
+	command.Main(func(ctx context.Context) error {
+		return serve(ctx, os.LookupEnv, net.Listen)
+	})
 }
 
 func serve(ctx context.Context, lookup config.Lookup, listen func(string, string) (net.Listener, error)) (err error) {

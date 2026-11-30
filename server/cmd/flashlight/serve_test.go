@@ -39,35 +39,10 @@ func TestServeReleasesDirectoryOnBindFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db")
 	initTestDatabase(t, dir)
 	lookup := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": dir, "FLASHLIGHT_LISTEN_ADDR": listener.Addr().String()})
-	if err := run(t.Context(), lookup, io.Discard); !errors.Is(err, syscall.EADDRINUSE) {
+	if err := serve(t.Context(), lookup, net.Listen); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("serve with occupied listener = %v, want address in use", err)
 	}
 	assertDirectoryReleased(t, dir)
-}
-
-func TestRunRejectsInvalidOperationBeforeReadingOtherSettings(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		operation string
-	}{
-		{"empty", ""},
-		{"unknown", "unknown"},
-		{"trailing space", "init "},
-		{"wrong capitalization", "Serve"},
-		{"legacy index subcommand", "index create"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			lookup := func(name string) (string, bool) {
-				if name != "FLASHLIGHT_OPERATION" {
-					t.Fatalf("looked up %s for an invalid operation", name)
-				}
-				return test.operation, true
-			}
-			if err := run(t.Context(), lookup, io.Discard); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_OPERATION") {
-				t.Fatalf("run with invalid operation = %v, want a FLASHLIGHT_OPERATION error", err)
-			}
-		})
-	}
 }
 
 func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
@@ -304,7 +279,7 @@ func assertDirectoryReleased(t *testing.T, dir string) {
 
 func initTestDatabase(t *testing.T, dir string) {
 	t.Helper()
-	if err := run(t.Context(), withTestOperation("init", dbTestEnv(dir)), io.Discard); err != nil {
+	if err := (tarpstore.Options{}).Initialize(t.Context(), dir); err != nil {
 		t.Fatalf("initialize database: %v", err)
 	}
 }
@@ -313,15 +288,6 @@ func testEnv(values map[string]string) config.Lookup {
 	return func(name string) (string, bool) {
 		value, ok := values[name]
 		return value, ok
-	}
-}
-
-func withTestOperation(operation string, lookup config.Lookup) config.Lookup {
-	return func(name string) (string, bool) {
-		if name == "FLASHLIGHT_OPERATION" {
-			return operation, true
-		}
-		return lookup(name)
 	}
 }
 

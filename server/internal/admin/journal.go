@@ -13,7 +13,9 @@ import (
 
 const (
 	operationVersion = 1
-	maxRecordBytes   = 16 << 10
+	// A record can contain four 1 KiB field paths and an actor identity, all
+	// with bytes escaped by the JSON encoder.
+	maxRecordBytes = 64 << 10
 )
 
 type operationRecord struct {
@@ -154,17 +156,17 @@ func validStoredOperation(op Operation) bool {
 		return false
 	}
 	if op.Kind == KindBackup {
-		if op.BackupID != op.ID {
+		if op.BackupID != op.ID || op.Index != nil {
 			return false
 		}
-	} else if !validTarget(op.Kind, op.BackupID) {
+	} else if !validTarget(op.Kind, op.BackupID, op.Index) {
 		return false
 	}
 	if op.Compaction != nil && (op.Kind != KindCompaction ||
 		op.Compaction.UnlinkedBytes < 0 || op.Compaction.PinnedRetiredDataBytes < 0) {
 		return false
 	}
-	if op.Backup != nil && (op.Kind == KindCompaction || op.Backup.ID != op.BackupID ||
+	if op.Backup != nil && ((op.Kind != KindBackup && op.Kind != KindVerifyBackup) || op.Backup.ID != op.BackupID ||
 		op.Backup.CreatedAt.IsZero() || op.Backup.VerifiedAt.Before(op.Backup.CreatedAt) ||
 		(op.Kind == KindBackup && !op.Backup.CreatedAt.Equal(op.StartedAt))) {
 		return false
@@ -180,6 +182,9 @@ func validStoredOperation(op Operation) bool {
 		if op.ErrorCode != "" {
 			return false
 		}
+		if op.Index != nil {
+			return true
+		}
 		if op.Kind == KindCompaction {
 			return op.Compaction != nil
 		}
@@ -189,6 +194,8 @@ func validStoredOperation(op Operation) bool {
 			return false
 		}
 		switch op.ErrorCode {
+		case "index_exists", "index_not_found", "index_incompatible", "index_limit":
+			return op.Index != nil
 		case "committed_with_error", "deadline_exceeded", "insufficient_space", "image_not_found",
 			"storage_unavailable", "storage_busy", "operation_failed":
 			return true

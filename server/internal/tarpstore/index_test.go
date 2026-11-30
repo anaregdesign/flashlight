@@ -9,8 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
 )
@@ -25,7 +29,8 @@ var fixtureIndex = document.IndexDefinition{
 }
 
 func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
-	ctx := t.Context()
+	ctx, stop := context.WithTimeout(t.Context(), 15*time.Second)
+	defer stop()
 	dir := filepath.Join(t.TempDir(), "db")
 	store := openIndexedTestStore(t, ctx, dir)
 	service := document.NewService(store)
@@ -40,13 +45,30 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 		}
 		mustApply(t, service, ops...)
 	}
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err == nil {
-		t.Fatal("index build took an active database lease")
-	}
-	closeIndexedTestStore(t, store)
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); !errors.Is(err, document.ErrResourceLimit) {
+	if err := store.CreateIndex(ctx, fixtureIndex); !errors.Is(err, admin.ErrIndexIncompatible) {
 		t.Fatalf("partial index build error = %v", err)
 	}
+	if _, err := readIndexManifest(ctx, store.db, fixtureIndex.Collection, fixtureIndex.Name); !errors.Is(err, tarp.ErrNotFound) {
+		t.Fatalf("failed build retained a manifest: %v", err)
+	}
+	lastKey := fixtureKey(fmt.Sprintf("order-%03d", indexBatchSize))
+	doc, err := service.Get(ctx, lastKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, service, replaceDocument(doc, `{"status":"pending","created":0}`))
+
+	buildCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	resume, result := pauseIndexBuildAfterFirstPage(t, buildCtx, store, func(ctx context.Context) error {
+		return store.CreateIndex(ctx, fixtureIndex)
+	})
+	cancel()
+	resume()
+	if err := awaitApplyEvent(t, ctx, result, "canceled build to finish"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled build = %v", err)
+	}
+	closeIndexedTestStore(t, store)
 	store = openIndexedTestStore(t, ctx, dir)
 	service = document.NewService(store)
 	partial, err := readIndexManifest(ctx, store.db, fixtureIndex.Collection, fixtureIndex.Name)
@@ -59,18 +81,9 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if _, err := service.Query(ctx, queryStatus("pending"), nil); !errors.Is(err, document.ErrIndexNotReady) {
 		t.Fatalf("query published a partial index: %v", err)
 	}
-	lastKey := fixtureKey(fmt.Sprintf("order-%03d", indexBatchSize))
-	doc, err := service.Get(ctx, lastKey)
-	if err != nil {
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	mustApply(t, service, replaceDocument(doc, `{"status":"pending","created":0}`))
-	closeIndexedTestStore(t, store)
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
-		t.Fatal(err)
-	}
-	store = openIndexedTestStore(t, ctx, dir)
-	service = document.NewService(store)
 	if indexCount(t, ctx, store.db, partial.index(partial.Pending)) != 0 {
 		t.Fatal("retry left stale entries from the partial create")
 	}
@@ -85,35 +98,29 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeIndexedTestStore(t, store)
 
-	// Leave the durable state an interrupted rebuild has after its first write.
+	// Leave the durable state an interrupted rebuild has after its first page.
 	interrupted := ready
 	interrupted.Pending = indexGeneration{3}
-	err = (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		if err := writeIndexManifest(ctx, db, interrupted); err != nil {
-			return err
-		}
-		key, err := interrupted.index(interrupted.Pending).entryKey(map[string]any{"status": "pending", "created": json.Number("0")}, "order-001")
-		if err != nil {
-			return err
-		}
-		return db.Put(key, nil)
-	})
+	if err := store.writeIndexManifest(ctx, interrupted, false); err != nil {
+		t.Fatal(err)
+	}
+	key, err := interrupted.index(interrupted.Pending).entryKey(map[string]any{"status": "pending", "created": json.Number("0")}, "order-001")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := store.db.Put(key, nil); err != nil {
+		t.Fatal(err)
+	}
+	closeIndexedTestStore(t, store)
 	store = openIndexedTestStore(t, ctx, dir)
 	service = document.NewService(store)
 	if got := mustQuery(t, service, q).Documents[0].Key.ID; got != "order-001" {
 		t.Fatalf("interrupted rebuild changed ready query: got %s", got)
 	}
-	closeIndexedTestStore(t, store)
-	if err := (Options{}).RebuildIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
+	if err := store.RebuildIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
 		t.Fatal(err)
 	}
-	store = openIndexedTestStore(t, ctx, dir)
-	service = document.NewService(store)
 	if _, err := service.Query(ctx, q, nil); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("rebuild did not invalidate the cursor: %v", err)
 	}
@@ -123,9 +130,8 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	q.PageToken = ""
 	currentPage := mustQuery(t, service, q)
 	current := currentPage.Documents[0]
-	closeIndexedTestStore(t, store)
 	backupDir := filepath.Join(t.TempDir(), "backup")
-	if err := (Options{}).Backup(ctx, dir, backupDir); err != nil {
+	if err := store.Backup(ctx, backupDir); err != nil {
 		t.Fatal(err)
 	}
 	restoredDir := filepath.Join(t.TempDir(), "restored")
@@ -137,36 +143,243 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if restored.Revision != current.Revision || !bytes.Equal(restored.Body, current.Body) {
 		t.Fatal("restored index points to a different document")
 	}
-	if err := (Options{}).DropIndex(ctx, dir, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
+	if err := store.DropIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
 		t.Fatal(err)
 	}
-	store = openIndexedTestStore(t, ctx, dir)
-	if _, err := document.NewService(store).Query(ctx, q, nil); !errors.Is(err, document.ErrIndexNotReady) {
+	if _, err := service.Query(ctx, q, nil); !errors.Is(err, document.ErrIndexNotReady) {
 		t.Fatalf("dropped index remains ready: %v", err)
 	}
 	lower, upper := tarp.PrefixRange(indexNameKey(indexEntryPrefix, fixtureIndex.Collection, fixtureIndex.Name))
 	for key, err := range store.db.KeysRange(ctx, lower, upper) {
 		t.Fatalf("dropped index retains key %x: %v", key, err)
 	}
-	closeIndexedTestStore(t, store)
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	store = openIndexedTestStore(t, ctx, dir)
 	q.PageToken = currentPage.NextToken
 	if _, err := document.NewService(store).Query(ctx, q, nil); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("drop and recreate did not invalidate the cursor: %v", err)
 	}
 }
 
+func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	store := openIndexedTestStore(t, ctx, filepath.Join(t.TempDir(), "db"))
+	service := document.NewService(store)
+	const body = `{"status":"pending","created":0}`
+	const updated = `{"status":"done","created":0}`
+	for offset := 0; offset <= indexBatchSize; offset += document.MaxOperations {
+		var ops []document.Operation
+		for i := offset; i < min(offset+document.MaxOperations, indexBatchSize+1); i++ {
+			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.PutIfAbsent, Body: []byte(body)})
+		}
+		mustApply(t, service, ops...)
+	}
+	resume, result := pauseIndexBuildAfterFirstPage(t, ctx, store, func(ctx context.Context) error {
+		return store.CreateIndex(ctx, fixtureIndex)
+	})
+	if len(store.AdminListIndexes("", "", "", 1)) != 0 {
+		t.Fatal("pending generation appeared in the ready index list")
+	}
+	if err := store.DropIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name); !errors.Is(err, admin.ErrBusy) {
+		t.Fatalf("overlapping index job = %v, want busy", err)
+	}
+
+	beforeCursor, err := service.Get(ctx, fixtureKey("order-000"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := service.Get(ctx, fixtureKey("order-001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oversized := fmt.Sprintf(`{"status":%q,"created":0}`, strings.Repeat("x", document.MaxIndexStringBytes+1))
+	// A rejected batch cannot invalidate an otherwise valid in-progress index.
+	stale := beforeCursor.Revision
+	stale[0] ^= 1
+	if _, err := service.Apply(ctx, []document.Operation{
+		{Key: fixtureKey("invalid"), Kind: document.PutIfAbsent, Body: []byte(oversized)},
+		{Key: beforeCursor.Key, Kind: document.CheckRevision, Expected: stale},
+	}); !errors.Is(err, document.ErrConflict) {
+		t.Fatalf("rejected foreground write = %v", err)
+	}
+	mustApply(t, service, replaceDocument(beforeCursor, updated),
+		document.Operation{Key: deleted.Key, Kind: document.Delete, Expected: deleted.Revision},
+		document.Operation{Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(updated)},
+		document.Operation{Key: fixtureKey("zzz"), Kind: document.PutIfAbsent, Body: []byte(updated)},
+	)
+	resume()
+	if err := awaitApplyEvent(t, ctx, result, "online create to finish"); err != nil {
+		t.Fatal(err)
+	}
+	requireIndexedIDs(t, service, queryStatus("done"), "first", "order-000", "zzz")
+	q := queryStatus("pending")
+	q.PageSize = document.MaxPageSize
+	page := mustQuery(t, service, q)
+	if len(page.Documents) != document.MaxPageSize || page.NextToken == "" || page.Documents[0].Key.ID != "order-002" {
+		t.Fatalf("pending query after online create returned %d documents in the first page", len(page.Documents))
+	}
+	m, err := readIndexManifest(ctx, store.db, fixtureIndex.Collection, fixtureIndex.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := indexCount(t, ctx, store.db, m.index(m.Ready)); got != indexBatchSize+2 {
+		t.Fatalf("published index has %d entries, want %d", got, indexBatchSize+2)
+	}
+
+	// A snapshot selected before rebuild survives removal of its generation.
+	old, snapshot, err := store.indexSnapshot(ctx, fixtureIndex.Collection, fixtureIndex.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	entry, err := old.entryKey(map[string]any{"status": "done", "created": json.Number("0")}, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resume, result = pauseIndexBuildAfterFirstPage(t, ctx, store, func(ctx context.Context) error {
+		return store.RebuildIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name)
+	})
+	doc, err := service.Get(ctx, fixtureKey("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, service, replaceDocument(doc, body))
+	requireIndexedIDs(t, service, queryStatus("done"), "order-000", "zzz")
+	resume()
+	if err := awaitApplyEvent(t, ctx, result, "online rebuild to finish"); err != nil {
+		t.Fatal(err)
+	}
+	requireIndexedIDs(t, service, queryStatus("done"), "order-000", "zzz")
+	if count := indexCount(t, ctx, store.db, old); count != 0 {
+		t.Fatalf("live retired generation contains %d entries", count)
+	}
+	if _, err := snapshot.GetContext(ctx, entry); err != nil {
+		t.Fatalf("in-flight query lost its old generation: %v", err)
+	}
+}
+
+func TestOnlineCreateAllowsWritesIncompatibleWithPendingDefinition(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	store := openIndexedTestStore(t, ctx, filepath.Join(t.TempDir(), "db"))
+	service := document.NewService(store)
+	for offset := 0; offset < indexBatchSize; offset += document.MaxOperations {
+		var ops []document.Operation
+		for i := offset; i < min(offset+document.MaxOperations, indexBatchSize); i++ {
+			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":0}`)})
+		}
+		mustApply(t, service, ops...)
+	}
+	resume, result := pauseIndexBuildAfterFirstPage(t, ctx, store, func(ctx context.Context) error {
+		return store.CreateIndex(ctx, fixtureIndex)
+	})
+	body := fmt.Sprintf(`{"status":%q,"created":0}`, strings.Repeat("x", document.MaxIndexStringBytes+1))
+	key := fixtureKey("first")
+	revision := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfAbsent, Body: []byte(body)})[0]
+	resume()
+	if err := awaitApplyEvent(t, ctx, result, "incompatible online create to finish"); !errors.Is(err, admin.ErrIndexIncompatible) {
+		t.Fatalf("build with incompatible write = %v", err)
+	}
+	if doc, err := service.Get(ctx, key); err != nil || doc.Revision != revision || string(doc.Body) != body {
+		t.Fatalf("online build changed a foreground write: %v, %v", doc, err)
+	}
+	lower, upper := tarp.PrefixRange(indexNameKey(indexEntryPrefix, fixtureIndex.Collection, fixtureIndex.Name))
+	for key, err := range store.db.KeysRange(ctx, lower, upper) {
+		t.Fatalf("failed online build left entry %x: %v", key, err)
+	}
+	mustApply(t, service, document.Operation{Key: key, Kind: document.Delete, Expected: revision})
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
+		t.Fatalf("retry after repairing incompatible write = %v", err)
+	}
+}
+
+func TestCommittedIndexPublicationSurvivesFencedHandle(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "db")
+	store := openIndexedTestStore(t, ctx, dir)
+	service := document.NewService(store)
+	mustApply(t, service, document.Operation{
+		Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":0}`),
+	})
+	var commits int
+	store.apply = func(batch *tarp.WriteBatch) error {
+		if err := store.db.Apply(batch); err != nil {
+			return err
+		}
+		commits++
+		if commits == 3 {
+			return &tarp.OpError{Operation: "apply", Outcome: tarp.Committed, Err: errors.New("publication interrupted")}
+		}
+		return nil
+	}
+	if err := store.CreateIndex(ctx, fixtureIndex); !errors.Is(err, admin.ErrCommitted) || !store.Fenced() {
+		t.Fatalf("committed index job = %v, fenced = %v", err, store.Fenced())
+	}
+	if commits != 3 {
+		t.Fatalf("committed index job ran %d writes after losing publication", commits)
+	}
+	closeIndexedTestStore(t, store)
+	reopened := openIndexedTestStore(t, ctx, dir)
+	requireIndexedIDs(t, document.NewService(reopened), queryStatus("pending"), "first")
+}
+
+func pauseIndexBuildAfterFirstPage(t *testing.T, ctx context.Context, store *Store, build func(context.Context) error) (func(), <-chan error) {
+	t.Helper()
+	firstPage := make(chan struct{})
+	continueBuild := make(chan struct{})
+	resume := sync.OnceFunc(func() { close(continueBuild) })
+	var committedPage atomic.Bool
+	var commits int
+	apply := store.apply
+	store.apply = func(batch *tarp.WriteBatch) error {
+		err := apply(batch)
+		commits++
+		if commits == 2 && err == nil {
+			committedPage.Store(true)
+		}
+		return err
+	}
+	pausedContext := notifyingApplyContext{Context: ctx, notify: func() {
+		if committedPage.CompareAndSwap(true, false) {
+			close(firstPage)
+			select {
+			case <-continueBuild:
+			case <-ctx.Done():
+			}
+		}
+	}}
+	result := make(chan error, 1)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		err := build(pausedContext)
+		store.apply = apply
+		result <- err
+	}()
+	t.Cleanup(func() {
+		resume()
+		<-finished
+	})
+	select {
+	case <-firstPage:
+	case err := <-result:
+		t.Fatalf("build finished before the first-page barrier: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return resume, result
+}
+
 func TestIndexedApplyAtomicTransitions(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
-	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	store := openIndexedTestStore(t, ctx, dir)
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	service := document.NewService(openIndexedTestStore(t, ctx, dir))
+	service := document.NewService(store)
 	first := document.Operation{Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":2}`)}
 	second := document.Operation{Key: fixtureKey("second"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending"}`)}
 	revisions := mustApply(t, service, first, second)
@@ -217,11 +430,11 @@ func TestIndexedApplyAtomicTransitions(t *testing.T) {
 func TestIndexedQueryReadsOneSnapshot(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
-	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	store := openIndexedTestStore(t, ctx, dir)
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	service := document.NewService(openIndexedTestStore(t, ctx, dir))
+	service := document.NewService(store)
 	key := fixtureKey("racer")
 	pending, done := `{"status":"pending","created":1}`, `{"status":"done","created":1}`
 	rev := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfAbsent, Body: []byte(pending)})[0]
@@ -328,49 +541,51 @@ func indexCount(t *testing.T, ctx context.Context, db *tarp.DB, idx readyIndex) 
 func TestIndexCatalogLimitsAndUnsupportedFormat(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
-	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
+	store := openIndexedTestStore(t, ctx, dir)
 	def := fixtureIndex
 	def.Fields = []document.IndexField{def.Fields[0], def.Fields[0]}
-	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrInvalidArgument) {
+	if err := store.CreateIndex(ctx, def); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("repeated index field = %v", err)
 	}
 	def.Fields = []document.IndexField{{Path: []string{strings.Repeat("x", document.MaxFieldPathBytes+1)}, Type: document.StringField}}
-	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
+	if err := store.CreateIndex(ctx, def); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("oversized index path = %v", err)
 	}
 	def = fixtureIndex
 	for i := range document.MaxIndexes {
 		def.Name = fmt.Sprintf("index-%d", i)
-		if err := (Options{}).CreateIndex(ctx, dir, def); err != nil {
+		if err := store.CreateIndex(ctx, def); err != nil {
 			t.Fatal(err)
 		}
 	}
 	def.Name = "excess"
-	if err := (Options{}).CreateIndex(ctx, dir, def); !errors.Is(err, document.ErrResourceLimit) {
+	if err := store.CreateIndex(ctx, def); !errors.Is(err, admin.ErrIndexLimit) {
 		t.Fatalf("excess index = %v", err)
 	}
-	err := (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		return db.Put(indexMetadataKey(def.Collection, def.Name), []byte(`{"version":2}`))
-	})
-	if err != nil {
+	if err := store.db.Put(indexMetadataKey(def.Collection, def.Name), []byte(`{"version":2}`)); err != nil {
 		t.Fatal(err)
-	}
-	if store, err := (Options{}).OpenExistingWithObserver(ctx, dir, nil); err == nil {
-		closeIndexedTestStore(t, store)
-		t.Fatal("unsupported index metadata opened for writes")
-	}
-	if err := (Options{}).DropIndex(ctx, dir, def.Collection, "index-0"); err == nil {
-		t.Fatal("index modified despite an unsupported catalog format")
-	}
-	if err := (Options{}).withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		_, err := db.Get(indexMetadataKey(def.Collection, "index-0"))
-		return err
-	}); err != nil {
-		t.Fatalf("unsupported metadata left the lease held or modified existing index: %v", err)
 	}
 	// The physical backup remains valid for Tarp, but Flashlight cannot use it.
 	backupDir := filepath.Join(t.TempDir(), "backup")
-	if err := (Options{}).Backup(ctx, dir, backupDir); err != nil {
+	if err := store.Backup(ctx, backupDir); err != nil {
+		t.Fatal(err)
+	}
+	closeIndexedTestStore(t, store)
+	if reopened, err := (Options{}).OpenExistingWithObserver(ctx, dir, nil); err == nil {
+		closeIndexedTestStore(t, reopened)
+		t.Fatal("unsupported index metadata opened for writes")
+	}
+	if _, err := (Options{}).ListIndexes(ctx, dir); err == nil {
+		t.Fatal("unsupported index metadata opened for inspection")
+	}
+	db, err := tarp.OpenExisting(ctx, dir, Options{}.tarpOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Get(indexMetadataKey(def.Collection, "index-0")); err != nil {
+		t.Fatalf("unsupported metadata modified an existing index: %v", err)
+	}
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	restoredDir := filepath.Join(t.TempDir(), "restored")

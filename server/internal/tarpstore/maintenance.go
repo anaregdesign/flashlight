@@ -2,7 +2,6 @@ package tarpstore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
@@ -48,16 +47,6 @@ func (o Options) Initialize(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (o Options) Backup(ctx context.Context, dataDir, backupDir string) (err error) {
-	db, err := tarp.OpenExisting(ctx, dataDir, o.tarpOptions())
-	if err != nil {
-		return fmt.Errorf("open database for backup: %w", err)
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-
-	return destinationError(db.Backup(ctx, backupDir))
-}
-
 func VerifyBackup(ctx context.Context, backupDir string) (tarp.BackupInfo, error) {
 	return tarp.VerifyBackup(ctx, backupDir)
 }
@@ -79,17 +68,6 @@ func (o Options) Restore(ctx context.Context, backupDir, dataDir string) error {
 		return fmt.Errorf("restored database was reopened but could not be closed cleanly: %w", err)
 	}
 	return nil
-}
-
-// Compact builds a full checkpoint while no server holds the database lease.
-func (o Options) Compact(ctx context.Context, dataDir string) (result tarp.CompactResult, err error) {
-	db, err := tarp.OpenExisting(ctx, dataDir, o.tarpOptions())
-	if err != nil {
-		return result, fmt.Errorf("open database for compaction: %w", err)
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-
-	return db.Compact(ctx)
 }
 
 func destinationError(err error) error {

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
@@ -121,31 +120,5 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 				t.Fatalf("invalid input error = %v", err)
 			}
 		})
-	}
-}
-
-func TestLoadIndexFieldsOnlyWhenCreating(t *testing.T) {
-	values := map[string]string{
-		"FLASHLIGHT_INDEX_COLLECTION": "orders",
-		"FLASHLIGHT_INDEX_NAME":       "by_status_rank",
-		"FLASHLIGHT_INDEX_FIELDS":     `[{"path":["status"],"type":"string"},{"path":["rank"],"type":"int64"}]`,
-	}
-	got, err := LoadIndex(lookup(values), true)
-	want := document.IndexDefinition{
-		Collection: "orders", Name: "by_status_rank",
-		Fields: []document.IndexField{
-			{Path: []string{"status"}, Type: document.StringField},
-			{Path: []string{"rank"}, Type: document.Int64Field},
-		},
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("typed fields = %+v, %v", got, err)
-	}
-	values["FLASHLIGHT_INDEX_FIELDS"] = `[{"path":["status"],"type":"string","typo":true}]`
-	if _, err := LoadIndex(lookup(values), true); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_INDEX_FIELDS") {
-		t.Fatalf("unknown field error = %v", err)
-	}
-	if got, err := LoadIndex(lookup(values), false); err != nil || len(got.Fields) != 0 {
-		t.Fatalf("non-create index settings = %+v, %v", got, err)
 	}
 }

@@ -72,15 +72,21 @@ jobs:
               package="$repository/sdk"
               ;;
             server)
-              package="$repository/server/cmd/flashlight"
+              package="$repository/server/cmd/..."
               ;;
           esac
 
           if [[ "$selected" == server ]]; then
             GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
+            for command in flashlight flashlight-init flashlight-restore flashlight-verify-backup flashlight-list-indexes; do
+              if output=$("$consumer/bin/$command" unexpected 2>&1) || [[ "$output" != *'accepts no command-line arguments'* ]]; then
+                printf '%s did not reject an unexpected argument: %s\n' "$command" "$output" >&2
+                exit 1
+              fi
+            done
             export FLASHLIGHT_DATA_DIR="$consumer/db"
-            FLASHLIGHT_OPERATION=init "$consumer/bin/flashlight"
-            indexes=$(FLASHLIGHT_OPERATION=index-list "$consumer/bin/flashlight")
+            "$consumer/bin/flashlight-init"
+            indexes=$("$consumer/bin/flashlight-list-indexes")
             if [[ "$indexes" != '[]' ]]; then
               echo 'Expected an empty index list for the initialized database.' >&2
               exit 1
@@ -147,6 +153,30 @@ jobs:
           docker buildx imagetools inspect --raw "$IMAGE" |
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
               index("amd64") != null and index("arm64") != null' >/dev/null
+
+      - name: Smoke test the published Docker image
+        env:
+          IMAGE: ${{ steps.image.outputs.tag }}
+        run: |
+          volume=$(docker volume create)
+          container="flashlight-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null' EXIT
+          docker run --rm --mount "type=volume,source=$volume,target=/data" \
+            --entrypoint /usr/local/bin/flashlight-init "$IMAGE"
+          indexes=$(docker run --rm --mount "type=volume,source=$volume,target=/data" \
+            --entrypoint /usr/local/bin/flashlight-list-indexes "$IMAGE")
+          if [[ "$indexes" != '[]' ]]; then
+            echo 'Expected an empty index list for the initialized database.' >&2
+            exit 1
+          fi
+          docker run -d --name "$container" --network host \
+            --mount "type=volume,source=$volume,target=/data" \
+            --env FLASHLIGHT_LISTEN_ADDR=127.0.0.1:18080 "$IMAGE"
+          if ! curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            --retry-delay 1 --max-time 2 http://127.0.0.1:18080/readyz; then
+            docker logs "$container"
+            exit 1
+          fi
 
   release:
     name: Publish a GitHub Release

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"maps"
 	"net"
 	"os"
@@ -18,7 +17,6 @@ import (
 	"github.com/anaregdesign/flashlight/pb/flashlight/admin/v1/adminv1connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
-	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
@@ -29,13 +27,6 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	database := filepath.Join(root, "db")
 	archive := t.TempDir()
 	initTestDatabase(t, database)
-	definition := document.IndexDefinition{
-		Collection: "orders", Name: "by_state",
-		Fields: []document.IndexField{{Path: []string{"state"}, Type: document.StringField}},
-	}
-	if err := (tarpstore.Options{}).CreateIndex(t.Context(), database, definition); err != nil {
-		t.Fatal(err)
-	}
 	serverCert, serverKey, serverRoots := writeLoopbackCertificate(t)
 	ca := newTestClientCA(t, "spiffe://flashlight.test/issuers/clients")
 	caFile := writeClientCAFile(t, ca.pem)
@@ -77,6 +68,23 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	if response, err := reader.GetServerStatus(t.Context(), statusRequest()); err != nil || response.Msg.GetFenced() {
 		t.Fatalf("read-only GetServerStatus: %v, %v", response, err)
 	}
+	createRequest := func() *connect.Request[adminv1.StartIndexCreationRequest] {
+		return connect.NewRequest(&adminv1.StartIndexCreationRequest{
+			RequestId: "create-by-state",
+			Index: &adminv1.IndexDefinition{
+				Collection: "orders", Name: "by_state",
+				Fields: []*adminv1.IndexField{{Path: []string{"state"}, Type: adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING}},
+			},
+		})
+	}
+	if _, err := reader.StartIndexCreation(t.Context(), createRequest()); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("read-only StartIndexCreation: %v", err)
+	}
+	created, err := operator.StartIndexCreation(t.Context(), createRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForAdminJob(t, reader, created.Msg.GetOperation().GetId())
 	indexes, err := reader.ListIndexes(t.Context(), connect.NewRequest(&adminv1.ListIndexesRequest{Collection: "orders"}))
 	if err != nil || len(indexes.Msg.GetIndexes()) != 1 || indexes.Msg.GetIndexes()[0].GetName() != "by_state" {
 		t.Fatalf("live index catalog: %v, %v", indexes, err)
@@ -95,6 +103,13 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rebuilt, err := operator.StartIndexRebuild(t.Context(), connect.NewRequest(&adminv1.StartIndexRebuildRequest{
+		RequestId: "rebuild-by-state", Collection: "orders", Name: "by_state",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForAdminJob(t, reader, rebuilt.Msg.GetOperation().GetId())
 	started, err := operator.StartBackup(t.Context(), backupRequest())
 	if err != nil || started.Msg.GetOperation().GetActor() != operatorURI {
 		t.Fatalf("StartBackup: %v, %v", started, err)
@@ -137,10 +152,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 
 	// Recovery uses the archive and a new volume while the original Server is down.
 	restored := filepath.Join(root, "restored")
-	if err := run(t.Context(), testEnv(map[string]string{
-		"FLASHLIGHT_OPERATION": "restore", "FLASHLIGHT_DATA_DIR": restored,
-		"FLASHLIGHT_BACKUP_DIR": filepath.Join(archive, "backups", backupID),
-	}), io.Discard); err != nil {
+	if err := (tarpstore.Options{}).Restore(t.Context(), filepath.Join(archive, "backups", backupID), restored); err != nil {
 		t.Fatal(err)
 	}
 	restoredValues := maps.Clone(values)
@@ -177,6 +189,17 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	backups, err := reopened.ListBackups(t.Context(), connect.NewRequest(&adminv1.ListBackupsRequest{}))
 	if err != nil || len(backups.Msg.GetBackups()) != 1 || backups.Msg.GetBackups()[0].GetId() != backupID {
 		t.Fatalf("backups after restart: %v, %v", backups, err)
+	}
+	dropped, err := reopened.StartIndexDrop(t.Context(), connect.NewRequest(&adminv1.StartIndexDropRequest{
+		RequestId: "drop-by-state", Collection: "orders", Name: "by_state",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForAdminJob(t, reopened, dropped.Msg.GetOperation().GetId())
+	indexes, err = reopened.ListIndexes(t.Context(), connect.NewRequest(&adminv1.ListIndexesRequest{Collection: "orders"}))
+	if err != nil || len(indexes.Msg.GetIndexes()) != 0 {
+		t.Fatalf("index catalog after drop: %v, %v", indexes, err)
 	}
 }
 

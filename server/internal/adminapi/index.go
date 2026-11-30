@@ -11,6 +11,44 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
+func (h *handler) StartIndexCreation(ctx context.Context, req *connect.Request[adminv1.StartIndexCreationRequest]) (*connect.Response[adminv1.StartIndexCreationResponse], error) {
+	operation, err := h.startIndex(ctx, admin.KindCreateIndex, req.Msg.GetRequestId(), fromIndex(req.Msg.GetIndex()))
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&adminv1.StartIndexCreationResponse{Operation: operation}), nil
+}
+
+func (h *handler) StartIndexRebuild(ctx context.Context, req *connect.Request[adminv1.StartIndexRebuildRequest]) (*connect.Response[adminv1.StartIndexRebuildResponse], error) {
+	index := document.IndexDefinition{Collection: req.Msg.GetCollection(), Name: req.Msg.GetName()}
+	operation, err := h.startIndex(ctx, admin.KindRebuildIndex, req.Msg.GetRequestId(), index)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&adminv1.StartIndexRebuildResponse{Operation: operation}), nil
+}
+
+func (h *handler) StartIndexDrop(ctx context.Context, req *connect.Request[adminv1.StartIndexDropRequest]) (*connect.Response[adminv1.StartIndexDropResponse], error) {
+	index := document.IndexDefinition{Collection: req.Msg.GetCollection(), Name: req.Msg.GetName()}
+	operation, err := h.startIndex(ctx, admin.KindDropIndex, req.Msg.GetRequestId(), index)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&adminv1.StartIndexDropResponse{Operation: operation}), nil
+}
+
+func (h *handler) startIndex(ctx context.Context, kind admin.Kind, requestID string, index document.IndexDefinition) (*adminv1.Operation, error) {
+	actor, err := h.operator(ctx)
+	if err != nil {
+		return nil, err
+	}
+	operation, err := h.manager.StartIndex(kind, requestID, index, actor)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return toOperation(operation), nil
+}
+
 func (h *handler) ListIndexes(_ context.Context, req *connect.Request[adminv1.ListIndexesRequest]) (*connect.Response[adminv1.ListIndexesResponse], error) {
 	collection := req.Msg.GetCollection()
 	if collection != "" && !(document.Key{Collection: collection, ID: "index"}).Valid() {
@@ -76,4 +114,24 @@ func toIndex(index document.IndexDefinition) *adminv1.IndexDefinition {
 		fields[i] = &adminv1.IndexField{Path: field.Path, Type: fieldType}
 	}
 	return &adminv1.IndexDefinition{Collection: index.Collection, Name: index.Name, Fields: fields}
+}
+
+func fromIndex(index *adminv1.IndexDefinition) document.IndexDefinition {
+	fields := index.GetFields()
+	if len(fields) > document.MaxIndexFields {
+		return document.IndexDefinition{}
+	}
+	result := document.IndexDefinition{Collection: index.GetCollection(), Name: index.GetName()}
+	result.Fields = make([]document.IndexField, len(fields))
+	for i, field := range fields {
+		var fieldType document.FieldType
+		switch field.GetType() {
+		case adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING:
+			fieldType = document.StringField
+		case adminv1.IndexFieldType_INDEX_FIELD_TYPE_INT64:
+			fieldType = document.Int64Field
+		}
+		result.Fields[i] = document.IndexField{Path: field.GetPath(), Type: fieldType}
+	}
+	return result
 }

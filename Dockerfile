@@ -12,16 +12,16 @@ ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=off
 RUN mkdir -p /rootfs/data /rootfs/admin /rootfs/usr/local/bin \
     && chmod 0700 /rootfs/data /rootfs/admin \
     && chown 65532:65532 /rootfs/data /rootfs/admin \
-    && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/flashlight ./cmd/flashlight
+    && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/ ./cmd/...
 
-# Include notices for Go and the modules linked into the server.
+# Include notices for Go and the modules linked into the shipped binaries.
 COPY LICENSE /rootfs/usr/share/licenses/flashlight/LICENSE
 RUN set -eu; \
     licenses=/rootfs/usr/share/licenses; \
     mkdir -p "$licenses/go"; \
     cp "$(go env GOROOT)"/LICENSE "$(go env GOROOT)"/PATENTS "$licenses/go/"; \
     go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
-        ./cmd/flashlight > /tmp/modules; \
+        ./cmd/... > /tmp/modules; \
     sort -u /tmp/modules | while read -r module directory; do \
         [ -n "$module" ] || continue; \
         mkdir -p "$licenses/$module"; \
@@ -33,8 +33,7 @@ RUN set -eu; \
 FROM scratch
 COPY --from=build /rootfs/ /
 
-ENV FLASHLIGHT_OPERATION=serve \
-    FLASHLIGHT_DATA_DIR=/data/db \
+ENV FLASHLIGHT_DATA_DIR=/data/db \
     FLASHLIGHT_LISTEN_ADDR=127.0.0.1:8080 \
     FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT=5s \
     FLASHLIGHT_HTTP_READ_TIMEOUT=15s \

@@ -20,6 +20,9 @@ func toOperation(operation admin.Operation) *adminv1.Operation {
 		ErrorCode:  operation.ErrorCode,
 		Actor:      operation.Actor,
 	}
+	if operation.Index != nil {
+		result.Index = toIndex(*operation.Index)
+	}
 	switch {
 	case operation.Backup != nil:
 		result.Result = &adminv1.Operation_Backup{Backup: toBackup(*operation.Backup)}
@@ -50,6 +53,12 @@ func toKind(kind admin.Kind) adminv1.OperationKind {
 		return adminv1.OperationKind_OPERATION_KIND_VERIFY_BACKUP
 	case admin.KindCompaction:
 		return adminv1.OperationKind_OPERATION_KIND_COMPACTION
+	case admin.KindCreateIndex:
+		return adminv1.OperationKind_OPERATION_KIND_CREATE_INDEX
+	case admin.KindRebuildIndex:
+		return adminv1.OperationKind_OPERATION_KIND_REBUILD_INDEX
+	case admin.KindDropIndex:
+		return adminv1.OperationKind_OPERATION_KIND_DROP_INDEX
 	default:
 		return adminv1.OperationKind_OPERATION_KIND_UNSPECIFIED
 	}

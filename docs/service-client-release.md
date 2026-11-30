@@ -1,58 +1,65 @@
-# Service client release v0.2.0
+# Service client release v0.3.0
 
 Use the matching Flashlight artifacts for service-client mTLS, indexed `Query`, and `CheckRevision` guards in atomic `Apply` batches.
 
 | Artifact | Version |
 | --- | --- |
-| Protobuf contract and generated Connect client | `pb/v0.2.0` |
-| Go SDK | `sdk/v0.2.0` |
-| Server Go module | `server/v0.2.0` |
-| Server container image | `ghcr.io/anaregdesign/flashlight:v0.2.0` |
+| Protobuf contract and generated Connect client | `pb/v0.3.0` |
+| Go SDK | `sdk/v0.3.0` |
+| Server Go module | `server/v0.3.0` |
+| Server container image | `ghcr.io/anaregdesign/flashlight:v0.3.0` |
 
 From a new directory, pin the SDK and Protobuf dependencies in a standalone Go module.
 
 ```sh
 GOWORK=off go mod init example.com/flashlight-consumer
-GOWORK=off go get github.com/anaregdesign/flashlight/sdk@v0.2.0 \
-  github.com/anaregdesign/flashlight/pb@v0.2.0
+GOWORK=off go get github.com/anaregdesign/flashlight/sdk@v0.3.0 \
+  github.com/anaregdesign/flashlight/pb@v0.3.0
 ```
 
 ## Start the Server and build the expiry index
 
-For a fresh database, initialize the volume and create the index before starting the Server. To create an index on an existing database, stop the Server first. Store `expiry_ms` as a JSON integer in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
+For a fresh database, initialize the volume and start the Server with Admin RPCs enabled. Create the index over Admin RPC while the Server is running. Store `expiry_ms` as a JSON integer in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
 
 ```sh
-image=ghcr.io/anaregdesign/flashlight:v0.2.0
+image=ghcr.io/anaregdesign/flashlight:v0.3.0
 docker pull "$image"
 docker volume create flashlight-data
 
-docker run --rm \
+docker run --rm --entrypoint /usr/local/bin/flashlight-init \
   --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=init \
-  "$image"
-
-docker run --rm \
-  --mount type=volume,source=flashlight-data,target=/data \
-  --env FLASHLIGHT_OPERATION=index-create \
-  --env FLASHLIGHT_INDEX_COLLECTION=auth_records \
-  --env FLASHLIGHT_INDEX_NAME=by_expiry \
-  --env 'FLASHLIGHT_INDEX_FIELDS=[{"path":["expiry_ms"],"type":"int64"}]' \
   "$image"
 ```
 
-Place the server certificate, server key, and client CA bundle in `./tls`. For this local example, the server certificate covers `localhost`. Issue the service's client certificate with the URI SAN configured below. Give the container UID `65532` read access to its mounted TLS files and give the service client its own certificate, key, and server CA bundle. Reuse the mTLS HTTP client from the Go SDK example for `https://localhost:8080`. [Mutual TLS setup](mutual-tls.md#go-sdk)
+Place the server certificate, server key, and client CA bundle in `./tls`. The server certificate must cover `localhost` for the example endpoint. Issue separate client certificates and keys for the configured service and Admin operator URIs. Give container UID `65532` read access to its mounted TLS files. Use the mTLS HTTP client from the Go SDK example for `https://localhost:8080`. [Mutual TLS setup](mutual-tls.md#go-sdk)
 
 ```sh
 docker run -d --name flashlight \
   --publish 127.0.0.1:8080:8080 \
   --mount type=volume,source=flashlight-data,target=/data \
+  --mount type=volume,source=flashlight-admin,target=/admin \
   --mount "type=bind,source=$(pwd)/tls,target=/tls,readonly" \
   --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
   --env FLASHLIGHT_TLS_CERT_FILE=/tls/server.pem \
   --env FLASHLIGHT_TLS_KEY_FILE=/tls/server-key.pem \
   --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/client-ca.pem \
   --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://example.internal/services/auth"]' \
+  --env 'FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS=["spiffe://example.internal/admin/operator"]' \
+  --env FLASHLIGHT_ADMIN_DIR=/admin \
   "$image"
+```
+
+From a shell with the `admin_rpc` function and operator credentials, start the index job and wait for `GetOperation` to report `OPERATION_STATE_SUCCEEDED`. Use an independent archive mount for production backup. [Admin RPC examples](admin.md#inspect-the-service-and-run-maintenance)
+
+```sh
+response=$(admin_rpc StartIndexCreation '{
+  "requestId":"create-auth-expiry-v1",
+  "index":{"collection":"auth_records","name":"by_expiry","fields":[
+    {"path":["expiry_ms"],"type":"INDEX_FIELD_TYPE_INT64"}
+  ]}
+}')
+operation_id=$(printf '%s\n' "$response" | jq -er '.operation.id')
+admin_rpc GetOperation "$(jq -nc --arg id "$operation_id" '{operationId: $id}')"
 ```
 
 ## Query and apply revision guards

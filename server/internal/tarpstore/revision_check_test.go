@@ -17,11 +17,10 @@ import (
 func TestRevisionChecksPreserveDocumentAndIndex(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "db")
-	closeIndexedTestStore(t, openIndexedTestStore(t, ctx, dir))
-	if err := (Options{}).CreateIndex(ctx, dir, fixtureIndex); err != nil {
+	store := openIndexedTestStore(t, ctx, dir)
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatal(err)
 	}
-	store := openIndexedTestStore(t, ctx, dir)
 	service := document.NewService(store)
 	guard := document.Operation{Key: fixtureKey("guard"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"active","created":1}`)}
 	grant := document.Operation{Key: document.Key{Collection: "grants", ID: "once"}, Kind: document.PutIfAbsent, Body: []byte("{}")}

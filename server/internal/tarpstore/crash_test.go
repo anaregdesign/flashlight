@@ -30,15 +30,15 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 			defer cancel()
 			dir := t.TempDir()
 			initial := openIndexedTestStore(t, ctx, dir)
-			closeIndexedTestStore(t, initial)
 			for _, key := range keys {
-				if err := (Options{}).CreateIndex(ctx, dir, document.IndexDefinition{
+				if err := initial.CreateIndex(ctx, document.IndexDefinition{
 					Collection: key.GetCollection(), Name: "state",
 					Fields: []document.IndexField{{Path: []string{"state"}, Type: document.StringField}},
 				}); err != nil {
 					t.Fatal(err)
 				}
 			}
+			closeIndexedTestStore(t, initial)
 			process, events := startCrashProcess(t, ctx, dir, stage)
 			url := strings.TrimPrefix(readCrashEvent(t, ctx, events), "ready ")
 			if !strings.HasPrefix(url, "http://127.0.0.1:") {

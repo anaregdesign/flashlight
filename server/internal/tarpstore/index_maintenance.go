@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
 )
@@ -17,6 +18,7 @@ import (
 const (
 	indexManifestVersion = 1
 	indexBatchSize       = 256
+	indexBackfillBytes   = 4 << 20
 )
 
 type indexManifest struct {
@@ -70,12 +72,7 @@ func (c indexCatalog) definitions() []document.IndexDefinition {
 			definitions = append(definitions, idx.definition)
 		}
 	}
-	slices.SortFunc(definitions, func(a, b document.IndexDefinition) int {
-		if compared := cmp.Compare(a.Collection, b.Collection); compared != 0 {
-			return compared
-		}
-		return cmp.Compare(a.Name, b.Name)
-	})
+	slices.SortFunc(definitions, compareIndexDefinitions)
 	return definitions
 }
 
@@ -102,100 +99,33 @@ func readIndexCatalog(ctx context.Context, db *tarp.DB) (indexCatalog, error) {
 	return catalog, nil
 }
 
-func (o Options) CreateIndex(ctx context.Context, dir string, def document.IndexDefinition) error {
-	if err := def.Validate(); err != nil {
-		return err
-	}
-	return o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		catalog, err := readIndexCatalog(ctx, db)
-		if err != nil {
-			return err
-		}
-		if _, exists := catalog.find(def.Collection, def.Name); exists {
-			return fmt.Errorf("index %q: %w", def.Name, document.ErrAlreadyExists)
-		}
-		if len(catalog[def.Collection]) >= document.MaxIndexes {
-			return fmt.Errorf("collection already has %d indexes: %w", document.MaxIndexes, document.ErrResourceLimit)
-		}
-		m, err := readIndexManifest(ctx, db, def.Collection, def.Name)
-		if err != nil && !errors.Is(err, tarp.ErrNotFound) {
-			return err
-		}
-		if err := reclaimIncompleteIndex(ctx, db, &m); err != nil {
-			return err
-		}
-		m.Definition = def
-		m.Version = indexManifestVersion
-		return buildIndex(ctx, db, m)
-	})
-}
-
+// ListIndexes reads ready definitions from a database whose server is stopped.
 func (o Options) ListIndexes(ctx context.Context, dir string) (definitions []document.IndexDefinition, err error) {
-	err = o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		catalog, err := readIndexCatalog(ctx, db)
-		if err != nil {
-			return err
-		}
-		definitions = catalog.definitions()
-		return nil
-	})
-	return definitions, err
-}
-
-func (o Options) RebuildIndex(ctx context.Context, dir, collection, name string) error {
-	return o.editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
-		if m.Ready == (indexGeneration{}) {
-			return fmt.Errorf("index %q: %w", name, document.ErrIndexNotReady)
-		}
-		if err := reclaimIncompleteIndex(ctx, db, &m); err != nil {
-			return err
-		}
-		return buildIndex(ctx, db, m)
-	})
-}
-
-func (o Options) DropIndex(ctx context.Context, dir, collection, name string) error {
-	return o.editIndex(ctx, dir, collection, name, func(db *tarp.DB, m indexManifest) error {
-		if err := reclaimIncompleteIndex(ctx, db, &m); err != nil {
-			return err
-		}
-		if m.Ready == (indexGeneration{}) {
-			return nil
-		}
-		m.Retired, m.Ready = m.Ready, indexGeneration{}
-		if err := writeIndexManifest(ctx, db, m); err != nil {
-			return err
-		}
-		return reclaimIncompleteIndex(ctx, db, &m)
-	})
-}
-
-func (o Options) withOfflineIndexDB(ctx context.Context, dir string, f func(*tarp.DB) error) (err error) {
 	db, err := tarp.OpenExisting(ctx, dir, o.tarpOptions())
 	if err != nil {
-		return fmt.Errorf("open database for index maintenance: %w", err)
+		return nil, fmt.Errorf("open database for index inspection: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	return f(db)
+	catalog, err := readIndexCatalog(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return catalog.definitions(), nil
 }
 
-func (o Options) editIndex(ctx context.Context, dir, collection, name string, f func(*tarp.DB, indexManifest) error) error {
-	if err := document.ValidateIndexName(collection, name); err != nil {
-		return err
+func compareIndexDefinitions(a, b document.IndexDefinition) int {
+	if compared := cmp.Compare(a.Collection, b.Collection); compared != 0 {
+		return compared
 	}
-	return o.withOfflineIndexDB(ctx, dir, func(db *tarp.DB) error {
-		if _, err := readIndexCatalog(ctx, db); err != nil {
-			return err
-		}
-		m, err := readIndexManifest(ctx, db, collection, name)
-		if errors.Is(err, tarp.ErrNotFound) {
-			return fmt.Errorf("index %q: %w", name, document.ErrIndexNotReady)
-		}
-		if err != nil {
-			return err
-		}
-		return f(db, m)
-	})
+	return cmp.Compare(a.Name, b.Name)
+}
+
+func cloneIndexDefinition(def document.IndexDefinition) document.IndexDefinition {
+	def.Fields = slices.Clone(def.Fields)
+	for i := range def.Fields {
+		def.Fields[i].Path = slices.Clone(def.Fields[i].Path)
+	}
+	return def
 }
 
 func readIndexManifest(ctx context.Context, db *tarp.DB, collection, name string) (indexManifest, error) {
@@ -207,90 +137,280 @@ func readIndexManifest(ctx context.Context, db *tarp.DB, collection, name string
 	return decodeIndexManifest(key, value)
 }
 
-func writeIndexManifest(ctx context.Context, db *tarp.DB, m indexManifest) error {
+type indexBuild struct {
+	index readyIndex
+	err   error
+}
+
+func (s *Store) CreateIndex(ctx context.Context, def document.IndexDefinition) error {
+	if err := def.Validate(); err != nil {
+		return err
+	}
+	if !s.indexJob.TryLock() {
+		return admin.ErrBusy
+	}
+	defer s.indexJob.Unlock()
+	if s.Fenced() {
+		return admin.ErrUnavailable
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	key := indexMetadataKey(m.Definition.Collection, m.Definition.Name)
-	if m.Ready == (indexGeneration{}) && m.Pending == (indexGeneration{}) && m.Retired == (indexGeneration{}) {
-		return db.Delete(key)
+	if _, exists := s.indexes.find(def.Collection, def.Name); exists {
+		return admin.ErrIndexExists
 	}
-	// The manifest consists of bounded, validated fields and byte arrays.
-	record, err := json.Marshal(m)
+	if len(s.indexes[def.Collection]) >= document.MaxIndexes {
+		return admin.ErrIndexLimit
+	}
+	m, err := s.loadIndexManifest(ctx, def.Collection, def.Name)
+	if err != nil && !errors.Is(err, admin.ErrIndexNotFound) {
+		return err
+	}
+	if err := s.reclaimIncompleteIndex(ctx, &m); err != nil {
+		return err
+	}
+	m.Definition = cloneIndexDefinition(def)
+	m.Version = indexManifestVersion
+	return s.buildIndex(ctx, m)
+}
+
+func (s *Store) RebuildIndex(ctx context.Context, collection, name string) error {
+	if !s.indexJob.TryLock() {
+		return admin.ErrBusy
+	}
+	defer s.indexJob.Unlock()
+	m, err := s.loadIndexManifest(ctx, collection, name)
 	if err != nil {
 		return err
 	}
-	return db.Put(key, record)
+	if m.Ready == (indexGeneration{}) {
+		return admin.ErrIndexNotFound
+	}
+	if err := s.reclaimIncompleteIndex(ctx, &m); err != nil {
+		return err
+	}
+	return s.buildIndex(ctx, m)
 }
 
-func buildIndex(ctx context.Context, db *tarp.DB, m indexManifest) error {
+func (s *Store) DropIndex(ctx context.Context, collection, name string) error {
+	if !s.indexJob.TryLock() {
+		return admin.ErrBusy
+	}
+	defer s.indexJob.Unlock()
+	m, err := s.loadIndexManifest(ctx, collection, name)
+	if err != nil {
+		return err
+	}
+	if err := s.reclaimIncompleteIndex(ctx, &m); err != nil {
+		return err
+	}
+	if m.Ready == (indexGeneration{}) {
+		return nil
+	}
+	m.Retired, m.Ready = m.Ready, indexGeneration{}
+	if err := s.publishIndex(ctx, m); err != nil {
+		return fmt.Errorf("drop index: %w", err)
+	}
+	return s.cleanupPublishedIndex(ctx, &m)
+}
+
+func (s *Store) loadIndexManifest(ctx context.Context, collection, name string) (indexManifest, error) {
+	if err := document.ValidateIndexName(collection, name); err != nil {
+		return indexManifest{}, err
+	}
+	if s.Fenced() {
+		return indexManifest{}, admin.ErrUnavailable
+	}
+	m, err := readIndexManifest(ctx, s.db, collection, name)
+	if errors.Is(err, tarp.ErrNotFound) {
+		return indexManifest{}, admin.ErrIndexNotFound
+	}
+	return m, s.adminMaintenanceError("", false, err)
+}
+
+func (s *Store) writeIndexManifest(ctx context.Context, m indexManifest, publishing bool) error {
+	var batch tarp.WriteBatch
+	key := indexMetadataKey(m.Definition.Collection, m.Definition.Name)
+	if m.Ready == (indexGeneration{}) && m.Pending == (indexGeneration{}) && m.Retired == (indexGeneration{}) {
+		batch.Delete(key)
+	} else {
+		record, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		batch.Put(key, record)
+	}
+	return s.commitIndexBatch(ctx, &batch, publishing)
+}
+
+func (s *Store) buildIndex(ctx context.Context, m indexManifest) (result error) {
 	rand.Read(m.Pending[:])
-	if err := writeIndexManifest(ctx, db, m); err != nil {
+	pending := &indexBuild{index: m.index(m.Pending)}
+	if err := s.beginIndexBuild(ctx, m, pending); err != nil {
 		return fmt.Errorf("record index build: %w", err)
 	}
-	if err := backfillIndex(ctx, db, m.index(m.Pending)); err != nil {
-		return fmt.Errorf("build index %q: %w", m.Definition.Name, err)
+	published := false
+	defer func() {
+		if published {
+			return
+		}
+		// Clear the foreground registration even if the job context was
+		// canceled. A later retry will reclaim unpublished on-disk entries.
+		s.mutation <- struct{}{}
+		s.pendingIndex = nil
+		s.releaseMutation()
+		if ctx.Err() == nil && !s.Fenced() && !errors.Is(result, admin.ErrUnavailable) {
+			result = errors.Join(result, s.reclaimIncompleteIndex(ctx, &m))
+		}
+	}()
+
+	prefix := collectionPrefix(m.Definition.Collection)
+	lower, collectionEnd := tarp.PrefixRange(prefix)
+	var upper []byte
+	// The pending generation already tracks new documents. Cap the scan at
+	// the current high key so increasing IDs cannot prolong it indefinitely.
+	for key, err := range s.db.KeysRange(ctx, lower, collectionEnd, tarp.WithReverse()) {
+		if err != nil {
+			return s.adminMaintenanceError("", false, err)
+		}
+		upper = append(key, 0)
+		break
 	}
-	m.Retired, m.Ready, m.Pending = m.Ready, m.Pending, indexGeneration{}
-	if err := writeIndexManifest(ctx, db, m); err != nil {
+	if upper == nil {
+		lower = nil
+	}
+	for lower != nil {
+		next, err := s.backfillIndexPage(ctx, pending, prefix, lower, upper)
+		if err != nil {
+			return fmt.Errorf("build index %q: %w", m.Definition.Name, err)
+		}
+		lower = next
+	}
+	ready := m
+	ready.Retired, ready.Ready, ready.Pending = m.Ready, m.Pending, indexGeneration{}
+	if err := s.publishIndex(ctx, ready); err != nil {
 		return fmt.Errorf("publish index %q: %w", m.Definition.Name, err)
 	}
-	if err := reclaimIncompleteIndex(ctx, db, &m); err != nil {
-		return fmt.Errorf("index %q is ready, but previous generation cleanup failed: %w", m.Definition.Name, err)
+	published = true
+	return s.cleanupPublishedIndex(ctx, &ready)
+}
+
+func (s *Store) beginIndexBuild(ctx context.Context, m indexManifest, pending *indexBuild) error {
+	if err := s.lockIndexMutation(ctx); err != nil {
+		return err
+	}
+	defer s.releaseMutation()
+	if err := s.writeIndexManifest(ctx, m, false); err != nil {
+		return err
+	}
+	s.pendingIndex = pending
+	return nil
+}
+
+// Backfill holds the foreground mutation gate for one page. Each document
+// read here is current until its entry is written. Foreground batches record
+// their own pending-generation changes, including keys behind the cursor.
+func (s *Store) backfillIndexPage(ctx context.Context, pending *indexBuild, prefix, lower, upper []byte) ([]byte, error) {
+	if err := s.lockIndexMutation(ctx); err != nil {
+		return nil, err
+	}
+	defer s.releaseMutation()
+	if pending.err != nil {
+		return nil, errors.Join(admin.ErrIndexIncompatible, pending.err)
+	}
+
+	var batch tarp.WriteBatch
+	var next []byte
+	count, readBytes := 0, 0
+	for entry, err := range s.db.ScanRange(ctx, lower, upper) {
+		if err != nil {
+			return nil, s.adminMaintenanceError("", false, err)
+		}
+		key := document.Key{Collection: pending.index.definition.Collection, ID: string(entry.Key[len(prefix):])}
+		if !key.Valid() {
+			return nil, errors.New("invalid stored document key")
+		}
+		doc, err := decode(key, entry.Value)
+		if err != nil {
+			return nil, err
+		}
+		obj, err := indexObject(doc.Body)
+		if err != nil {
+			return nil, err
+		}
+		entryKey, err := pending.index.entryKey(obj, key.ID)
+		if err != nil {
+			return nil, errors.Join(admin.ErrIndexIncompatible, err)
+		}
+		if len(entryKey) != 0 {
+			batch.Put(entryKey, nil)
+		}
+		count++
+		readBytes += len(entry.Value)
+		// Limit large documents independently of the entry count so writers
+		// get a chance to proceed between pages.
+		if count == indexBatchSize || readBytes >= indexBackfillBytes {
+			next = append(entry.Key, 0)
+			break
+		}
+	}
+	if err := s.commitIndexBatch(ctx, &batch, false); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func (s *Store) publishIndex(ctx context.Context, m indexManifest) error {
+	if err := s.lockIndexMutation(ctx); err != nil {
+		return err
+	}
+	defer s.releaseMutation()
+	if pending := s.pendingIndex; pending != nil && pending.err != nil {
+		return errors.Join(admin.ErrIndexIncompatible, pending.err)
+	}
+	if err := s.writeIndexManifest(ctx, m, true); err != nil {
+		return err
+	}
+
+	// The old generation is still intact. Query captures its catalog entry
+	// and Tarp snapshot together before this swap or sees the new catalog.
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	s.pendingIndex = nil
+	indexes := s.indexes[m.Definition.Collection]
+	for i, idx := range indexes {
+		if idx.definition.Name == m.Definition.Name {
+			indexes = slices.Delete(indexes, i, i+1)
+			break
+		}
+	}
+	i, exists := slices.BinarySearchFunc(s.indexDefinitions, m.Definition, compareIndexDefinitions)
+	if m.Ready == (indexGeneration{}) {
+		if exists {
+			s.indexDefinitions = slices.Delete(s.indexDefinitions, i, i+1)
+		}
+	} else {
+		indexes = append(indexes, m.index(m.Ready))
+		if !exists {
+			s.indexDefinitions = slices.Insert(s.indexDefinitions, i, m.Definition)
+		}
+	}
+	if len(indexes) == 0 {
+		delete(s.indexes, m.Definition.Collection)
+	} else {
+		s.indexes[m.Definition.Collection] = indexes
 	}
 	return nil
 }
 
-// Backfill reads one bounded page at a time. The exclusive database lease
-// prevents document changes and each iterator releases its snapshot before writes.
-func backfillIndex(ctx context.Context, db *tarp.DB, idx readyIndex) error {
-	prefix := collectionPrefix(idx.definition.Collection)
-	lower, upper := tarp.PrefixRange(prefix)
-	for {
-		var batch tarp.WriteBatch
-		var last []byte
-		count := 0
-		for entry, err := range db.ScanRange(ctx, lower, upper) {
-			if err != nil {
-				return err
-			}
-			id := string(entry.Key[len(prefix):])
-			key := document.Key{Collection: idx.definition.Collection, ID: id}
-			if !key.Valid() {
-				return errors.New("invalid stored document key")
-			}
-			doc, err := decode(key, entry.Value)
-			if err != nil {
-				return err
-			}
-			obj, err := indexObject(doc.Body)
-			if err != nil {
-				return err
-			}
-			entryKey, err := idx.entryKey(obj, id)
-			if err != nil {
-				return err
-			}
-			if len(entryKey) != 0 {
-				batch.Put(entryKey, nil)
-			}
-			last = entry.Key
-			count++
-			if count == indexBatchSize {
-				break
-			}
-		}
-		if err := applyIndexBatch(ctx, db, &batch); err != nil {
-			return err
-		}
-		if count < indexBatchSize {
-			return nil
-		}
-		lower = append(last, 0)
+func (s *Store) cleanupPublishedIndex(ctx context.Context, m *indexManifest) error {
+	if err := s.reclaimIncompleteIndex(ctx, m); err != nil {
+		return fmt.Errorf("index %q was published but generation cleanup failed: %w", m.Definition.Name, errors.Join(admin.ErrCommitted, err))
 	}
+	return nil
 }
 
-func reclaimIncompleteIndex(ctx context.Context, db *tarp.DB, m *indexManifest) error {
+func (s *Store) reclaimIncompleteIndex(ctx context.Context, m *indexManifest) error {
 	zero := indexGeneration{}
 	unpublished := m.Pending
 	if unpublished == zero {
@@ -299,21 +419,13 @@ func reclaimIncompleteIndex(ctx context.Context, db *tarp.DB, m *indexManifest) 
 	if unpublished == zero {
 		return nil
 	}
-	idx := m.index(unpublished)
-	if err := reclaimIndexEntries(ctx, db, idx); err != nil {
-		return err
-	}
-	m.Pending, m.Retired = zero, zero
-	return writeIndexManifest(ctx, db, *m)
-}
 
-func reclaimIndexEntries(ctx context.Context, db *tarp.DB, idx readyIndex) error {
-	lower, upper := tarp.PrefixRange(idx.prefix())
+	lower, upper := tarp.PrefixRange(m.index(unpublished).prefix())
 	for {
 		var batch tarp.WriteBatch
-		for key, err := range db.KeysRange(ctx, lower, upper) {
+		for key, err := range s.db.KeysRange(ctx, lower, upper) {
 			if err != nil {
-				return err
+				return s.adminMaintenanceError("", false, err)
 			}
 			batch.Delete(key)
 			if batch.Len() == indexBatchSize {
@@ -321,20 +433,49 @@ func reclaimIndexEntries(ctx context.Context, db *tarp.DB, idx readyIndex) error
 			}
 		}
 		if batch.Len() == 0 {
-			return nil
+			break
 		}
-		if err := applyIndexBatch(ctx, db, &batch); err != nil {
+		if err := s.commitIndexBatch(ctx, &batch, false); err != nil {
 			return err
 		}
 	}
+	m.Pending, m.Retired = zero, zero
+	return s.writeIndexManifest(ctx, *m, false)
 }
 
-func applyIndexBatch(ctx context.Context, db *tarp.DB, batch *tarp.WriteBatch) error {
+func (s *Store) lockIndexMutation(ctx context.Context) error {
+	if err := s.acquireMutation(ctx); errors.Is(err, document.ErrUnavailable) {
+		return admin.ErrUnavailable
+	} else {
+		return err
+	}
+}
+
+func (s *Store) commitIndexBatch(ctx context.Context, batch *tarp.WriteBatch, publishing bool) error {
+	if s.Fenced() {
+		return admin.ErrUnavailable
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if batch.Len() == 0 {
 		return nil
 	}
-	return db.Apply(batch)
+	err := s.apply(batch)
+	mapped := s.adminMaintenanceError("apply", true, err)
+	if errors.Is(mapped, admin.ErrCommitted) {
+		if publishing {
+			// The manifest committed, but the handle could not publish it
+			// in memory. Preserve the generation for recovery on reopen.
+			s.fence()
+			return mapped
+		}
+		// A durable step in an unpublished generation is distinct from
+		// a completed index change.
+		if s.Fenced() {
+			return errors.Join(admin.ErrUnavailable, err)
+		}
+		return err
+	}
+	return mapped
 }
