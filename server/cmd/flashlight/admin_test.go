@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/tls"
 	"fmt"
 	"maps"
@@ -11,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	adminv1 "github.com/anaregdesign/flashlight/pb/flashlight/admin/v1"
@@ -171,8 +173,9 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 		t.Fatalf("restored Query: %v, %v", query, err)
 	}
 	restoredDocument := query.Msg.GetDocuments()[0]
-	if restoredDocument.GetKey().GetId() != "before" || !bytes.Equal(restoredDocument.GetJsonBody(), body) ||
-		!bytes.Equal(restoredDocument.GetRevision(), before.Msg.GetRevisions()[0]) {
+	if restoredDocument.GetKey().GetId() != "before" || !proto.Equal(documenttest.Fields(restoredDocument), documenttest.Object(string(body))) ||
+		restoredDocument.GetUpdateTime() == nil || !proto.Equal(restoredDocument.GetUpdateTime(), before.Msg.GetUpdateTimes()[0]) ||
+		!proto.Equal(restoredDocument.GetCreateTime(), restoredDocument.GetUpdateTime()) {
 		t.Fatalf("restored document: %v", restoredDocument)
 	}
 	if _, err := adminv1connect.NewAdminServiceClient(appHTTP, restoredURL).GetServerStatus(t.Context(), statusRequest()); connect.CodeOf(err) != connect.CodeUnimplemented {

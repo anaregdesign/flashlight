@@ -2,7 +2,6 @@ package tarpstore
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -12,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
@@ -48,14 +51,14 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 			request := connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{
 				putAbsent(keys[0], body), putAbsent(keys[1], body),
 			}})
-			var acknowledged [][]byte
+			var acknowledged []*timestamppb.Timestamp
 			var interrupted chan error
 			if stage == "after acknowledgement" {
 				response, err := client.Apply(ctx, request)
-				if err != nil || len(response.Msg.GetRevisions()) != len(keys) {
+				if err != nil || len(response.Msg.GetUpdateTimes()) != len(keys) {
 					t.Fatalf("Apply acknowledgement = %v, %v", response, err)
 				}
-				acknowledged = response.Msg.GetRevisions()
+				acknowledged = response.Msg.GetUpdateTimes()
 			} else {
 				interrupted = make(chan error, 1)
 				go func() {
@@ -116,16 +119,16 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 					t.Fatal(err)
 				}
 				doc := response.Msg.GetDocument()
-				if string(doc.GetJsonBody()) != body || len(doc.GetRevision()) != document.RevisionBytes {
+				if !proto.Equal(documenttest.Fields(doc), documenttest.Object(body)) || doc.GetUpdateTime().CheckValid() != nil || doc.GetCreateTime().CheckValid() != nil {
 					t.Fatalf("recovered document %v = %v", key, doc)
 				}
 				indexed := query.Msg.GetDocuments()
 				if len(indexed) != 1 || indexed[0].GetKey().GetId() != key.GetId() ||
-					!bytes.Equal(indexed[0].GetRevision(), doc.GetRevision()) || !bytes.Equal(indexed[0].GetJsonBody(), doc.GetJsonBody()) {
+					!proto.Equal(indexed[0].GetUpdateTime(), doc.GetUpdateTime()) || !proto.Equal(documenttest.Fields(indexed[0]), documenttest.Fields(doc)) {
 					t.Fatalf("recovered index does not point to the recovered document: %v", indexed)
 				}
-				if acknowledged != nil && !bytes.Equal(doc.GetRevision(), acknowledged[i]) {
-					t.Fatalf("recovered revision %x, acknowledged %x", doc.GetRevision(), acknowledged[i])
+				if acknowledged != nil && !proto.Equal(doc.GetUpdateTime(), acknowledged[i]) {
+					t.Fatalf("recovered update time %v, acknowledged %v", doc.GetUpdateTime(), acknowledged[i])
 				}
 			}
 		})

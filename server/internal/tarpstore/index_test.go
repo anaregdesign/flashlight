@@ -1,9 +1,7 @@
 package tarpstore
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -14,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"google.golang.org/protobuf/proto"
+
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/admin"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
@@ -26,6 +28,13 @@ var fixtureIndex = document.IndexDefinition{
 		{Path: []string{"status"}, Type: document.StringField},
 		{Path: []string{"created"}, Type: document.Int64Field},
 	},
+}
+
+func indexEntryBody(status string) *flashlightv1.MapValue {
+	return &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		"status":  {Kind: &flashlightv1.Value_StringValue{StringValue: status}},
+		"created": {Kind: &flashlightv1.Value_IntegerValue{IntegerValue: 0}},
+	}}
 }
 
 func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
@@ -41,7 +50,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 			if i == indexBatchSize {
 				body = fmt.Sprintf(`{"status":%q,"created":0}`, strings.Repeat("x", document.MaxIndexStringBytes+1))
 			}
-			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.PutIfAbsent, Body: []byte(body)})
+			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(body)})
 		}
 		mustApply(t, service, ops...)
 	}
@@ -56,7 +65,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustApply(t, service, replaceDocument(doc, `{"status":"pending","created":0}`))
+	mustApply(t, service, replaceDocument(t, doc, `{"status":"pending","created":0}`))
 
 	buildCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -105,7 +114,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	if err := store.writeIndexManifest(ctx, interrupted, false); err != nil {
 		t.Fatal(err)
 	}
-	key, err := interrupted.index(interrupted.Pending).entryKey(map[string]any{"status": "pending", "created": json.Number("0")}, "order-001")
+	key, err := interrupted.index(interrupted.Pending).entryKey(indexEntryBody("pending"), "order-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +124,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	closeIndexedTestStore(t, store)
 	store = openIndexedTestStore(t, ctx, dir)
 	service = document.NewService(store)
-	if got := mustQuery(t, service, q).Documents[0].Key.ID; got != "order-001" {
+	if got := mustQuery(t, service, q).Documents[0].GetKey().GetId(); got != "order-001" {
 		t.Fatalf("interrupted rebuild changed ready query: got %s", got)
 	}
 	if err := store.RebuildIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
@@ -140,7 +149,7 @@ func TestIndexBuildRetryRebuildRestoreAndDrop(t *testing.T) {
 	}
 	restore := openIndexedTestStore(t, ctx, restoredDir)
 	restored := mustQuery(t, document.NewService(restore), q).Documents[0]
-	if restored.Revision != current.Revision || !bytes.Equal(restored.Body, current.Body) {
+	if !proto.Equal(restored, current) {
 		t.Fatal("restored index points to a different document")
 	}
 	if err := store.DropIndex(ctx, fixtureIndex.Collection, fixtureIndex.Name); err != nil {
@@ -172,7 +181,7 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	for offset := 0; offset <= indexBatchSize; offset += document.MaxOperations {
 		var ops []document.Operation
 		for i := offset; i < min(offset+document.MaxOperations, indexBatchSize+1); i++ {
-			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.PutIfAbsent, Body: []byte(body)})
+			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(body)})
 		}
 		mustApply(t, service, ops...)
 	}
@@ -196,18 +205,17 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	}
 	oversized := fmt.Sprintf(`{"status":%q,"created":0}`, strings.Repeat("x", document.MaxIndexStringBytes+1))
 	// A rejected batch cannot invalidate an otherwise valid in-progress index.
-	stale := beforeCursor.Revision
-	stale[0] ^= 1
+	stale := readDocumentTime(t, beforeCursor.GetUpdateTime()) - 1
 	if _, err := service.Apply(ctx, []document.Operation{
-		{Key: fixtureKey("invalid"), Kind: document.PutIfAbsent, Body: []byte(oversized)},
-		{Key: beforeCursor.Key, Kind: document.CheckRevision, Expected: stale},
+		{Key: fixtureKey("invalid"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(oversized)},
+		{Key: document.KeyFromProto(beforeCursor.GetKey()), Kind: document.Check, Precondition: matchingUpdateTime(stale)},
 	}); !errors.Is(err, document.ErrConflict) {
 		t.Fatalf("rejected foreground write = %v", err)
 	}
-	mustApply(t, service, replaceDocument(beforeCursor, updated),
-		document.Operation{Key: deleted.Key, Kind: document.Delete, Expected: deleted.Revision},
-		document.Operation{Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(updated)},
-		document.Operation{Key: fixtureKey("zzz"), Kind: document.PutIfAbsent, Body: []byte(updated)},
+	mustApply(t, service, replaceDocument(t, beforeCursor, updated),
+		document.Operation{Key: document.KeyFromProto(deleted.GetKey()), Kind: document.Delete, Precondition: matchingUpdateTime(readDocumentTime(t, deleted.GetUpdateTime()))},
+		document.Operation{Key: fixtureKey("first"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(updated)},
+		document.Operation{Key: fixtureKey("zzz"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(updated)},
 	)
 	resume()
 	if err := awaitApplyEvent(t, ctx, result, "online create to finish"); err != nil {
@@ -217,7 +225,7 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	q := queryStatus("pending")
 	q.PageSize = document.MaxPageSize
 	page := mustQuery(t, service, q)
-	if len(page.Documents) != document.MaxPageSize || page.NextToken == "" || page.Documents[0].Key.ID != "order-002" {
+	if len(page.Documents) != document.MaxPageSize || page.NextToken == "" || page.Documents[0].GetKey().GetId() != "order-002" {
 		t.Fatalf("pending query after online create returned %d documents in the first page", len(page.Documents))
 	}
 	m, err := readIndexManifest(ctx, store.db, fixtureIndex.Collection, fixtureIndex.Name)
@@ -234,7 +242,7 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer snapshot.Close()
-	entry, err := old.entryKey(map[string]any{"status": "done", "created": json.Number("0")}, "first")
+	entry, err := old.entryKey(indexEntryBody("done"), "first")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +253,7 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustApply(t, service, replaceDocument(doc, body))
+	mustApply(t, service, replaceDocument(t, doc, body))
 	requireIndexedIDs(t, service, queryStatus("done"), "order-000", "zzz")
 	resume()
 	if err := awaitApplyEvent(t, ctx, result, "online rebuild to finish"); err != nil {
@@ -255,8 +263,18 @@ func TestOnlineIndexBuildTracksForegroundChanges(t *testing.T) {
 	if count := indexCount(t, ctx, store.db, old); count != 0 {
 		t.Fatalf("live retired generation contains %d entries", count)
 	}
-	if _, err := snapshot.GetContext(ctx, entry); err != nil {
-		t.Fatalf("in-flight query lost its old generation: %v", err)
+	// Index entries store only their keys. A typed snapshot can inspect
+	// those keys without attempting to decode their empty values.
+	found := false
+	for _, err := range snapshot.KeysRange(ctx, entry, append(slices.Clone(entry), 0)) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		found = true
+		break
+	}
+	if !found {
+		t.Fatal("in-flight query lost its old generation")
 	}
 }
 
@@ -268,7 +286,7 @@ func TestOnlineCreateAllowsWritesIncompatibleWithPendingDefinition(t *testing.T)
 	for offset := 0; offset < indexBatchSize; offset += document.MaxOperations {
 		var ops []document.Operation
 		for i := offset; i < min(offset+document.MaxOperations, indexBatchSize); i++ {
-			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":0}`)})
+			ops = append(ops, document.Operation{Key: fixtureKey(fmt.Sprintf("order-%03d", i)), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"status":"pending","created":0}`)})
 		}
 		mustApply(t, service, ops...)
 	}
@@ -277,19 +295,19 @@ func TestOnlineCreateAllowsWritesIncompatibleWithPendingDefinition(t *testing.T)
 	})
 	body := fmt.Sprintf(`{"status":%q,"created":0}`, strings.Repeat("x", document.MaxIndexStringBytes+1))
 	key := fixtureKey("first")
-	revision := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfAbsent, Body: []byte(body)})[0]
+	updateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(body)})[0]
 	resume()
 	if err := awaitApplyEvent(t, ctx, result, "incompatible online create to finish"); !errors.Is(err, admin.ErrIndexIncompatible) {
 		t.Fatalf("build with incompatible write = %v", err)
 	}
-	if doc, err := service.Get(ctx, key); err != nil || doc.Revision != revision || string(doc.Body) != body {
+	if doc, err := service.Get(ctx, key); err != nil || !proto.Equal(doc.GetUpdateTime(), updateTime.Proto()) || !proto.Equal(documenttest.Fields(doc), documenttest.Object(body)) {
 		t.Fatalf("online build changed a foreground write: %v, %v", doc, err)
 	}
 	lower, upper := tarp.PrefixRange(indexNameKey(indexEntryPrefix, fixtureIndex.Collection, fixtureIndex.Name))
 	for key, err := range store.db.KeysRange(ctx, lower, upper) {
 		t.Fatalf("failed online build left entry %x: %v", key, err)
 	}
-	mustApply(t, service, document.Operation{Key: key, Kind: document.Delete, Expected: revision})
+	mustApply(t, service, document.Operation{Key: key, Kind: document.Delete, Precondition: matchingUpdateTime(updateTime)})
 	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
 		t.Fatalf("retry after repairing incompatible write = %v", err)
 	}
@@ -301,7 +319,7 @@ func TestCommittedIndexPublicationSurvivesFencedHandle(t *testing.T) {
 	store := openIndexedTestStore(t, ctx, dir)
 	service := document.NewService(store)
 	mustApply(t, service, document.Operation{
-		Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":0}`),
+		Key: fixtureKey("first"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"status":"pending","created":0}`),
 	})
 	var commits int
 	store.apply = func(batch *tarp.WriteBatch) error {
@@ -380,15 +398,15 @@ func TestIndexedApplyAtomicTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := document.NewService(store)
-	first := document.Operation{Key: fixtureKey("first"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending","created":2}`)}
-	second := document.Operation{Key: fixtureKey("second"), Kind: document.PutIfAbsent, Body: []byte(`{"status":"pending"}`)}
-	revisions := mustApply(t, service, first, second)
+	first := document.Operation{Key: fixtureKey("first"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"status":"pending","created":2}`)}
+	second := document.Operation{Key: fixtureKey("second"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"status":"pending"}`)}
+	updateTimes := mustApply(t, service, first, second)
 	requireIndexedIDs(t, service, queryStatus("pending"), "first")
 
-	stale := revisions[0]
-	stale[0] ^= 1
-	outside := document.Operation{Key: document.Key{Collection: "another", ID: "rollback"}, Kind: document.PutIfAbsent, Body: []byte("{}")}
-	move := document.Operation{Key: first.Key, Kind: document.PutIfRevisionMatches, Expected: stale, Body: []byte(`{"status":"done","created":2}`)}
+	stale := updateTimes[0]
+	stale--
+	outside := document.Operation{Key: document.Key{Collection: "another", ID: "rollback"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
+	move := document.Operation{Key: first.Key, Kind: document.Put, Precondition: matchingUpdateTime(stale), Body: documenttest.Object(`{"status":"done","created":2}`)}
 	if _, err := service.Apply(ctx, []document.Operation{outside, move}); !errors.Is(err, document.ErrConflict) {
 		t.Fatalf("stale Apply error = %v", err)
 	}
@@ -398,31 +416,31 @@ func TestIndexedApplyAtomicTransitions(t *testing.T) {
 	requireIndexedIDs(t, service, queryStatus("pending"), "first")
 	requireIndexedIDs(t, service, queryStatus("done"))
 
-	move.Expected = revisions[0]
-	future := document.Operation{Key: second.Key, Kind: document.PutIfRevisionMatches, Expected: revisions[1],
-		Body: []byte(fmt.Sprintf(`{"status":%q,"created":1}`, strings.Repeat("x", document.MaxIndexStringBytes+1)))}
+	move.Precondition = matchingUpdateTime(updateTimes[0])
+	future := document.Operation{Key: second.Key, Kind: document.Put, Precondition: matchingUpdateTime(updateTimes[1]),
+		Body: documenttest.Object(fmt.Sprintf(`{"status":%q,"created":1}`, strings.Repeat("x", document.MaxIndexStringBytes+1)))}
 	if _, err := service.Apply(ctx, []document.Operation{move, future}); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("oversized Apply error = %v", err)
 	}
 	requireIndexedIDs(t, service, queryStatus("pending"), "first")
 	requireIndexedIDs(t, service, queryStatus("done"))
 
-	future.Body = []byte(`{"status":"pending","created":1}`)
-	revisions = mustApply(t, service, move, future)
+	future.Body = documenttest.Object(`{"status":"pending","created":1}`)
+	updateTimes = mustApply(t, service, move, future)
 	requireIndexedIDs(t, service, queryStatus("pending"), "second")
 	requireIndexedIDs(t, service, queryStatus("done"), "first")
 
-	future.Expected = revisions[1]
-	future.Body = []byte(`{"status":"pending","created":9}`)
-	future.Expected = mustApply(t, service, future)[0]
+	future.Precondition = matchingUpdateTime(updateTimes[1])
+	future.Body = documenttest.Object(`{"status":"pending","created":9}`)
+	future.Precondition = matchingUpdateTime(mustApply(t, service, future)[0])
 	byCreated := queryStatus("pending")
 	byCreated.EqualPrefix = append(byCreated.EqualPrefix, document.Scalar{Type: document.Int64Field, Int64: 1})
 	requireIndexedIDs(t, service, byCreated)
 	byCreated.EqualPrefix[1].Int64 = 9
 	requireIndexedIDs(t, service, byCreated, "second")
 
-	future.Body = []byte(`{"status":"pending","created":null}`)
-	mustApply(t, service, document.Operation{Key: first.Key, Kind: document.Delete, Expected: revisions[0]}, future)
+	future.Body = documenttest.Object(`{"status":"pending","created":null}`)
+	mustApply(t, service, document.Operation{Key: first.Key, Kind: document.Delete, Precondition: matchingUpdateTime(updateTimes[0])}, future)
 	requireIndexedIDs(t, service, queryStatus("pending"))
 	requireIndexedIDs(t, service, queryStatus("done"))
 }
@@ -437,7 +455,7 @@ func TestIndexedQueryReadsOneSnapshot(t *testing.T) {
 	service := document.NewService(store)
 	key := fixtureKey("racer")
 	pending, done := `{"status":"pending","created":1}`, `{"status":"done","created":1}`
-	rev := mustApply(t, service, document.Operation{Key: key, Kind: document.PutIfAbsent, Body: []byte(pending)})[0]
+	updateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(pending)})[0]
 	doneWrites := make(chan error, 1)
 	go func() {
 		for i := range 30 {
@@ -445,18 +463,18 @@ func TestIndexedQueryReadsOneSnapshot(t *testing.T) {
 			if i%2 == 1 {
 				body = pending
 			}
-			revs, err := service.Apply(ctx, []document.Operation{{Key: key, Kind: document.PutIfRevisionMatches, Expected: rev, Body: []byte(body)}})
+			updateTimes, err := service.Apply(ctx, []document.Operation{{Key: key, Kind: document.Put, Precondition: matchingUpdateTime(updateTime), Body: documenttest.Object(body)}})
 			if err != nil {
 				doneWrites <- err
 				return
 			}
-			rev = revs[0]
+			updateTime = updateTimes[0]
 		}
 		doneWrites <- nil
 	}()
 	for range 100 {
 		page := mustQuery(t, service, queryStatus("pending"))
-		if len(page.Documents) > 1 || (len(page.Documents) == 1 && string(page.Documents[0].Body) != pending) {
+		if len(page.Documents) > 1 || (len(page.Documents) == 1 && !proto.Equal(documenttest.Fields(page.Documents[0]), documenttest.Object(pending))) {
 			t.Errorf("query mixed index and document versions: %+v", page)
 		}
 	}
@@ -491,13 +509,13 @@ func closeIndexedTestStore(t testing.TB, store *Store) {
 	}
 }
 
-func mustApply(t testing.TB, service *document.Service, ops ...document.Operation) []document.Revision {
+func mustApply(t testing.TB, service *document.Service, ops ...document.Operation) []document.UpdateTime {
 	t.Helper()
-	revisions, err := service.Apply(t.Context(), ops)
+	updateTimes, err := service.Apply(t.Context(), ops)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return revisions
+	return updateTimes
 }
 
 func mustQuery(t testing.TB, service *document.Service, query document.Query) document.Page {
@@ -514,15 +532,21 @@ func requireIndexedIDs(t *testing.T, service *document.Service, q document.Query
 	page := mustQuery(t, service, q)
 	var got []string
 	for _, doc := range page.Documents {
-		got = append(got, doc.Key.ID)
+		got = append(got, doc.GetKey().GetId())
 	}
 	if !slices.Equal(got, want) || page.NextToken != "" {
 		t.Fatalf("Query(%v) = %v, want %v", q.EqualPrefix, got, want)
 	}
 }
 
-func replaceDocument(doc document.Document, body string) document.Operation {
-	return document.Operation{Key: doc.Key, Kind: document.PutIfRevisionMatches, Expected: doc.Revision, Body: []byte(body)}
+func replaceDocument(t testing.TB, doc *document.Document, body string) document.Operation {
+	t.Helper()
+	return document.Operation{
+		Key:          document.KeyFromProto(doc.GetKey()),
+		Kind:         document.Put,
+		Precondition: matchingUpdateTime(readDocumentTime(t, doc.GetUpdateTime())),
+		Body:         documenttest.Object(body),
+	}
 }
 
 func indexCount(t *testing.T, ctx context.Context, db *tarp.DB, idx readyIndex) int {

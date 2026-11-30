@@ -2,7 +2,7 @@ package tarpstore
 
 import (
 	"context"
-	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"iter"
@@ -11,15 +11,20 @@ import (
 	"sync/atomic"
 	"time"
 
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
-	documentPrefix = 1
-	recordVersion  = 1
-	recordHeader   = 1 + document.RevisionBytes
+	documentPrefix         = 1
+	encodedTimeSize        = 8
+	maxDocumentRecordBytes = document.MaxBodyBytes + document.MaxCollectionBytes + document.MaxIDBytes + 64
+	initialUpdateTime      = document.MinUpdateTime - 1
 )
+
+var updateTimeKey = []byte{0, 1}
 
 type ApplyObserver interface {
 	ObserveApplyWait(time.Duration)
@@ -28,10 +33,14 @@ type ApplyObserver interface {
 }
 
 type Store struct {
-	db       *tarp.DB
-	dir      string
-	apply    func(*tarp.WriteBatch) error
-	observer ApplyObserver
+	db        *tarp.DB
+	documents tarp.View[[]byte, *document.Document]
+	dir       string
+	apply     func(*tarp.WriteBatch) error
+	observer  ApplyObserver
+	now       func() time.Time
+
+	lastUpdateTime document.UpdateTime // Protected by mutation.
 
 	indexMu          sync.RWMutex
 	indexes          indexCatalog
@@ -52,15 +61,26 @@ func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, obser
 }
 
 func newStore(ctx context.Context, db *tarp.DB, dir string, observer ApplyObserver) (*Store, error) {
+	documents, err := tarp.Bind[[]byte, *document.Document](db, tarp.BytesCodec{}, documentCodec{})
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	lastUpdateTime, err := readLastUpdateTime(ctx, db)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	indexes, err := readIndexCatalog(ctx, db)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &Store{
 		db:               db,
+		documents:        documents,
 		dir:              dir,
 		apply:            db.Apply,
 		observer:         observer,
+		now:              time.Now,
+		lastUpdateTime:   lastUpdateTime,
 		indexes:          indexes,
 		indexDefinitions: indexes.definitions(),
 		mutation:         make(chan struct{}, 1),
@@ -95,26 +115,55 @@ func (s *Store) fence() {
 	}
 }
 
-func (s *Store) Get(ctx context.Context, key document.Key) (document.Document, error) {
+func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, error) {
 	if s.Fenced() {
-		return document.Document{}, document.ErrUnavailable
+		return nil, document.ErrUnavailable
 	}
-	return s.lookup(ctx, key)
+	return s.readDocument(ctx, key, storageKey(key))
 }
 
-func (s *Store) lookup(ctx context.Context, key document.Key) (document.Document, error) {
-	raw, err := s.db.GetContext(ctx, storageKey(key))
+func (s *Store) BatchGet(ctx context.Context, keys []document.Key) ([]document.LookupResult, error) {
+	snapshot, err := s.readSnapshot(ctx)
 	if err != nil {
-		return document.Document{}, s.storageError(err)
+		return nil, err
 	}
-	return decode(key, raw)
+	defer snapshot.Close()
+
+	results := make([]document.LookupResult, len(keys))
+	for i, key := range keys {
+		results[i].Key = key
+		doc, err := snapshot.GetContext(ctx, storageKey(key))
+		if errors.Is(err, tarp.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, s.storageError(err)
+		}
+		if err := validateDocumentIdentity(key, doc); err != nil {
+			return nil, err
+		}
+		results[i].Document = doc
+		results[i].Found = true
+	}
+	return results, nil
 }
 
-func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[document.Document, error] {
-	return func(yield func(document.Document, error) bool) {
+func (s *Store) readDocument(ctx context.Context, key document.Key, encodedKey []byte) (*document.Document, error) {
+	doc, err := s.documents.GetContext(ctx, encodedKey)
+	if err != nil {
+		return nil, s.storageError(err)
+	}
+	if err := validateDocumentIdentity(key, doc); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[*document.Document, error] {
+	return func(yield func(*document.Document, error) bool) {
 		snapshot, err := s.readSnapshot(ctx)
 		if err != nil {
-			yield(document.Document{}, err)
+			yield(nil, err)
 			return
 		}
 		defer snapshot.Close()
@@ -129,33 +178,36 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 
 		for entry, err := range snapshot.ScanRange(ctx, lower, upper) {
 			if err != nil {
-				yield(document.Document{}, s.storageError(err))
+				yield(nil, s.storageError(err))
 				return
 			}
 			key := document.Key{Collection: collection, ID: string(entry.Key[len(prefix):])}
-			doc, err := decode(key, entry.Value)
-			if !yield(doc, err) || err != nil {
+			if err := validateDocumentIdentity(key, entry.Value); err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yield(entry.Value, nil) {
 				return
 			}
 		}
 	}
 }
 
-func (s *Store) readSnapshot(ctx context.Context) (*tarp.Snapshot, error) {
+func (s *Store) readSnapshot(ctx context.Context) (*tarp.TypedSnapshot[[]byte, *document.Document], error) {
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	snapshot, err := s.db.Snapshot()
+	snapshot, err := s.documents.Snapshot()
 	if err != nil {
 		return nil, s.storageError(err)
 	}
 	return snapshot, nil
 }
 
-func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
+func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.UpdateTime, error) {
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
@@ -169,43 +221,75 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 	defer s.releaseMutation()
 
+	// The document values, indexes, and timestamp high-water use different
+	// encodings but must publish in one Tarp commit.
 	var batch tarp.WriteBatch
 	var pendingErr error
-	revisions := make([]document.Revision, 0, len(operations))
+	var batchUpdateTime document.UpdateTime
+	updateTimes := make([]document.UpdateTime, 0, len(operations))
 	for _, op := range operations {
-		current, err := s.lookup(ctx, op.Key)
+		key := storageKey(op.Key)
+		current, err := s.readDocument(ctx, op.Key, key)
+		exists := err == nil
 		if err != nil && !errors.Is(err, document.ErrNotFound) {
 			return nil, err
 		}
-		if err := op.Check(current.Revision, err == nil); err != nil {
+		var createTime, currentUpdateTime document.UpdateTime
+		if exists {
+			createTime = document.UpdateTime(current.GetCreateTime().AsTime().UnixMicro())
+			currentUpdateTime = document.UpdateTime(current.GetUpdateTime().AsTime().UnixMicro())
+		}
+		if err := op.Check(currentUpdateTime, exists); err != nil {
 			return nil, err
 		}
-		if op.Kind == document.CheckRevision {
+		if op.Kind == document.Check || op.Kind == document.Delete && !exists {
 			continue
+		}
+		var previous *flashlightv1.MapValue
+		if exists {
+			previous = &flashlightv1.MapValue{Fields: current.GetFields()}
 		}
 		newBody := op.Body
 		if op.Kind == document.Delete {
 			newBody = nil
+		} else if op.UpdateMask != nil {
+			newBody, err = mergeDocumentBody(op, previous)
+			if err != nil {
+				return nil, err
+			}
 		}
-		if err := s.addIndexChanges(ctx, &batch, op.Key, current.Body, newBody, &pendingErr); err != nil {
+		if err := s.addIndexChanges(ctx, &batch, op.Key, previous, newBody, &pendingErr); err != nil {
 			return nil, err
 		}
 
-		key := storageKey(op.Key)
 		if op.Kind == document.Delete {
 			batch.Delete(key)
 			continue
 		}
-		var revision document.Revision
-		rand.Read(revision[:])
-		batch.Put(key, encode(revision, op.Body))
-		revisions = append(revisions, revision)
+		if len(updateTimes) == 0 {
+			batchUpdateTime, err = s.nextUpdateTime()
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !exists {
+			createTime = batchUpdateTime
+		}
+		record, err := encode(op.Key, createTime, batchUpdateTime, newBody)
+		if err != nil {
+			return nil, err
+		}
+		batch.Put(key, record)
+		updateTimes = append(updateTimes, batchUpdateTime)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if batch.Len() == 0 {
-		return revisions, nil
+		return updateTimes, nil
+	}
+	if len(updateTimes) > 0 {
+		batch.Put(updateTimeKey, encodeUpdateTime(batchUpdateTime))
 	}
 
 	commitStarted := time.Now()
@@ -231,15 +315,29 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 	switch outcome {
 	case tarp.Committed:
+		if len(updateTimes) > 0 {
+			s.lastUpdateTime = batchUpdateTime
+		}
 		if pendingErr != nil {
 			s.pendingIndex.err = pendingErr
 		}
-		return revisions, nil
+		return updateTimes, nil
 	case tarp.Unknown:
 		return nil, document.ErrUnknownCommit
 	default:
 		return nil, s.storageError(err)
 	}
+}
+
+func mergeDocumentBody(op document.Operation, previous *flashlightv1.MapValue) (*flashlightv1.MapValue, error) {
+	merged, err := op.UpdateMask.Merge(previous, op.Body)
+	if err != nil {
+		return nil, err
+	}
+	if err := document.ValidateBody(merged); err != nil {
+		return nil, fmt.Errorf("invalid merged document body: %w", err)
+	}
+	return merged, nil
 }
 
 func (s *Store) acquireMutation(ctx context.Context) error {
@@ -273,23 +371,93 @@ func storageKey(key document.Key) []byte {
 	return append(collectionPrefix(key.Collection), key.ID...)
 }
 
-func encode(revision document.Revision, body []byte) []byte {
-	record := make([]byte, recordHeader+len(body))
-	record[0] = recordVersion
-	copy(record[1:recordHeader], revision[:])
-	copy(record[recordHeader:], body)
-	return record
+func (s *Store) nextUpdateTime() (document.UpdateTime, error) {
+	now := s.now().UTC()
+	if now.Year() < 1 || now.Year() > 9999 {
+		return 0, fmt.Errorf("clock is outside the supported timestamp range: %w", document.ErrUnavailable)
+	}
+	if s.lastUpdateTime == document.MaxUpdateTime {
+		return 0, fmt.Errorf("database update time exhausted: %w", document.ErrResourceLimit)
+	}
+	return max(document.UpdateTime(now.UnixMicro()), s.lastUpdateTime+1), nil
 }
 
-func decode(key document.Key, record []byte) (document.Document, error) {
-	if len(record) <= recordHeader || len(record) > recordHeader+document.MaxBodyBytes || record[0] != recordVersion {
-		return document.Document{}, errors.New("invalid stored document record")
+func encodeUpdateTime(updateTime document.UpdateTime) []byte {
+	return binary.BigEndian.AppendUint64(nil, uint64(updateTime))
+}
+
+func readLastUpdateTime(ctx context.Context, db *tarp.DB) (document.UpdateTime, error) {
+	raw, err := db.GetContext(ctx, updateTimeKey)
+	if errors.Is(err, tarp.ErrNotFound) {
+		// The first Put persists the clock with the document in one batch.
+		return initialUpdateTime, nil
 	}
-	return document.Document{
-		Key:      key,
-		Revision: document.Revision(record[1:recordHeader]),
-		Body:     record[recordHeader:],
-	}, nil
+	if err != nil {
+		return 0, fmt.Errorf("read database update time: %w", err)
+	}
+	if len(raw) != encodedTimeSize {
+		return 0, errors.New("invalid stored database update time")
+	}
+	value := document.UpdateTime(binary.BigEndian.Uint64(raw))
+	if !value.Valid() {
+		return 0, errors.New("invalid stored database update time")
+	}
+	return value, nil
+}
+
+func encode(key document.Key, createTime, updateTime document.UpdateTime, body *flashlightv1.MapValue) ([]byte, error) {
+	return (documentCodec{}).Encode(&document.Document{
+		Key:        &flashlightv1.DocumentKey{Collection: key.Collection, Id: key.ID},
+		Fields:     body.GetFields(),
+		CreateTime: createTime.Proto(),
+		UpdateTime: updateTime.Proto(),
+	})
+}
+
+var errInvalidDocumentRecord = errors.New("invalid stored document")
+
+type documentCodec struct{}
+
+func (documentCodec) Encode(doc *document.Document) ([]byte, error) {
+	if err := validateDocumentValue(doc); err != nil {
+		return nil, err
+	}
+	return proto.Marshal(doc)
+}
+
+func (documentCodec) Decode(data []byte) (*document.Document, error) {
+	if len(data) == 0 || len(data) > maxDocumentRecordBytes {
+		return nil, errInvalidDocumentRecord
+	}
+	doc := &document.Document{}
+	// Each nested map adds an outer message, a map entry, and the Value.
+	options := proto.UnmarshalOptions{RecursionLimit: 3*document.MaxValueDepth + 4}
+	if err := options.Unmarshal(data, doc); err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalidDocumentRecord, err)
+	}
+	if err := validateDocumentValue(doc); err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalidDocumentRecord, err)
+	}
+	return doc, nil
+}
+
+func validateDocumentValue(doc *document.Document) error {
+	if !document.KeyFromProto(doc.GetKey()).Valid() {
+		return document.ErrInvalidArgument
+	}
+	createTime, createErr := document.ParseUpdateTime(doc.GetCreateTime())
+	updateTime, updateErr := document.ParseUpdateTime(doc.GetUpdateTime())
+	if createErr != nil || updateErr != nil || createTime > updateTime {
+		return document.ErrInvalidArgument
+	}
+	return document.ValidateBody(&flashlightv1.MapValue{Fields: doc.GetFields()})
+}
+
+func validateDocumentIdentity(key document.Key, doc *document.Document) error {
+	if document.KeyFromProto(doc.GetKey()) != key {
+		return errInvalidDocumentRecord
+	}
+	return nil
 }
 
 func (s *Store) storageError(err error) error {
@@ -297,6 +465,8 @@ func (s *Store) storageError(err error) error {
 	case errors.Is(err, tarp.ErrUnhealthy):
 		s.fence()
 		return document.ErrUnavailable
+	case errors.Is(err, errInvalidDocumentRecord):
+		return err
 	case errors.Is(err, tarp.ErrNotFound):
 		return document.ErrNotFound
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

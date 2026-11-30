@@ -2,6 +2,8 @@
 
 Flashlight reads settings from the process environment at startup. Run the Server and recovery tools without command-line arguments. The Go configuration schema lives in [`server/internal/config`](../server/internal/config).
 
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Environment settings, defaults, and command behavior can change. Use the configuration reference for the image or binary you run.
+
 Each binary reads the settings it uses. Omit optional values to use their default. An explicitly empty value is invalid. Text settings preserve their exact value and require at least one non-whitespace character. Durations use Go syntax such as `500ms`, `20s`, or `1m30s`. Byte sizes and counts are base-10 integers without unit suffixes. Lists use JSON arrays.
 
 The Docker image starts `flashlight` by default and sets `FLASHLIGHT_DATA_DIR=/data/db` and the listener, HTTP, and Tarp defaults shown below. Use Docker's `--env` or `--env-file` options before the image name to override a setting. Mount TLS files separately and give the container's UID and GID `65532` read access to them.

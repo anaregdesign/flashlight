@@ -2,6 +2,8 @@
 
 Enable mutual TLS on the Flashlight listener with a server certificate and key, a client CA bundle, and at least one application identity. Use server and client certificates from your deployment PKI. A connection requires a client certificate valid for TLS client authentication. Flashlight checks the verified leaf certificate for a URI Subject Alternative Name (SAN) that exactly matches a configured identity.
 
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** TLS settings, identity rules, and RPC contracts can change. Use the setup instructions for the deployed release.
+
 The client CA bundle contains one or more PEM CA certificates. Use client trust anchors whose issuance policy restricts each URI SAN to its intended workload. Give each service instance its own certificate and private key. Instances of the same service can use the same URI SAN.
 
 - Set `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` to a JSON array of service identities allowed to use the Document API.
@@ -10,7 +12,7 @@ The client CA bundle contains one or more PEM CA certificates. Use client trust 
 
 ## Server container
 
-Build the image from the `main` branch. Initialize the named volume once, then reuse it on each start.
+Build the image from the `main` branch. Initialize a named volume and reuse it for subsequent starts of the same image.
 
 ```sh
 docker build --tag flashlight:local .

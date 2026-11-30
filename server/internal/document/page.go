@@ -5,20 +5,22 @@ const (
 	MaxPageSize     = 100
 )
 
-// PageBudget reports whether a page may hold the given total of document body
-// bytes. An adapter can provide a budget for its response format.
-type PageBudget func(totalBodyBytes int) bool
-
-type Page struct {
-	Documents []Document
-	NextToken string
-
-	limit     uint32
-	budget    PageBudget
-	bodyBytes int
+// PageBudget accounts for the bytes a document adds to a transport response.
+type PageBudget struct {
+	Limit int
+	Size  func(*Document) (int, error)
 }
 
-func newPage(size uint32, budget PageBudget) (Page, error) {
+type Page struct {
+	Documents []*Document
+	NextToken string
+
+	limit        uint32
+	budget       *PageBudget
+	encodedBytes int
+}
+
+func newPage(size uint32, budget *PageBudget) (Page, error) {
 	if size > MaxPageSize {
 		return Page{}, ErrResourceLimit
 	}
@@ -35,19 +37,23 @@ func (p *Page) Full() bool {
 
 // Add appends the document if both budgets allow it. If even the first result
 // does not fit, it returns an error because a continuation could not advance.
-func (p *Page) Add(doc Document) (bool, error) {
+func (p *Page) Add(doc *Document) (bool, error) {
 	if p.Full() {
 		return false, nil
 	}
-	bodyBytes := p.bodyBytes + len(doc.Body)
-	if p.budget != nil && !p.budget(bodyBytes) {
-		if len(p.Documents) == 0 {
-			return false, ErrResourceLimit
+	if p.budget != nil {
+		size, err := p.budget.Size(doc)
+		if err != nil {
+			return false, err
 		}
-		return false, nil
+		if size > p.budget.Limit-p.encodedBytes {
+			if len(p.Documents) == 0 {
+				return false, ErrResourceLimit
+			}
+			return false, nil
+		}
+		p.encodedBytes += size
 	}
-
 	p.Documents = append(p.Documents, doc)
-	p.bodyBytes = bodyBytes
 	return true, nil
 }

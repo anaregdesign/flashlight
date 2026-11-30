@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	MaxIndexNameBytes   = 64
-	MaxIndexes          = 8
-	MaxIndexFields      = 4
-	MaxIndexStringBytes = 1024
-	MaxFieldPathBytes   = 1024
+	MaxIndexNameBytes    = 64
+	MaxIndexes           = 8
+	MaxIndexFields       = 4
+	MaxIndexStringBytes  = 1024
+	MaxIndexDecimalBytes = 1024
+	MaxFieldPathBytes    = 1024
 )
 
 var ErrIndexNotReady = errors.New("index is not ready")
@@ -21,9 +22,25 @@ var ErrIndexNotReady = errors.New("index is not ready")
 type FieldType string
 
 const (
-	StringField FieldType = "string"
-	Int64Field  FieldType = "int64"
+	StringField    FieldType = "string"
+	Int64Field     FieldType = "int64"
+	Uint64Field    FieldType = "uint64"
+	DoubleField    FieldType = "double"
+	BoolField      FieldType = "bool"
+	DateField      FieldType = "date"
+	TimestampField FieldType = "timestamp"
+	DecimalField   FieldType = "decimal"
+	NullField      FieldType = "null"
 )
+
+func (t FieldType) valid() bool {
+	switch t {
+	case StringField, Int64Field, Uint64Field, DoubleField, BoolField, DateField, TimestampField, DecimalField, NullField:
+		return true
+	default:
+		return false
+	}
+}
 
 type IndexField struct {
 	Path []string  `json:"path"`
@@ -44,8 +61,7 @@ func (d IndexDefinition) Validate() error {
 		return fmt.Errorf("index must have 1 to %d fields: %w", MaxIndexFields, ErrInvalidArgument)
 	}
 	for i, field := range d.Fields {
-		if len(field.Path) == 0 || len(field.Path) > MaxJSONDepth ||
-			(field.Type != StringField && field.Type != Int64Field) {
+		if len(field.Path) == 0 || len(field.Path) > MaxValueDepth || !field.Type.valid() {
 			return fmt.Errorf("invalid index field %d: %w", i+1, ErrInvalidArgument)
 		}
 		pathBytes := 0
@@ -77,27 +93,6 @@ func ValidateIndexName(collection, index string) error {
 	return nil
 }
 
-type Scalar struct {
-	Type   FieldType
-	String string
-	Int64  int64
-}
-
-func (s Scalar) Validate(field FieldType) error {
-	if s.Type != field {
-		return fmt.Errorf("expected %s query operand: %w", field, ErrInvalidArgument)
-	}
-	if field == StringField {
-		if !utf8.ValidString(s.String) {
-			return ErrInvalidArgument
-		}
-		if len(s.String) > MaxIndexStringBytes {
-			return fmt.Errorf("query operand exceeds %d string bytes: %w", MaxIndexStringBytes, ErrResourceLimit)
-		}
-	}
-	return nil
-}
-
 type QueryRange struct {
 	Lower *Scalar
 	Upper *Scalar
@@ -112,7 +107,7 @@ type Query struct {
 	PageToken   string
 }
 
-func (s *Service) Query(ctx context.Context, query Query, budget PageBudget) (Page, error) {
+func (s *Service) Query(ctx context.Context, query Query, budget *PageBudget) (Page, error) {
 	if err := ValidateIndexName(query.Collection, query.Index); err != nil {
 		return Page{}, err
 	}

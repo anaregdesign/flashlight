@@ -12,7 +12,6 @@ permissions:
 
 env:
   GOTOOLCHAIN: local
-  GOWORK: 'off'
 
 jobs:
   verify:
@@ -42,6 +41,8 @@ jobs:
 
       - name: Check Protobuf and generated Go files
         working-directory: pb
+        env:
+          GOWORK: "off"
         run: |
           buf lint
           buf format --diff --exit-code
@@ -55,15 +56,17 @@ jobs:
       - name: Check server module
         working-directory: server
         run: |
-          go mod tidy -diff
+          GOWORK=off go mod tidy -diff
           go vet ./...
           go test -race ./...
           go build ./...
 
       - name: Check standalone Protobuf module
         working-directory: pb
+        env:
+          GOWORK: "off"
         run: |
-          go mod tidy -diff
+          GOWORK=off go mod tidy -diff
           go vet ./...
           go test ./...
           go build ./...
@@ -71,7 +74,7 @@ jobs:
       - name: Check SDK module
         working-directory: sdk
         run: |
-          go mod tidy -diff
+          GOWORK=off go mod tidy -diff
           go vet ./...
           go test ./...
           go build ./...

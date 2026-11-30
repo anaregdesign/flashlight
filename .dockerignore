@@ -1,4 +1,10 @@
 *
 !LICENSE
+!go.work
+!pb/
+!pb/**
+!sdk/
+!sdk/go.mod
+!sdk/go.sum
 !server/
 !server/**

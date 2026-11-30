@@ -35,6 +35,9 @@ const (
 const (
 	// DocumentServiceGetProcedure is the fully-qualified name of the DocumentService's Get RPC.
 	DocumentServiceGetProcedure = "/flashlight.v1.DocumentService/Get"
+	// DocumentServiceBatchGetProcedure is the fully-qualified name of the DocumentService's BatchGet
+	// RPC.
+	DocumentServiceBatchGetProcedure = "/flashlight.v1.DocumentService/BatchGet"
 	// DocumentServiceListProcedure is the fully-qualified name of the DocumentService's List RPC.
 	DocumentServiceListProcedure = "/flashlight.v1.DocumentService/List"
 	// DocumentServiceQueryProcedure is the fully-qualified name of the DocumentService's Query RPC.
@@ -46,6 +49,7 @@ const (
 // DocumentServiceClient is a client for the flashlight.v1.DocumentService service.
 type DocumentServiceClient interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
+	BatchGet(context.Context, *connect.Request[v1.BatchGetRequest]) (*connect.Response[v1.BatchGetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
@@ -66,6 +70,12 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+DocumentServiceGetProcedure,
 			connect.WithSchema(documentServiceMethods.ByName("Get")),
+			connect.WithClientOptions(opts...),
+		),
+		batchGet: connect.NewClient[v1.BatchGetRequest, v1.BatchGetResponse](
+			httpClient,
+			baseURL+DocumentServiceBatchGetProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("BatchGet")),
 			connect.WithClientOptions(opts...),
 		),
 		list: connect.NewClient[v1.ListRequest, v1.ListResponse](
@@ -91,15 +101,21 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // documentServiceClient implements DocumentServiceClient.
 type documentServiceClient struct {
-	get   *connect.Client[v1.GetRequest, v1.GetResponse]
-	list  *connect.Client[v1.ListRequest, v1.ListResponse]
-	query *connect.Client[v1.QueryRequest, v1.QueryResponse]
-	apply *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
+	get      *connect.Client[v1.GetRequest, v1.GetResponse]
+	batchGet *connect.Client[v1.BatchGetRequest, v1.BatchGetResponse]
+	list     *connect.Client[v1.ListRequest, v1.ListResponse]
+	query    *connect.Client[v1.QueryRequest, v1.QueryResponse]
+	apply    *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
 }
 
 // Get calls flashlight.v1.DocumentService.Get.
 func (c *documentServiceClient) Get(ctx context.Context, req *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error) {
 	return c.get.CallUnary(ctx, req)
+}
+
+// BatchGet calls flashlight.v1.DocumentService.BatchGet.
+func (c *documentServiceClient) BatchGet(ctx context.Context, req *connect.Request[v1.BatchGetRequest]) (*connect.Response[v1.BatchGetResponse], error) {
+	return c.batchGet.CallUnary(ctx, req)
 }
 
 // List calls flashlight.v1.DocumentService.List.
@@ -120,6 +136,7 @@ func (c *documentServiceClient) Apply(ctx context.Context, req *connect.Request[
 // DocumentServiceHandler is an implementation of the flashlight.v1.DocumentService service.
 type DocumentServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
+	BatchGet(context.Context, *connect.Request[v1.BatchGetRequest]) (*connect.Response[v1.BatchGetResponse], error)
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
@@ -136,6 +153,12 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		DocumentServiceGetProcedure,
 		svc.Get,
 		connect.WithSchema(documentServiceMethods.ByName("Get")),
+		connect.WithHandlerOptions(opts...),
+	)
+	documentServiceBatchGetHandler := connect.NewUnaryHandler(
+		DocumentServiceBatchGetProcedure,
+		svc.BatchGet,
+		connect.WithSchema(documentServiceMethods.ByName("BatchGet")),
 		connect.WithHandlerOptions(opts...),
 	)
 	documentServiceListHandler := connect.NewUnaryHandler(
@@ -160,6 +183,8 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case DocumentServiceGetProcedure:
 			documentServiceGetHandler.ServeHTTP(w, r)
+		case DocumentServiceBatchGetProcedure:
+			documentServiceBatchGetHandler.ServeHTTP(w, r)
 		case DocumentServiceListProcedure:
 			documentServiceListHandler.ServeHTTP(w, r)
 		case DocumentServiceQueryProcedure:
@@ -177,6 +202,10 @@ type UnimplementedDocumentServiceHandler struct{}
 
 func (UnimplementedDocumentServiceHandler) Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Get is not implemented"))
+}
+
+func (UnimplementedDocumentServiceHandler) BatchGet(context.Context, *connect.Request[v1.BatchGetRequest]) (*connect.Response[v1.BatchGetResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.BatchGet is not implemented"))
 }
 
 func (UnimplementedDocumentServiceHandler) List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error) {

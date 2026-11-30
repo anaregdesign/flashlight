@@ -28,6 +28,13 @@ const (
 	IndexFieldType_INDEX_FIELD_TYPE_UNSPECIFIED IndexFieldType = 0
 	IndexFieldType_INDEX_FIELD_TYPE_STRING      IndexFieldType = 1
 	IndexFieldType_INDEX_FIELD_TYPE_INT64       IndexFieldType = 2
+	IndexFieldType_INDEX_FIELD_TYPE_BOOL        IndexFieldType = 3
+	IndexFieldType_INDEX_FIELD_TYPE_UINT64      IndexFieldType = 4
+	IndexFieldType_INDEX_FIELD_TYPE_DOUBLE      IndexFieldType = 5
+	IndexFieldType_INDEX_FIELD_TYPE_DECIMAL     IndexFieldType = 6
+	IndexFieldType_INDEX_FIELD_TYPE_DATE        IndexFieldType = 7
+	IndexFieldType_INDEX_FIELD_TYPE_TIMESTAMP   IndexFieldType = 8
+	IndexFieldType_INDEX_FIELD_TYPE_NULL        IndexFieldType = 9
 )
 
 // Enum value maps for IndexFieldType.
@@ -36,11 +43,25 @@ var (
 		0: "INDEX_FIELD_TYPE_UNSPECIFIED",
 		1: "INDEX_FIELD_TYPE_STRING",
 		2: "INDEX_FIELD_TYPE_INT64",
+		3: "INDEX_FIELD_TYPE_BOOL",
+		4: "INDEX_FIELD_TYPE_UINT64",
+		5: "INDEX_FIELD_TYPE_DOUBLE",
+		6: "INDEX_FIELD_TYPE_DECIMAL",
+		7: "INDEX_FIELD_TYPE_DATE",
+		8: "INDEX_FIELD_TYPE_TIMESTAMP",
+		9: "INDEX_FIELD_TYPE_NULL",
 	}
 	IndexFieldType_value = map[string]int32{
 		"INDEX_FIELD_TYPE_UNSPECIFIED": 0,
 		"INDEX_FIELD_TYPE_STRING":      1,
 		"INDEX_FIELD_TYPE_INT64":       2,
+		"INDEX_FIELD_TYPE_BOOL":        3,
+		"INDEX_FIELD_TYPE_UINT64":      4,
+		"INDEX_FIELD_TYPE_DOUBLE":      5,
+		"INDEX_FIELD_TYPE_DECIMAL":     6,
+		"INDEX_FIELD_TYPE_DATE":        7,
+		"INDEX_FIELD_TYPE_TIMESTAMP":   8,
+		"INDEX_FIELD_TYPE_NULL":        9,
 	}
 )
 
@@ -1852,11 +1873,18 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"\x06result\"t\n" +
 	"\x10CompactionResult\x12%\n" +
 	"\x0eunlinked_bytes\x18\x01 \x01(\x03R\runlinkedBytes\x129\n" +
-	"\x19pinned_retired_data_bytes\x18\x02 \x01(\x03R\x16pinnedRetiredDataBytes*k\n" +
+	"\x19pinned_retired_data_bytes\x18\x02 \x01(\x03R\x16pinnedRetiredDataBytes*\xb4\x02\n" +
 	"\x0eIndexFieldType\x12 \n" +
 	"\x1cINDEX_FIELD_TYPE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17INDEX_FIELD_TYPE_STRING\x10\x01\x12\x1a\n" +
-	"\x16INDEX_FIELD_TYPE_INT64\x10\x02*\xed\x01\n" +
+	"\x16INDEX_FIELD_TYPE_INT64\x10\x02\x12\x19\n" +
+	"\x15INDEX_FIELD_TYPE_BOOL\x10\x03\x12\x1b\n" +
+	"\x17INDEX_FIELD_TYPE_UINT64\x10\x04\x12\x1b\n" +
+	"\x17INDEX_FIELD_TYPE_DOUBLE\x10\x05\x12\x1c\n" +
+	"\x18INDEX_FIELD_TYPE_DECIMAL\x10\x06\x12\x19\n" +
+	"\x15INDEX_FIELD_TYPE_DATE\x10\a\x12\x1e\n" +
+	"\x1aINDEX_FIELD_TYPE_TIMESTAMP\x10\b\x12\x19\n" +
+	"\x15INDEX_FIELD_TYPE_NULL\x10\t*\xed\x01\n" +
 	"\rOperationKind\x12\x1e\n" +
 	"\x1aOPERATION_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_KIND_BACKUP\x10\x01\x12 \n" +

@@ -2,6 +2,8 @@
 
 The [database specification](database-design.md) defines the contract. Track the work and its acceptance criteria in GitHub Issues.
 
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Verify the current API, SDK, and storage design against the acceptance criteria for that release.
+
 | Order | Issue | Verification |
 | --- | --- | --- |
 | 1 | [Document API and SDK](https://github.com/anaregdesign/flashlight/issues/8) | Verify `Get`, `List`, `Put`, `Delete`, and `Apply` through the SDK and Connect. |

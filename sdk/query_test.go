@@ -10,16 +10,18 @@ import (
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestQueryOverConnect(t *testing.T) {
 	request := &pb.QueryRequest{
 		Collection: "orders", Index: "by_status_and_date", PageSize: 1, PageToken: "page-one",
+		Select:      &pb.DocumentMask{FieldPaths: []string{"customer.name"}},
 		EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "pending"}}},
-		NextRange:   &pb.Range{Lower: &pb.Scalar{Value: &pb.Scalar_Int64Value{Int64Value: 9007199254740993}}},
+		NextRange:   &pb.Range{Lower: &pb.Scalar{Value: &pb.Scalar_IntegerValue{IntegerValue: 9007199254740993}}},
 	}
 	want := &pb.QueryResponse{
-		Documents:     []*pb.Document{{Key: &pb.DocumentKey{Collection: "orders", Id: "order-two"}, JsonBody: []byte(`{}`), Revision: []byte("0123456789abcdef")}},
+		Documents:     []*pb.Document{{Key: &pb.DocumentKey{Collection: "orders", Id: "order-two"}, CreateTime: timestamppb.New(testTime(0)), UpdateTime: timestamppb.New(testTime(1))}},
 		NextPageToken: "page-two",
 	}
 	_, handler := flashlightv1connect.NewDocumentServiceHandler(queryServer{
@@ -33,8 +35,13 @@ func TestQueryOverConnect(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := sdk.NewClient(server.Client(), server.URL)
-	page, err := client.Query(t.Context(), request)
-	if err != nil || !proto.Equal(page, want) {
+	page, err := client.Query(t.Context(), sdk.Query{
+		Collection: "orders", Index: "by_status_and_date", PageSize: 1, PageToken: "page-one",
+		EqualPrefix: request.EqualPrefix, NextRange: request.NextRange, Select: sdk.DocumentMask{"customer.name"},
+	})
+	if err != nil || !matchesPage(page, &pb.ListResponse{
+		Documents: want.Documents, NextPageToken: want.NextPageToken,
+	}) {
 		t.Fatalf("Query = %v, %v, want %v", page, err, want)
 	}
 }
