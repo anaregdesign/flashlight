@@ -40,9 +40,9 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		return res.Body.String()
 	}
 
-	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"create":{"jsonBody":"e30="}}]}`
-	request(http.MethodPost, flashlightv1connect.DocumentServiceWriteProcedure, body, http.StatusOK)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceWriteProcedure, body, http.StatusConflict)
+	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"jsonBody":"e30=","ifAbsent":{}}}]}`
+	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusOK)
+	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusConflict)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{"key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
 
@@ -53,20 +53,20 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		}
 		lines := strings.Split(scrape, "\n")
 		for _, want := range []string{
-			`flashlight_rpc_requests_total{code="ok",method="Write"} 1`,
-			`flashlight_rpc_requests_total{code="already_exists",method="Write"} 1`,
+			`flashlight_rpc_requests_total{code="ok",method="Apply"} 1`,
+			`flashlight_rpc_requests_total{code="already_exists",method="Apply"} 1`,
 			`flashlight_rpc_requests_total{code="not_found",method="Get"} 1`,
-			`flashlight_rpc_duration_seconds_count{method="Write"} 2`,
-			`flashlight_rpc_in_flight{method="Write"} 0`,
-			"flashlight_write_batch_operations_sum 2",
+			`flashlight_rpc_duration_seconds_count{method="Apply"} 2`,
+			`flashlight_rpc_in_flight{method="Apply"} 0`,
+			"flashlight_apply_batch_operations_sum 2",
 			"flashlight_list_documents_returned_sum 1",
-			"flashlight_storage_write_lock_wait_seconds_count 2",
+			"flashlight_storage_apply_lock_wait_seconds_count 2",
 			"flashlight_storage_commit_duration_seconds_count 1",
 			`flashlight_storage_commit_outcomes_total{outcome="committed"} 1`,
 			`flashlight_storage_commit_outcomes_total{outcome="unknown"} 0`,
 			"tarp_live_keys 1",
-			"tarp_write_commits_total 1",
-			"tarp_written_records_total 1",
+			"tarp_apply_commits_total 1",
+			"tarp_applied_records_total 1",
 			"tarp_compaction_last_error 0",
 		} {
 			if !slices.Contains(lines, want) {

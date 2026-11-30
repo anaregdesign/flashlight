@@ -4,9 +4,10 @@ go 1.26.0
 
 require (
 	connectrpc.com/connect v1.21.1
-	github.com/anaregdesign/flashlight/pb v0.0.0
+	github.com/anaregdesign/flashlight/pb v0.0.1-0.20261130054058-0ccbdec37208
 	github.com/anaregdesign/tarp v0.17.0
 	github.com/prometheus/client_golang v1.25.0
+	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -17,5 +18,4 @@ require (
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 )

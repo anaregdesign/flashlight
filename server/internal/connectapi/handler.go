@@ -48,7 +48,7 @@ func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.Li
 	return connect.NewResponse(response), nil
 }
 
-func (h *handler) Write(ctx context.Context, req *connect.Request[flashlightv1.WriteRequest]) (*connect.Response[flashlightv1.WriteResponse], error) {
+func (h *handler) Apply(ctx context.Context, req *connect.Request[flashlightv1.ApplyRequest]) (*connect.Response[flashlightv1.ApplyResponse], error) {
 	changes := req.Msg.GetOperations()
 	if len(changes) > document.MaxOperations {
 		return nil, rpcError(document.ErrResourceLimit)
@@ -62,11 +62,11 @@ func (h *handler) Write(ctx context.Context, req *connect.Request[flashlightv1.W
 		operations[i] = op
 	}
 
-	revisions, err := h.service.Write(ctx, operations)
+	revisions, err := h.service.Apply(ctx, operations)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	response := &flashlightv1.WriteResponse{Revisions: make([][]byte, len(revisions))}
+	response := &flashlightv1.ApplyResponse{Revisions: make([][]byte, len(revisions))}
 	for i := range revisions {
 		response.Revisions[i] = revisions[i][:]
 	}
@@ -85,19 +85,23 @@ func toDocument(doc document.Document) *flashlightv1.Document {
 	}
 }
 
-func fromOperation(change *flashlightv1.WriteOperation) (document.Operation, error) {
-	op := document.Operation{Key: fromKey(change.GetKey())}
+func fromOperation(operation *flashlightv1.Operation) (document.Operation, error) {
+	op := document.Operation{Key: fromKey(operation.GetKey())}
 	var expected []byte
-	switch change := change.GetChange().(type) {
-	case *flashlightv1.WriteOperation_Create:
-		op.Kind = document.Create
-		op.Body = change.Create.GetJsonBody()
-		return op, nil
-	case *flashlightv1.WriteOperation_Replace:
-		op.Kind = document.Replace
-		op.Body = change.Replace.GetJsonBody()
-		expected = change.Replace.GetExpectedRevision()
-	case *flashlightv1.WriteOperation_Delete:
+	switch change := operation.GetChange().(type) {
+	case *flashlightv1.Operation_Put:
+		op.Body = change.Put.GetJsonBody()
+		switch condition := change.Put.GetCondition().(type) {
+		case *flashlightv1.Put_IfAbsent:
+			op.Kind = document.PutIfAbsent
+			return op, nil
+		case *flashlightv1.Put_ExpectedRevision:
+			op.Kind = document.PutIfRevisionMatches
+			expected = condition.ExpectedRevision
+		default:
+			return document.Operation{}, document.ErrInvalidArgument
+		}
+	case *flashlightv1.Operation_Delete:
 		op.Kind = document.Delete
 		expected = change.Delete.GetExpectedRevision()
 	default:

@@ -67,10 +67,10 @@ var tarpMetrics = []tarpMetric{
 	newTarpMetric("tarp_missing_keys_total", "Key lookups absent from the live index since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.MissingKeyLookups)
 	}),
-	newTarpMetric("tarp_write_commits_total", "Nonempty foreground write calls published since open.", counter, func(s tarpSnapshot) float64 {
+	newTarpMetric("tarp_apply_commits_total", "Nonempty foreground batches published since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.WriteCommits)
 	}),
-	newTarpMetric("tarp_written_records_total", "Put and Delete records published since open.", counter, func(s tarpSnapshot) float64 {
+	newTarpMetric("tarp_applied_records_total", "Put and Delete records published since open.", counter, func(s tarpSnapshot) float64 {
 		return float64(s.WrittenRecords)
 	}),
 	newTarpMetric("tarp_compaction_pending_reclaim_bytes", "Estimated DATA savings in segments eligible for automatic compaction.", gauge, func(s tarpSnapshot) float64 {

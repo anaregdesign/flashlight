@@ -20,14 +20,14 @@ const (
 	recordHeader   = 1 + document.RevisionBytes
 )
 
-type WriteObserver interface {
-	ObserveWriteWait(time.Duration)
+type ApplyObserver interface {
+	ObserveApplyWait(time.Duration)
 	ObserveCommit(time.Duration, tarp.Outcome)
 }
 
 type Store struct {
 	db       *tarp.DB
-	observer WriteObserver
+	observer ApplyObserver
 
 	mu     sync.RWMutex
 	failed bool
@@ -37,7 +37,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	return OpenWithObserver(ctx, dir, nil)
 }
 
-func OpenWithObserver(ctx context.Context, dir string, observer WriteObserver) (*Store, error) {
+func OpenWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
 	db, err := tarp.OpenContext(ctx, dir, tarp.Options{IndexMode: tarp.IndexBTree})
 	if err != nil {
 		return nil, err
@@ -112,12 +112,12 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 	}
 }
 
-func (s *Store) Write(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
+func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.Revision, error) {
 	waitStarted := time.Now()
 	s.mu.Lock()
 	if s.observer != nil {
 		wait := time.Since(waitStarted)
-		defer s.observer.ObserveWriteWait(wait)
+		defer s.observer.ObserveApplyWait(wait)
 	}
 	defer s.mu.Unlock()
 	if s.failed {
