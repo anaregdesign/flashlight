@@ -297,11 +297,13 @@ func (m *Manager) start(ctx context.Context, op Operation) (Operation, error) {
 	return copyOperation(op), nil
 }
 
-func (m *Manager) Get(id string) (Operation, error) {
+func (m *Manager) Get(ctx context.Context, id string) (Operation, error) {
 	if !validID(id) {
 		return Operation{}, ErrInvalidArgument
 	}
-	m.mu.Lock()
+	if err := m.mu.LockContext(ctx); err != nil {
+		return Operation{}, err
+	}
 	defer m.mu.Unlock()
 	op, ok := m.operations[id]
 	if !ok {
@@ -310,11 +312,13 @@ func (m *Manager) Get(id string) (Operation, error) {
 	return copyOperation(op), nil
 }
 
-func (m *Manager) List(after string, limit int) ([]Operation, string, error) {
+func (m *Manager) List(ctx context.Context, after string, limit int) ([]Operation, string, error) {
 	if !validPage(after, limit) {
 		return nil, "", ErrInvalidArgument
 	}
-	m.mu.Lock()
+	if err := m.mu.LockContext(ctx); err != nil {
+		return nil, "", err
+	}
 	defer m.mu.Unlock()
 	start, end, next := page(m.operationIDs, after, limit)
 	items := make([]Operation, 0, end-start)
@@ -324,22 +328,30 @@ func (m *Manager) List(after string, limit int) ([]Operation, string, error) {
 	return items, next, nil
 }
 
-func (m *Manager) ListBackups(after string, limit int) ([]Backup, string, error) {
+func (m *Manager) ListBackups(ctx context.Context, after string, limit int) ([]Backup, string, error) {
 	if !validPage(after, limit) {
 		return nil, "", ErrInvalidArgument
 	}
-	m.mu.Lock()
+	if err := m.mu.LockContext(ctx); err != nil {
+		return nil, "", err
+	}
 	start, end, next := page(m.backupIDs, after, limit)
 	items := make([]Backup, 0, end-start)
 	for i := end - 1; i >= start; i-- {
 		items = append(items, m.backups[m.backupIDs[i]])
 	}
 	m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	if dir, err := os.Lstat(m.backupDir); err != nil || !dir.IsDir() {
 		return nil, "", ErrUnavailable
 	}
 	available := items[:0]
 	for _, item := range items {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
 		image, err := os.Lstat(filepath.Join(m.backupDir, item.ID))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -350,6 +362,9 @@ func (m *Manager) ListBackups(after string, limit int) ([]Backup, string, error)
 		if image.IsDir() {
 			available = append(available, item)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
 	}
 	return available, next, nil
 }

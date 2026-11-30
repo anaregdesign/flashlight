@@ -71,7 +71,7 @@ func waitTestOperation(t *testing.T, m *Manager, id string) Operation {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for {
-		op, err := m.Get(id)
+		op, err := m.Get(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,7 +222,7 @@ func TestMaintenanceBackupIdempotencyCatalogAndRestart(t *testing.T) {
 	if err != nil || record.Mode().Perm() != 0600 {
 		t.Fatalf("record permissions %v, %v", record, err)
 	}
-	if backups, _, err := m.ListBackups("", 1); err != nil || len(backups) != 0 {
+	if backups, _, err := m.ListBackups(t.Context(), "", 1); err != nil || len(backups) != 0 {
 		t.Fatalf("running backup was listed: %+v, %v", backups, err)
 	}
 	var wg sync.WaitGroup
@@ -248,7 +248,7 @@ func TestMaintenanceBackupIdempotencyCatalogAndRestart(t *testing.T) {
 		t.Fatalf("unexpected verified job %+v, starts %d checks %d", finished, started.Load(), checks.Load())
 	}
 	finished.Backup.Info = BackupInfo{} // a caller cannot mutate the stored outcome
-	if again, err := m.Get(first.ID); err != nil || again.Backup.Info != want {
+	if again, err := m.Get(t.Context(), first.ID); err != nil || again.Backup.Info != want {
 		t.Fatalf("backup result was mutable: %+v, %v", again, err)
 	}
 	second := startTestOperation(t, m, KindCompaction, "first", "", anotherActor)
@@ -265,22 +265,22 @@ func TestMaintenanceBackupIdempotencyCatalogAndRestart(t *testing.T) {
 	if retry.ID != first.ID || retry.State != StateSucceeded || started.Load() != 1 {
 		t.Fatalf("restart did not preserve idempotency: %+v", retry)
 	}
-	backups, next, err := m.ListBackups("", 1)
+	backups, next, err := m.ListBackups(t.Context(), "", 1)
 	if err != nil || next != "" || len(backups) != 1 || backups[0].Info != want {
 		t.Fatalf("backup catalog after restart: %+v, %q, %v", backups, next, err)
 	}
-	firstPage, cursor, err := m.List("", 1)
+	firstPage, cursor, err := m.List(t.Context(), "", 1)
 	if err != nil || len(firstPage) != 1 || firstPage[0].ID != second.ID || cursor == "" {
 		t.Fatalf("operation first page: %+v, %q, %v", firstPage, cursor, err)
 	}
-	tail, next, err := m.List(cursor, 1)
+	tail, next, err := m.List(t.Context(), cursor, 1)
 	if err != nil || len(tail) != 1 || tail[0].ID != first.ID || next != "" {
 		t.Fatalf("operation last page: %+v, %q, %v", tail, next, err)
 	}
 	if err := os.Remove(filepath.Join(dir, "backups", first.BackupID)); err != nil {
 		t.Fatal(err)
 	}
-	if backups, _, err := m.ListBackups("", 1); err != nil || len(backups) != 0 {
+	if backups, _, err := m.ListBackups(t.Context(), "", 1); err != nil || len(backups) != 0 {
 		t.Fatalf("pruned archive was still listed: %+v, %v", backups, err)
 	}
 }
@@ -368,7 +368,7 @@ func TestStoredOverlappingIndexRequestCanReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := openTestManager(t, dir, testBackend{})
-	recovered, err := m.Get(op.ID)
+	recovered, err := m.Get(t.Context(), op.ID)
 	if err != nil || recovered.State != StateSucceeded || !equalIndex(recovered.Index, &definition) {
 		t.Fatalf("stored index request after reopen: %+v, %v", recovered, err)
 	}
@@ -400,7 +400,7 @@ func TestLargestEscapedIndexRequestCanReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = openTestManager(t, dir, testBackend{})
-	result, err := m.Get(started.ID)
+	result, err := m.Get(t.Context(), started.ID)
 	if err != nil || result.State != StateSucceeded || !equalIndex(result.Index, &definition) {
 		t.Fatalf("escaped index request did not survive restart: %v", err)
 	}
@@ -441,7 +441,7 @@ func TestInterruptedBackupCanBeVerifiedWithoutReplay(t *testing.T) {
 	if err != nil || persisted.State != StateInterrupted {
 		t.Fatalf("restart result was not recorded: %+v, %v", persisted, err)
 	}
-	if backups, _, err := m.ListBackups("", 1); err != nil || len(backups) != 0 {
+	if backups, _, err := m.ListBackups(t.Context(), "", 1); err != nil || len(backups) != 0 {
 		t.Fatalf("unverified backup was listed: %+v, %v", backups, err)
 	}
 	verify := startTestOperation(t, m, KindVerifyBackup, "verify", id, actor)
@@ -456,7 +456,7 @@ func TestInterruptedBackupCanBeVerifiedWithoutReplay(t *testing.T) {
 	if result.State != StateFailed || result.ErrorCode != "operation_failed" {
 		t.Fatalf("unexpected verify failure: %+v", result)
 	}
-	if backups, _, err := m.ListBackups("", 1); err != nil || len(backups) != 0 {
+	if backups, _, err := m.ListBackups(t.Context(), "", 1); err != nil || len(backups) != 0 {
 		t.Fatalf("archive remained verified after a failed check: %+v, %v", backups, err)
 	}
 	data, err := os.ReadFile(filepath.Join(operationDir, verifyAgain.ID+".json"))
