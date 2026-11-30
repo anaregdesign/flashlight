@@ -83,6 +83,57 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 	}
 }
 
+func TestApplySendsRevisionCheckWithMutations(t *testing.T) {
+	put := &flashlightv1.Put{
+		JsonBody:  []byte(`{"active":true}`),
+		Condition: &flashlightv1.Put_IfAbsent{IfAbsent: &flashlightv1.IfAbsent{}},
+	}
+	operations := []*flashlightv1.Operation{
+		{
+			Key:    &flashlightv1.DocumentKey{Collection: "tokens", Id: "new"},
+			Change: &flashlightv1.Operation_Put{Put: put},
+		},
+		{
+			Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: "active"},
+			Change: &flashlightv1.Operation_CheckRevision{CheckRevision: &flashlightv1.CheckRevision{
+				ExpectedRevision: []byte("0123456789abcdef"),
+			}},
+		},
+		{
+			Key: &flashlightv1.DocumentKey{Collection: "grants", Id: "one-time"},
+			Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
+				ExpectedRevision: []byte("fedcba9876543210"),
+			}},
+		},
+		{
+			Key:    &flashlightv1.DocumentKey{Collection: "receipts", Id: "exchange"},
+			Change: &flashlightv1.Operation_Put{Put: put},
+		},
+	}
+	wantRequest := &flashlightv1.ApplyRequest{Operations: operations}
+	wantResponse := &flashlightv1.ApplyResponse{
+		Revisions: [][]byte{[]byte("token-revision01"), []byte("receipt-revis001")},
+	}
+	path, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+		apply: func(req *flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
+			if !proto.Equal(req, wantRequest) {
+				t.Errorf("Apply request = %v, want %v", req, wantRequest)
+			}
+			return wantResponse, nil
+		},
+	})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client := sdk.NewClient(server.Client(), server.URL)
+
+	response, err := client.Apply(t.Context(), operations...)
+	if err != nil || !proto.Equal(response, wantResponse) {
+		t.Fatalf("Apply response = %v, %v, want %v", response, err, wantResponse)
+	}
+}
+
 func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "example"}
 	body := []byte(`{"active":true}`)

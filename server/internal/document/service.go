@@ -85,6 +85,10 @@ func (s *Service) Apply(ctx context.Context, operations []Operation) ([]Revision
 			if err := validateBody(op.Body); err != nil {
 				return nil, fmt.Errorf("operation %d has an invalid body: %w", i, err)
 			}
+		case CheckRevision:
+			if len(op.Body) != 0 {
+				return nil, fmt.Errorf("operation %d has a body on a revision check: %w", i, ErrInvalidArgument)
+			}
 		case Delete:
 		default:
 			return nil, fmt.Errorf("operation %d has an invalid change: %w", i, ErrInvalidArgument)

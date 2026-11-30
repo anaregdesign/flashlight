@@ -1,7 +1,7 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/flashlight/pb v0.1.1-0.20261130083902-689f0ada5cdf h1:JrN92cqgtPVltaLboWFiVCV6Sk2mtqt+qBN+yTnIRtw=
-github.com/anaregdesign/flashlight/pb v0.1.1-0.20261130083902-689f0ada5cdf/go.mod h1:e71KcEeaja0VK1inAGDRCUOqUXqcjf0e2FvR8LLTn4k=
+github.com/anaregdesign/flashlight/pb v0.1.1-0.20261130102511-7c9badf04eca h1:NnsZ3u9L3pMbgTNubf4PN9AT1Rp0cRy4KwySNvk9YoA=
+github.com/anaregdesign/flashlight/pb v0.1.1-0.20261130102511-7c9badf04eca/go.mod h1:e71KcEeaja0VK1inAGDRCUOqUXqcjf0e2FvR8LLTn4k=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=

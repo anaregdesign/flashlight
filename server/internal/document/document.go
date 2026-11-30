@@ -52,6 +52,7 @@ const (
 	PutIfAbsent OperationKind = iota + 1
 	PutIfRevisionMatches
 	Delete
+	CheckRevision
 )
 
 type Operation struct {

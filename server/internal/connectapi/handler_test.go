@@ -95,10 +95,11 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 func TestApplyReturnsPutRevisionsInOrder(t *testing.T) {
 	client := testClient(newTestStore(t))
 	items := &flashlightv1.DocumentKey{Collection: "items", Id: "old"}
+	guard := &flashlightv1.DocumentKey{Collection: "guards", Id: "account"}
 	first := &flashlightv1.DocumentKey{Collection: "items", Id: "z"}
 	second := &flashlightv1.DocumentKey{Collection: "items2", Id: "a"}
-	oldRevision := apply(t, client, putIfAbsent(items, "{}"))[0]
-	newRevisions := apply(t, client, putIfAbsent(first, "{}"), deleteOperation(items, oldRevision), putIfAbsent(second, "{}"))
+	old := apply(t, client, putIfAbsent(items, "{}"), putIfAbsent(guard, `{"enabled":true}`))
+	newRevisions := apply(t, client, putIfAbsent(first, "{}"), deleteOperation(items, old[0]), checkRevision(guard, old[1]), putIfAbsent(second, "{}"))
 	if len(newRevisions) != 2 {
 		t.Fatalf("got %d revisions, want 2", len(newRevisions))
 	}
@@ -113,6 +114,13 @@ func TestApplyReturnsPutRevisionsInOrder(t *testing.T) {
 	}
 	_, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: items}))
 	requireCode(t, err, connect.CodeNotFound)
+	checked, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: guard}))
+	if err != nil || !bytes.Equal(checked.Msg.GetDocument().GetRevision(), old[1]) || string(checked.Msg.GetDocument().GetJsonBody()) != `{"enabled":true}` {
+		t.Fatalf("Apply changed the checked document: %v, %v", checked, err)
+	}
+	if revisions := apply(t, client, checkRevision(guard, old[1])); len(revisions) != 0 {
+		t.Fatalf("read-only Apply returned %d revisions", len(revisions))
+	}
 }
 
 func TestListCursor(t *testing.T) {
@@ -222,6 +230,8 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "doc"}
 	missing := &flashlightv1.DocumentKey{Collection: "items", Id: "missing"}
 	revision := apply(t, client, putIfAbsent(key, `{}`))[0]
+	stale := bytes.Clone(revision)
+	stale[0] ^= 1
 	withoutCondition := &flashlightv1.Operation{
 		Key:    key,
 		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{JsonBody: []byte(`{}`)}},
@@ -238,10 +248,15 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 		{"short put revision", []*flashlightv1.Operation{putIfRevisionMatches(key, revision[:15], `{}`)}, connect.CodeInvalidArgument},
 		{"missing delete revision", []*flashlightv1.Operation{deleteOperation(key, nil)}, connect.CodeInvalidArgument},
 		{"short delete revision", []*flashlightv1.Operation{deleteOperation(key, revision[:15])}, connect.CodeInvalidArgument},
+		{"missing checked revision", []*flashlightv1.Operation{checkRevision(key, nil)}, connect.CodeInvalidArgument},
+		{"short checked revision", []*flashlightv1.Operation{checkRevision(key, revision[:15])}, connect.CodeInvalidArgument},
 		{"duplicate key", []*flashlightv1.Operation{putIfRevisionMatches(key, revision, `{"changed":true}`), deleteOperation(key, revision)}, connect.CodeInvalidArgument},
+		{"duplicate key with check", []*flashlightv1.Operation{checkRevision(key, revision), deleteOperation(key, revision)}, connect.CodeInvalidArgument},
 		{"key exists", []*flashlightv1.Operation{putIfAbsent(key, `{}`)}, connect.CodeAlreadyExists},
 		{"put missing document", []*flashlightv1.Operation{putIfRevisionMatches(missing, revision, `{}`)}, connect.CodeNotFound},
 		{"delete missing document", []*flashlightv1.Operation{deleteOperation(missing, revision)}, connect.CodeNotFound},
+		{"missing checked document", []*flashlightv1.Operation{checkRevision(missing, revision)}, connect.CodeNotFound},
+		{"stale checked revision", []*flashlightv1.Operation{checkRevision(key, stale)}, connect.CodeAborted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: test.operations}))
@@ -430,6 +445,15 @@ func deleteOperation(key *flashlightv1.DocumentKey, expected []byte) *flashlight
 		Key: key,
 		Change: &flashlightv1.Operation_Delete{
 			Delete: &flashlightv1.Delete{ExpectedRevision: expected},
+		},
+	}
+}
+
+func checkRevision(key *flashlightv1.DocumentKey, expected []byte) *flashlightv1.Operation {
+	return &flashlightv1.Operation{
+		Key: key,
+		Change: &flashlightv1.Operation_CheckRevision{
+			CheckRevision: &flashlightv1.CheckRevision{ExpectedRevision: expected},
 		},
 	}
 }
