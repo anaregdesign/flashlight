@@ -75,6 +75,23 @@ Record the backup ID, committed sequence, and the exact Server image tag or dige
 
 Keep selected generations immutable and retain the operation records for audit and retry lookups. Ensure recovery operators can read the archive and its catalog while the source Server is unavailable. Before pruning a generation, confirm a separately stored copy has been independently verified, stop the Server, and confirm the generation is idle. Use the offline backup script for an offline window or an existing scheduled workflow. [Operations runbook](operations.md#scheduled-off-host-backup)
 
+From the recovery environment, use the archived operation records to list available candidates, even while the source Server is stopped. The columns contain the backup ID and last verification time. Choose the desired recovery point and verify its image before restoring it.
+
+```sh
+archive=/srv/flashlight-admin
+jq -rs '
+  map(select(.version == 1) | .operation | select(.BackupID != null))
+  | group_by(.BackupID)[] | max_by(.ID)
+  | select(.State == "succeeded" and .Backup != null)
+  | [.BackupID, .Backup.VerifiedAt] | @tsv
+' "$archive"/operations/*.json |
+  while IFS="$(printf '\t')" read -r backup_id verified_at; do
+    if [ -d "$archive/backups/$backup_id" ]; then
+      printf '%s\t%s\n' "$backup_id" "$verified_at"
+    fi
+  done
+```
+
 Run recovery from independent infrastructure with access to the archive. Select a verified generation, set `image` to its recorded Server image, and use a new volume for the restored database. The source archive is mounted read-only.
 
 ```sh
