@@ -5,11 +5,11 @@ managed:
     - file_option: go_package_prefix
       value: github.com/anaregdesign/flashlight/pb
 plugins:
-  - local: [go, run, -mod=readonly, google.golang.org/protobuf/cmd/protoc-gen-go]
+  - local: [go, -C, pb, run, -mod=readonly, google.golang.org/protobuf/cmd/protoc-gen-go]
     out: pb
     opt:
       - paths=source_relative
-  - local: [go, run, -mod=readonly, connectrpc.com/connect/cmd/protoc-gen-connect-go]
+  - local: [go, -C, pb, run, -mod=readonly, connectrpc.com/connect/cmd/protoc-gen-connect-go]
     out: pb
     opt:
       - paths=source_relative
