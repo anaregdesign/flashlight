@@ -88,10 +88,12 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			"flashlight_list_documents_returned_sum 1",
 			"flashlight_storage_apply_lock_wait_seconds_count 2",
 			"flashlight_storage_commit_duration_seconds_count 1",
+			"flashlight_storage_commit_requests_sum 1",
 			`flashlight_storage_commit_outcomes_total{outcome="committed"} 1`,
 			`flashlight_storage_commit_outcomes_total{outcome="unknown"} 0`,
 			"tarp_live_keys 2",
 			"tarp_apply_commits_total 1",
+			`tarp_commit_phase_duration_seconds_count{outcome="committed",path="append",phase="data_sync"} 1`,
 			"tarp_applied_records_total 2",
 			"tarp_compaction_last_error 0",
 		} {

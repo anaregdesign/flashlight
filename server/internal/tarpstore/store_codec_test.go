@@ -133,16 +133,16 @@ func TestStoreUpdateTimeLimits(t *testing.T) {
 		now:            func() time.Time { return time.UnixMicro(int64(document.MaxUpdateTime)) },
 		lastUpdateTime: document.MaxUpdateTime - 1,
 	}
-	if got, err := store.nextUpdateTime(); got != document.MaxUpdateTime || err != nil {
+	if got, err := store.nextUpdateTime(store.lastUpdateTime); got != document.MaxUpdateTime || err != nil {
 		t.Fatalf("last representable update time = %d, %v", got, err)
 	}
 	store.lastUpdateTime = document.MaxUpdateTime
-	if _, err := store.nextUpdateTime(); !errors.Is(err, document.ErrResourceLimit) {
+	if _, err := store.nextUpdateTime(store.lastUpdateTime); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("exhausted update time error = %v", err)
 	}
 	store.lastUpdateTime = initialUpdateTime
 	store.now = func() time.Time { return time.UnixMicro(int64(document.MaxUpdateTime + 1)) }
-	if _, err := store.nextUpdateTime(); !errors.Is(err, document.ErrUnavailable) {
+	if _, err := store.nextUpdateTime(store.lastUpdateTime); !errors.Is(err, document.ErrUnavailable) {
 		t.Fatalf("out-of-range clock error = %v", err)
 	}
 }

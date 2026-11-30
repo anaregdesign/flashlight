@@ -9,7 +9,6 @@ import (
 
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/tarp"
 )
 
 const (
@@ -98,7 +97,7 @@ func (idx readyIndex) entryKeyForValues(values []document.Scalar, id string) ([]
 	return key, nil
 }
 
-func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key document.Key, oldBody, newBody *flashlightv1.MapValue, pendingErr *error) error {
+func (s *Store) addIndexChanges(ctx context.Context, batch batchWriter, key document.Key, oldBody, newBody *flashlightv1.MapValue, pendingErr *error) error {
 	// Publication also takes the mutation gate, so this catalog stays stable
 	// through the foreground batch commit.
 	indexes := s.indexes[key.Collection]
@@ -130,7 +129,7 @@ func (s *Store) addIndexChanges(ctx context.Context, batch *tarp.WriteBatch, key
 	return nil
 }
 
-func (idx readyIndex) updateEntry(batch *tarp.WriteBatch, oldValues, newValues []document.Scalar, id string, pending bool) error {
+func (idx readyIndex) updateEntry(batch batchWriter, oldValues, newValues []document.Scalar, id string, pending bool) error {
 	if slices.Equal(oldValues, newValues) {
 		// Equal tuples use the same key, but new values still have to satisfy
 		// the definition, including when an index is being built.
@@ -153,7 +152,7 @@ func (idx readyIndex) updateEntry(batch *tarp.WriteBatch, oldValues, newValues [
 	return nil
 }
 
-func changeIndexEntry(batch *tarp.WriteBatch, oldKey, newKey []byte) {
+func changeIndexEntry(batch batchWriter, oldKey, newKey []byte) {
 	if bytes.Equal(oldKey, newKey) {
 		return
 	}

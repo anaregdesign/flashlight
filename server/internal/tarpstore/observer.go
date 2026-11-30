@@ -8,7 +8,7 @@ import (
 
 type Observer interface {
 	ObserveApplyWait(time.Duration)
-	ObserveCommit(time.Duration, tarp.Outcome)
+	ObserveCommit(time.Duration, tarp.Outcome, int)
 	ObserveStorageWriteError(error)
 	ObserveStoragePhase(operation, phase string, elapsed time.Duration)
 	ObserveStorageReadWork(operation string, rows int)
