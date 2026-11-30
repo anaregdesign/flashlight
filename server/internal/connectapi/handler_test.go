@@ -114,7 +114,7 @@ func TestApplyReturnsPutRevisionsInOrder(t *testing.T) {
 	requireCode(t, err, connect.CodeNotFound)
 }
 
-func TestListCursorAndResponseLimit(t *testing.T) {
+func TestListCursor(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
 	client := testClient(store)
 	ctx := t.Context()
@@ -140,25 +140,66 @@ func TestListCursorAndResponseLimit(t *testing.T) {
 			requireCode(t, err, connect.CodeInvalidArgument)
 		}
 	}
+}
 
-	large := `{"payload":"` + strings.Repeat("x", 245<<10) + `"}`
+func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	collection := strings.Repeat("c", document.MaxCollectionBytes)
+	idSuffix := strings.Repeat("i", document.MaxIDBytes-2)
+	body := `{"payload":"` + strings.Repeat("x", document.MaxBodyBytes-len(`{"payload":""}`)) + `"}`
 	const count = 14
 	operations := make([]*flashlightv1.Operation, count)
+	wantIDs := make([]string, count)
 	for i := range operations {
-		key := &flashlightv1.DocumentKey{Collection: "large", Id: fmt.Sprintf("%02d", i)}
-		operations[i] = putIfAbsent(key, large)
+		id := fmt.Sprintf("%02d", i) + idSuffix
+		wantIDs[i] = id
+		operations[count-1-i] = putIfAbsent(&flashlightv1.DocumentKey{Collection: collection, Id: id}, body)
 	}
-	apply(t, client, operations...)
-	jsonClient := testClient(store, connect.WithProtoJSON())
-	first, err := jsonClient.List(ctx, connect.NewRequest(&flashlightv1.ListRequest{Collection: "large"}))
-	if err != nil || len(first.Msg.Documents) == 0 || len(first.Msg.Documents) >= count || first.Msg.NextPageToken == "" {
-		t.Fatalf("expected a partial JSON page with a continuation, got error %v", err)
-	}
-	second, err := jsonClient.List(ctx, connect.NewRequest(&flashlightv1.ListRequest{
-		Collection: "large", PageToken: first.Msg.NextPageToken,
-	}))
-	if err != nil || len(first.Msg.Documents)+len(second.Msg.Documents) != count || second.Msg.NextPageToken != "" {
-		t.Fatalf("expected the final JSON page, got error %v", err)
+	apply(t, testClient(store), operations...)
+
+	for _, test := range []struct {
+		name string
+		json bool
+	}{
+		{name: "binary Protobuf"},
+		{name: "ProtoJSON", json: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options := []connect.ClientOption{connect.WithReadMaxBytes(document.MaxMessageBytes)}
+			if test.json {
+				options = append(options, connect.WithProtoJSON())
+			}
+			client := testClient(store, options...)
+			request := &flashlightv1.ListRequest{Collection: collection, PageSize: count}
+			seen := 0
+			for {
+				response, err := client.List(t.Context(), connect.NewRequest(request))
+				if err != nil {
+					t.Fatal(err)
+				}
+				docs := response.Msg.GetDocuments()
+				next := response.Msg.GetNextPageToken()
+				if len(docs) == 0 || len(docs) > count-seen {
+					t.Fatalf("page returned %d documents after %d of %d", len(docs), seen, count)
+				}
+				if test.json && seen == 0 && next == "" {
+					t.Fatal("expected a continuation for a ProtoJSON result larger than the message limit")
+				}
+				for _, doc := range docs {
+					if got := doc.GetKey().GetId(); got != wantIDs[seen] {
+						t.Fatalf("document %d has ID %q, want %q", seen, got, wantIDs[seen])
+					}
+					seen++
+				}
+				if next == "" {
+					break
+				}
+				request.PageToken = next
+			}
+			if seen != count {
+				t.Fatalf("read %d documents, want %d", seen, count)
+			}
+		})
 	}
 }
 

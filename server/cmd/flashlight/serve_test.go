@@ -2,10 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
+	"math/big"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,7 +41,61 @@ func TestServeReleasesDirectoryOnBindFailure(t *testing.T) {
 	assertDirectoryReleased(t, dir)
 }
 
+func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "db")
+	args := []string{"-data", dir, "-listen", "0.0.0.0:0"}
+	err := serve(t.Context(), args, func(string, string) (net.Listener, error) {
+		t.Error("serve tried to bind a plaintext listener outside loopback")
+		return nil, errors.New("unexpected listen call")
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside loopback requires TLS") {
+		t.Fatalf("serve with a plaintext listener outside loopback returned %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat database after rejected configuration returned %v, want not exist", err)
+	}
+}
+
+func TestServeReleasesResourcesOnCertificateLoadFailure(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().String()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "db")
+	certFile := filepath.Join(root, "missing-cert.pem")
+	keyFile := filepath.Join(root, "missing-key.pem")
+	args := []string{"-data", dir, "-listen", address, "-tls-cert", certFile, "-tls-key", keyFile}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err = serve(ctx, args, func(string, string) (net.Listener, error) {
+		return listener, nil
+	})
+	var pathErr *os.PathError
+	if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Path != certFile {
+		t.Fatalf("serve with a missing certificate returned %v, want missing %s", err, certFile)
+	}
+	assertDirectoryReleased(t, dir)
+	if rebound, err := net.Listen("tcp", address); err != nil {
+		t.Fatalf("rebind listener after TLS startup failure: %v", err)
+	} else if err := rebound.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
+	for _, scheme := range []string{"http", "https"} {
+		t.Run(scheme, func(t *testing.T) {
+			testServeAssembledApplicationAndGracefulShutdown(t, scheme)
+		})
+	}
+}
+
+func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme string) {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -42,10 +104,19 @@ func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
 	address := listener.Addr().String()
 
 	dir := filepath.Join(t.TempDir(), "db")
+	args := []string{"-data", dir, "-listen", address}
+	httpClient := &http.Client{Timeout: 500 * time.Millisecond}
+	if scheme == "https" {
+		certFile, keyFile, rootCAs := writeLoopbackCertificate(t)
+		args = append(args, "-tls-cert", certFile, "-tls-key", keyFile)
+		httpClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: rootCAs}}
+	}
+	defer httpClient.CloseIdleConnections()
+
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, []string{"-data", dir, "-listen", address}, func(string, string) (net.Listener, error) {
+		done <- serve(ctx, args, func(string, string) (net.Listener, error) {
 			return listener, nil
 		})
 	}()
@@ -66,9 +137,7 @@ func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
 
 	deadline, endProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer endProbe()
-	httpClient := &http.Client{Timeout: 500 * time.Millisecond}
-	defer httpClient.CloseIdleConnections()
-	baseURL := "http://" + address
+	baseURL := scheme + "://" + address
 	client := flashlightv1connect.NewDocumentServiceClient(httpClient, baseURL)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
@@ -107,6 +176,47 @@ func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDirectoryReleased(t, dir)
+}
+
+func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *x509.CertPool) {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	certificate := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		NotBefore:    now.Add(-time.Minute),
+		NotAfter:     now.Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, certificate, certificate, publicKey, privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	rootCAs = x509.NewCertPool()
+	if !rootCAs.AppendCertsFromPEM(certPEM) {
+		t.Fatal("add loopback certificate to the client trust store")
+	}
+	dir := t.TempDir()
+	certFile = filepath.Join(dir, "cert.pem")
+	keyFile = filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certFile, certPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, keyPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile, rootCAs
 }
 
 func assertDirectoryReleased(t *testing.T, dir string) {
