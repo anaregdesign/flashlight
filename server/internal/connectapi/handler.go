@@ -1,8 +1,10 @@
 package connectapi
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -20,10 +22,22 @@ func NewHandler(service *document.Service, interceptors ...connect.Interceptor) 
 	return flashlightv1connect.NewDocumentServiceHandler(&handler{service: service},
 		connect.WithReadMaxBytes(MaxMessageBytes),
 		connect.WithSendMaxBytes(MaxMessageBytes),
+		// Replace the bundled codec so the server advertises gzip once.
+		connect.WithCompression("gzip", nil, nil),
+		connect.WithCompression("gzip", func() connect.Decompressor { return &gzip.Reader{} }, newDocumentGzipWriter),
 		connect.WithInterceptors(interceptors...),
 		connect.WithCodec(strictJSONCodec{name: "json"}),
 		connect.WithCodec(strictJSONCodec{name: "json; charset=utf-8"}),
 	)
+}
+
+func newDocumentGzipWriter() connect.Compressor {
+	// Level 3 reduces encoding work while keeping page sizes close to the default level.
+	writer, err := gzip.NewWriterLevel(io.Discard, 3)
+	if err != nil {
+		panic(err)
+	}
+	return writer
 }
 
 func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.GetRequest]) (*connect.Response[flashlightv1.GetResponse], error) {

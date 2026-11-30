@@ -142,6 +142,8 @@ Use `client.RunTransaction` when writes depend on the current state of up to 32 
 
 The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update time is shared by every Put, and the return value is `nil` if no Put was committed.
 
+For a known group of contended keys, create a shared limiter with `sdk.NewTransactionLimiter(client, maxConcurrent)` and call its `RunTransaction` method from goroutines that target the group. Each transaction holds a slot until completion, and the original context deadline includes the wait for a slot and any retries. Allocate separate limiters for unrelated key groups. Each limiter coordinates transactions that use its instance in the same process. Keep the callback independent of other transactions through the same limiter.
+
 This transaction suspends an active account when a separate approval document authorizes the change.
 
 ```go

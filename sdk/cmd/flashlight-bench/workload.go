@@ -31,17 +31,22 @@ var (
 
 type worker struct {
 	options
-	client     *sdk.Client
-	random     *rand.Rand
-	payload    *rand.PCG
-	scratch    []byte
-	stats      map[string]*opStats
-	ingestID   string
-	ingested   uint64
-	listCursor string
+	client          *sdk.Client
+	hotTransactions transactionRunner
+	random          *rand.Rand
+	payload         *rand.PCG
+	scratch         []byte
+	stats           map[string]*opStats
+	ingestID        string
+	ingested        uint64
+	listCursor      string
 }
 
-func measure(ctx context.Context, c options, client *sdk.Client, runID string, duration time.Duration) report {
+type transactionRunner interface {
+	RunTransaction(context.Context, []sdk.Key, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error)) (*time.Time, error)
+}
+
+func measure(ctx context.Context, c options, client *sdk.Client, hotTransactions transactionRunner, runID string, duration time.Duration) report {
 	result := newReport(c, duration)
 	workers := make([]worker, c.workers)
 	start := make(chan struct{})
@@ -51,10 +56,11 @@ func measure(ctx context.Context, c options, client *sdk.Client, runID string, d
 	for i := range workers {
 		w := &workers[i]
 		*w = worker{
-			options: c,
-			client:  client,
-			random:  rand.New(rand.NewPCG(c.seed, uint64(i))),
-			stats:   make(map[string]*opStats),
+			options:         c,
+			client:          client,
+			hotTransactions: hotTransactions,
+			random:          rand.New(rand.NewPCG(c.seed, uint64(i))),
+			stats:           make(map[string]*opStats),
 		}
 		if c.scenario == "batch-ingest" {
 			w.payload = rand.NewPCG(c.seed, ^uint64(i))
@@ -142,7 +148,7 @@ func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *flas
 }
 
 func (w *worker) indexedQuery(ctx context.Context) {
-	if w.random.IntN(100) < 20 {
+	if w.random.IntN(100) < w.queryWritePercent {
 		body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
 			"updated_at": timestampValue(fixtureEpoch + int64(w.documents) + w.random.Int64N(86_400)),
 			"status":     stringValue(orderStatuses[w.random.IntN(len(orderStatuses))]),
@@ -180,15 +186,17 @@ func (w *worker) indexedQuery(ctx context.Context) {
 
 func (w *worker) hotTransaction(ctx context.Context) {
 	pool := w.documents
+	var transactions transactionRunner = w.client
 	if w.random.IntN(100) < 90 {
 		pool = min(w.hotKeys, w.documents)
+		transactions = w.hotTransactions
 	}
 	first := w.random.IntN(pool)
 	second := (first + 1) % pool
 	keys := []sdk.Key{w.documentKey(first), w.documentKey(second)}
 	callbacks := 0
 	started := time.Now()
-	_, err := w.client.RunTransaction(ctx, keys, func(_ context.Context, snapshot []sdk.BatchGetResult) ([]sdk.Operation, error) {
+	_, err := transactions.RunTransaction(ctx, keys, func(_ context.Context, snapshot []sdk.BatchGetResult) ([]sdk.Operation, error) {
 		callbacks++
 		operations := make([]sdk.Operation, 0, len(snapshot))
 		for i, row := range snapshot {

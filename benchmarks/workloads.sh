@@ -197,6 +197,7 @@ printf 'Seeding %s\n' "$scenario" >&2
     > "$output/setup.log" 2>&1 || { cat "$output/setup.log" >&2; exit 1; }
 
 printf 'Warming up %s\n' "$scenario" >&2
+: > "$output/workload.log"
 "${client_command[@]}" --name "$client" --mount "type=bind,source=$work/gate,target=/bench-gate,readonly" \
     "$server_image" "${client_flags[@]}" -skip-setup -start-gate /bench-gate/start "$@" \
     > "$output/workload.json" 2> "$output/workload.log" &
