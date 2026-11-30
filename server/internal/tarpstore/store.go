@@ -173,44 +173,67 @@ func (s *Store) readDocument(ctx context.Context, key document.Key, encodedKey [
 	return doc, nil
 }
 
-func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[*document.Document, error] {
-	return func(yield func(*document.Document, error) bool) {
-		started := s.observationStart()
-		snapshot, err := s.readSnapshot(ctx)
-		s.observePhase("List", "snapshot", started)
+func (s *Store) List(ctx context.Context, collection, afterID string, page *document.Page) (bool, error) {
+	started := s.observationStart()
+	snapshot, err := s.readSnapshot(ctx)
+	s.observePhase("List", "snapshot", started)
+	if err != nil {
+		return false, err
+	}
+	defer snapshot.Close()
+
+	var rows int
+	var pageTime time.Duration
+	if s.observer != nil {
+		started := time.Now()
+		defer func() {
+			s.observer.ObserveStoragePhase("List", "scan", time.Since(started)-pageTime)
+			s.observer.ObserveStorageReadWork("List", rows)
+		}()
+	}
+	prefix := collectionPrefix(collection)
+	lower, upper := prefix, slices.Clone(prefix)
+	upper[len(upper)-1]++
+	if afterID != "" {
+		// A zero byte sorts after the exact key and before every valid suffix.
+		lower = append(append(lower, afterID...), 0)
+	}
+	for entry, err := range snapshot.ScanRange(ctx, lower, upper) {
 		if err != nil {
-			yield(nil, err)
-			return
+			return false, s.storageError(err)
 		}
-		defer snapshot.Close()
-
-		var rows int
-		yield, finish := observeReadIterator(s, "List", "scan", yield, &rows)
-		defer finish()
-		prefix := collectionPrefix(collection)
-		lower, upper := prefix, slices.Clone(prefix)
-		upper[len(upper)-1]++
-		if afterID != "" {
-			// A zero byte sorts after the exact key and before every valid suffix.
-			lower = append(append(lower, afterID...), 0)
+		rows++
+		key := document.Key{Collection: collection, ID: string(entry.Key[len(prefix):])}
+		if err := validateDocumentIdentity(key, entry.Value); err != nil {
+			return false, err
 		}
-
-		for entry, err := range snapshot.ScanRange(ctx, lower, upper) {
-			if err != nil {
-				yield(nil, s.storageError(err))
-				return
-			}
-			rows++
-			key := document.Key{Collection: collection, ID: string(entry.Key[len(prefix):])}
-			if err := validateDocumentIdentity(key, entry.Value); err != nil {
-				yield(nil, err)
-				return
-			}
-			if !yield(entry.Value, nil) {
-				return
-			}
+		pageStarted := s.observationStart()
+		added, err := page.Add(entry.Value)
+		if !pageStarted.IsZero() {
+			pageTime += time.Since(pageStarted)
+		}
+		if err != nil {
+			return false, err
+		}
+		if !added {
+			return true, nil
+		}
+		if page.Full() {
+			lower = append(entry.Key[:len(entry.Key):len(entry.Key)], 0)
+			break
 		}
 	}
+	if page.Full() {
+		// The count limit is known. Only the successor key is needed to decide
+		// whether to return a token. The value can be decoded on its own page.
+		for _, err := range snapshot.KeysRange(ctx, lower, upper) {
+			if err != nil {
+				return false, s.storageError(err)
+			}
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *Store) readSnapshot(ctx context.Context) (*tarp.TypedSnapshot[[]byte, *document.Document], error) {

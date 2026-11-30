@@ -12,6 +12,40 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestListDoesNotDecodeCountLookahead(t *testing.T) {
+	ctx := t.Context()
+	store := openIndexedTestStore(t, ctx, filepath.Join(t.TempDir(), "db"))
+	service := document.NewService(store)
+	a := document.Key{Collection: "accounts", ID: "a"}
+	b := document.Key{Collection: "accounts", ID: "b"}
+	nextCollection := document.Key{Collection: "addresses", ID: "a"}
+	mustApply(t, service,
+		document.Operation{Kind: document.Put, Key: a, Body: &flashlightv1.MapValue{}},
+		document.Operation{Kind: document.Put, Key: nextCollection, Body: &flashlightv1.MapValue{}},
+	)
+	if err := store.db.Put(storageKey(b), []byte{0xff}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.List(ctx, a.Collection, "", 1, nil)
+	if err != nil || len(first.Documents) != 1 || first.Documents[0].GetKey().GetId() != a.ID || first.NextToken == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	if _, err := service.List(ctx, a.Collection, first.NextToken, 1, nil); !errors.Is(err, errInvalidDocumentRecord) {
+		t.Fatalf("malformed page error = %v", err)
+	}
+	encoded, err := encode(b, 1, 1, &flashlightv1.MapValue{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.Put(storageKey(b), encoded); err != nil {
+		t.Fatal(err)
+	}
+	last, err := service.List(ctx, a.Collection, first.NextToken, 1, nil)
+	if err != nil || len(last.Documents) != 1 || last.Documents[0].GetKey().GetId() != b.ID || last.NextToken != "" {
+		t.Fatalf("last page = %+v, %v", last, err)
+	}
+}
+
 func TestBatchGetOrderAndMissing(t *testing.T) {
 	store := openIndexedTestStore(t, t.Context(), filepath.Join(t.TempDir(), "db"))
 	service := document.NewService(store)

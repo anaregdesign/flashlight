@@ -17,7 +17,7 @@ const (
 type Store interface {
 	Get(context.Context, Key) (*Document, error)
 	BatchGet(context.Context, []Key) iter.Seq2[LookupResult, error]
-	Scan(ctx context.Context, collection, afterID string) iter.Seq2[*Document, error]
+	List(ctx context.Context, collection, afterID string, page *Page) (more bool, err error)
 	Query(context.Context, Query, *Page) error
 	Apply(context.Context, []Operation) (*UpdateTime, error)
 }
@@ -62,19 +62,13 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 		return Page{}, err
 	}
 
-	for doc, err := range s.store.Scan(ctx, collection, after) {
-		if err != nil {
-			return Page{}, err
-		}
-		added, err := page.Add(doc)
-		if err != nil {
-			return Page{}, err
-		}
-		if !added {
-			last := page.Documents[len(page.Documents)-1].GetKey().GetId()
-			page.NextToken = encodePageToken(collection, last)
-			break
-		}
+	more, err := s.store.List(ctx, collection, after, &page)
+	if err != nil {
+		return Page{}, err
+	}
+	if more {
+		last := page.Documents[len(page.Documents)-1].GetKey().GetId()
+		page.NextToken = encodePageToken(collection, last)
 	}
 	return page, nil
 }
