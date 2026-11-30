@@ -54,7 +54,7 @@ curl --fail-with-body -sS --cacert ./server-ca.pem \
 
 In the Go SDK, call `client.Query(ctx, sdk.Query{...})` with typed `flashlightv1.Scalar` operands. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Create a separate single-field index when those documents must be included in a query by that field. A missing or unready index returns `FAILED_PRECONDITION`.
 
-Use `mask.fieldPaths` to return only the fields a caller needs. An omitted `mask` returns all fields. An explicit `"mask":{}` returns only the key and timestamps. A different mask can change the page boundary when the encoded response reaches its size limit. [Field masks](database-design.md#field-masks)
+Set `sdk.Query.Mask` to a mask such as `sdk.DocumentMask{"status", "created_at"}` to return just those fields. In Connect JSON, the equivalent is `"mask":{"fieldPaths":[{"segments":["status"]},{"segments":["created_at"]}]}`. An omitted mask returns all fields. An explicit empty mask returns only the key and timestamps. A different mask can change the page boundary when the encoded response reaches its size limit. [Field masks](database-design.md#field-masks)
 
 Results sort by the complete index tuple and then the document ID. Reuse `nextPageToken` with the same collection, index, and predicate to continue. Page size defaults to 50 and permits up to 100 documents. A page can stop before reaching its requested size to stay within the 4 MiB encoded response limit. Each page uses its own snapshot. Updates between pages can move a document across the resume position. Tokens expire when the selected index is rebuilt, dropped, or recreated, and clients discard them after restoring a database.
 

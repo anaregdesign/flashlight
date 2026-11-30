@@ -295,7 +295,7 @@ func TestApplyValidatesUpdateTimePresence(t *testing.T) {
 
 func TestJSONWritesRejectInvalidObjectsBeforeRPC(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "example"}
-	mask := sdk.DocumentMask{{"active"}}
+	mask := sdk.DocumentMask{"active"}
 	var requests atomic.Int32
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		requests.Add(1)

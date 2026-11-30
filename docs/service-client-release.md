@@ -55,7 +55,7 @@ admin_rpc GetOperation "$(jq -nc --arg id "$operation_id" '{operationId: $id}')"
 
 ## Write and patch with JSON
 
-Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write.
+Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
 
 The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed Protobuf `MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
 
@@ -70,11 +70,11 @@ import (
 )
 
 func suspendAccount(ctx context.Context, client *sdk.Client, account sdk.Document) (time.Time, error) {
-	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{{"active"}}, sdk.UpdatedAt(account.UpdateTime))
+	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{"active"}, sdk.UpdatedAt(account.UpdateTime))
 }
 ```
 
-The SDK converts integer literals to signed 64-bit values when they fit, then to unsigned 64-bit values when possible. Fractions, exponent notation, and integers outside those ranges become exact decimals. JSON strings remain strings, including date and timestamp text. Use `sdk.TypedPutOperation` or `sdk.TypedPatchOperation` with a Protobuf `MapValue` in `client.Apply` when the application needs an explicit `Date`, `Timestamp`, `double`, or unsigned integer type.
+The SDK converts integer literals to signed 64-bit values when they fit, then to unsigned 64-bit values when possible. Fractions, exponent notation, and integers outside those ranges become exact decimals. JSON strings remain strings, including date and timestamp text. Use `sdk.TypedPutOperation` or `sdk.TypedPatchOperation` with a Protobuf `MapValue` in `client.Apply` when the application needs an explicit `Date`, `Timestamp`, `double`, or unsigned integer type. Handle the error from `sdk.TypedPatchOperation` before passing its operation to `client.Apply`.
 
 ## Query and apply update-time checks
 
@@ -97,7 +97,7 @@ func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64
 		NextRange:  &flashlightv1.Range{Upper: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
 		PageSize:   25,
 		PageToken:  pageToken,
-		Mask:       sdk.DocumentMask{{"expiry_ms"}},
+		Mask:       sdk.DocumentMask{"expiry_ms"},
 	})
 }
 ```
@@ -133,7 +133,7 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 
 ## Run an optimistic transaction
 
-Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot, and the encoded read must fit the 4 MiB response limit. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle JSON parsing errors from the first two before returning them. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
+Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot, and the encoded read must fit the 4 MiB response limit. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle errors from the first two before returning their operations. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
 
 The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update time is shared by every Put, and the return value is `nil` if no Put was committed.
 
@@ -155,7 +155,7 @@ func suspendAfterApproval(ctx context.Context, client *sdk.Client, accountKey, a
 		if account == nil || approval == nil || !account.Fields["active"].GetBooleanValue() || !approval.Fields["approved"].GetBooleanValue() {
 			return nil, nil
 		}
-		patch, err := sdk.PatchOperation(accountKey, `{"active":false}`, sdk.DocumentMask{{"active"}}, nil)
+		patch, err := sdk.PatchOperation(accountKey, `{"active":false}`, sdk.DocumentMask{"active"}, nil)
 		if err != nil {
 			return nil, err
 		}

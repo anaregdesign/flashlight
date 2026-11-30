@@ -20,6 +20,8 @@ func TestListOverConnect(t *testing.T) {
 	const nextPageToken = "opaque-next-page"
 	const rejectedToken = "invalid"
 	const rejectedMessage = "invalid page token"
+	mask := sdk.DocumentMask{"settings.`theme.name`"}
+	wireMask := &flashlightv1.DocumentMask{FieldPaths: []*flashlightv1.FieldPath{{Segments: []string{"settings", "theme.name"}}}}
 	firstPage := &flashlightv1.ListResponse{
 		Documents: []*flashlightv1.Document{{
 			Key:        &flashlightv1.DocumentKey{Collection: collection, Id: "a"},
@@ -44,7 +46,7 @@ func TestListOverConnect(t *testing.T) {
 				return connect.NewResponse(firstPage), nil
 			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection, PageSize: pageSize, PageToken: nextPageToken, Mask: &flashlightv1.DocumentMask{}}):
 				return connect.NewResponse(lastPage), nil
-			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection, PageSize: pageSize, PageToken: rejectedToken}):
+			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection, PageSize: pageSize, PageToken: rejectedToken, Mask: wireMask}):
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(rejectedMessage))
 			default:
 				t.Errorf("unexpected List request %v", request)
@@ -64,7 +66,7 @@ func TestListOverConnect(t *testing.T) {
 	if err != nil || !matchesPage(page, lastPage) {
 		t.Fatalf("last List page = %v, %v, want %v", page, err, lastPage)
 	}
-	page, err = client.List(t.Context(), collection, pageSize, rejectedToken)
+	page, err = client.List(t.Context(), collection, pageSize, rejectedToken, mask)
 	var rpcError *connect.Error
 	if len(page.Documents) != 0 || !errors.As(err, &rpcError) || rpcError.Code() != connect.CodeInvalidArgument || rpcError.Message() != rejectedMessage {
 		t.Fatalf("List with a rejected token = %v, %v, want an empty page and invalid argument", page, err)

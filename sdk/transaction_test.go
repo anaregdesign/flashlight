@@ -70,7 +70,7 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		patch, err := sdk.PatchOperation(found.Key, `{"active":true}`, sdk.DocumentMask{{"active"}}, sdk.Exists(true))
+		patch, err := sdk.PatchOperation(found.Key, `{"active":true}`, sdk.DocumentMask{"active"}, sdk.Exists(true))
 		if err != nil {
 			return nil, err
 		}

@@ -28,7 +28,7 @@ func TestQueryOverConnect(t *testing.T) {
 		{name: "empty", mask: sdk.DocumentMask{}, wire: &pb.DocumentMask{}, options: []connect.ClientOption{connect.WithProtoJSON()}},
 		{
 			name: "literal segments",
-			mask: sdk.DocumentMask{{"customer", "name"}, {"customer.name"}, {"__name__"}},
+			mask: sdk.DocumentMask{"customer.name", "`customer.name`", "__name__"},
 			wire: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{
 				{Segments: []string{"customer", "name"}}, {Segments: []string{"customer.name"}}, {Segments: []string{"__name__"}},
 			}},

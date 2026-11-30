@@ -88,7 +88,7 @@ func readMask(masks []DocumentMask) (*flashlightv1.DocumentMask, error) {
 	case 0:
 		return nil, nil
 	case 1:
-		return masks[0].toOptionalProto(), nil
+		return masks[0].toOptionalProto()
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a read accepts at most one document mask"))
 	}
@@ -96,7 +96,11 @@ func readMask(masks []DocumentMask) (*flashlightv1.DocumentMask, error) {
 
 // Query reads one page of documents matching the named index predicate.
 func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
-	response, err := c.documents.Query(ctx, connect.NewRequest(query.toProto()))
+	request, err := query.toProto()
+	if err != nil {
+		return Page{}, err
+	}
+	response, err := c.documents.Query(ctx, connect.NewRequest(request))
 	if err != nil {
 		return Page{}, err
 	}
