@@ -55,7 +55,7 @@ The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. 
 
 ## Go SDK
 
-Pass a JSON object string to `client.Put` to create or replace a document. Pass a JSON object string and a field mask to `client.Patch` to update selected fields. Use the update time returned by a write to guard a subsequent write.
+Pass a JSON object string to `client.Put` to create or replace a document. Pass a JSON object string and a field mask to `client.Patch` to update selected fields. Each mask entry is a dot-separated path. Use the update time returned by a write to guard a subsequent write. [Field path syntax](docs/database-design.md#field-masks)
 
 ```go
 package example
@@ -72,11 +72,11 @@ func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Docume
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{{"profile", "name"}}, sdk.UpdatedAt(updated))
+	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{"profile.name"}, sdk.UpdatedAt(updated))
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	return client.Get(ctx, key, sdk.DocumentMask{{"active"}, {"profile", "name"}})
+	return client.Get(ctx, key, sdk.DocumentMask{"active", "profile.name"})
 }
 ```
 

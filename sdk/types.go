@@ -33,28 +33,6 @@ func fromProtoKey(key *flashlightv1.DocumentKey) Key {
 	return Key{Collection: Collection(key.GetCollection()), ID: ID(key.GetId())}
 }
 
-// FieldPath identifies a field by its literal path segments.
-type FieldPath []string
-
-// DocumentMask selects fields by path. For reads, a nil mask returns all
-// fields and a nonnil empty mask returns only the key and timestamps.
-type DocumentMask []FieldPath
-
-func (mask DocumentMask) toProto() *flashlightv1.DocumentMask {
-	paths := make([]*flashlightv1.FieldPath, len(mask))
-	for i, path := range mask {
-		paths[i] = &flashlightv1.FieldPath{Segments: path}
-	}
-	return &flashlightv1.DocumentMask{FieldPaths: paths}
-}
-
-func (mask DocumentMask) toOptionalProto() *flashlightv1.DocumentMask {
-	if mask == nil {
-		return nil
-	}
-	return mask.toProto()
-}
-
 func parseMicrosecondTime(raw *timestamppb.Timestamp) (time.Time, error) {
 	if err := raw.CheckValid(); err != nil {
 		return time.Time{}, err
@@ -109,7 +87,11 @@ type Query struct {
 	Mask        DocumentMask
 }
 
-func (query Query) toProto() *flashlightv1.QueryRequest {
+func (query Query) toProto() (*flashlightv1.QueryRequest, error) {
+	mask, err := query.Mask.toOptionalProto()
+	if err != nil {
+		return nil, err
+	}
 	return &flashlightv1.QueryRequest{
 		Collection:  string(query.Collection),
 		Index:       string(query.Index),
@@ -117,8 +99,8 @@ func (query Query) toProto() *flashlightv1.QueryRequest {
 		NextRange:   query.NextRange,
 		PageSize:    query.PageSize,
 		PageToken:   query.PageToken,
-		Mask:        query.Mask.toOptionalProto(),
-	}
+		Mask:        mask,
+	}, nil
 }
 
 // Page is a page of documents from List or Query.
@@ -203,7 +185,11 @@ func PutOperation(key Key, bodyJSON string, condition *Precondition) (Operation,
 // PatchOperation applies the fields selected by mask from a JSON object.
 // A selected field missing from the object is deleted.
 func PatchOperation(key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (Operation, error) {
-	return jsonWriteOperation(key, bodyJSON, mask.toProto(), condition)
+	updateMask, err := mask.toProto()
+	if err != nil {
+		return Operation{}, err
+	}
+	return jsonWriteOperation(key, bodyJSON, updateMask, condition)
 }
 
 // TypedPutOperation creates a full replacement or insertion with explicit
@@ -213,8 +199,13 @@ func TypedPutOperation(key Key, body *flashlightv1.MapValue, condition *Precondi
 }
 
 // TypedPatchOperation applies the fields selected by mask with explicit Protobuf types.
-func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) Operation {
-	return putOperation(key, body, mask.toProto(), condition)
+// A malformed mask path returns INVALID_ARGUMENT.
+func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) (Operation, error) {
+	updateMask, err := mask.toProto()
+	if err != nil {
+		return Operation{}, err
+	}
+	return putOperation(key, body, updateMask, condition), nil
 }
 
 func jsonWriteOperation(key Key, bodyJSON string, mask *flashlightv1.DocumentMask, condition *Precondition) (Operation, error) {

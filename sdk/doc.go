@@ -6,6 +6,9 @@
 // int64 when possible, then uint64. Other number literals use exact decimals.
 // JSON strings remain strings.
 //
+// [DocumentMask] uses Firestore-style field paths such as "profile.name" and
+// "metadata.`risk.score`" for reads and patches.
+//
 // Reads return [Document] values with typed Protobuf fields. Use
 // [TypedPutOperation] or [TypedPatchOperation] in [Client.Apply] when fields
 // need an explicit type such as a calendar date or timestamp.

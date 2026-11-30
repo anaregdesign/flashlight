@@ -52,9 +52,17 @@ Each `List` call reads one Tarp snapshot and releases it before responding. An u
 
 ### Field masks
 
-A field mask selects paths from a document's fields. Each `FieldPath` is a list of literal field names. `{"segments":["customer","country"]}` traverses a map, and `{"segments":["customer.country"]}` selects one field containing a period. Arrays are returned or replaced as complete values. A mask may have up to 128 paths. Each path has one to 32 segments totaling at most 1,024 UTF-8 bytes, as in index definitions.
+A field mask selects paths from a document's fields. In the Go SDK, use Firestore-style field paths in `sdk.DocumentMask`. Separate path segments with dots. Unquoted segments match `[A-Za-z_][A-Za-z0-9_]*`. Use backticks around other field names, including names containing a dot. Within a quoted segment, `\\` represents a backslash and `` \` `` represents a backtick. An empty path string is invalid. The SDK returns `INVALID_ARGUMENT` for malformed paths before sending a request. [Firestore field path syntax](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases.documents#Document)
 
-`Get`, `BatchGet`, `List`, and `Query` return all fields when the mask is absent. An explicitly empty mask returns only the key and timestamps. Missing fields are omitted. Projection preserves matching, order, and the meaning of a continuation token. The encoded size of projected documents can change where `List` and `Query` pages end. A `BatchGet` response must fit the message size limit.
+```go
+sdk.DocumentMask{"profile.name", "`profile.name`", "metadata.`risk.score`", "``"}
+```
+
+`profile.name` traverses the `profile` map. The quoted form selects a top-level field named `profile.name`. The third path selects `risk.score` inside `metadata`. Flashlight allows a quoted empty segment to address an empty field name. Paths such as `id` and `__name__` select fields of those names. Read the document ID from `Document.Key.ID`.
+
+Direct ConnectRPC clients send each Protobuf `FieldPath` as a list of literal segments. In Connect JSON, use `{"segments":["profile","name"]}` for the nested path and `{"segments":["profile.name"]}` for the literal field. Paths traverse maps. Arrays are selected or replaced as whole values. A mask may have up to 128 paths. Each path has one to 32 segments totaling at most 1,024 UTF-8 bytes, as in index definitions.
+
+`Get`, `BatchGet`, `List`, and `Query` return all fields when the mask is absent. An explicitly empty mask, such as `sdk.DocumentMask{}` or Connect JSON `"mask":{}`, returns only the key and timestamps. Missing fields are omitted. Projection preserves matching, order, and the meaning of a continuation token. The encoded size of projected documents can change where `List` and `Query` pages end. A `BatchGet` response must fit the message size limit.
 
 ### Conditional operations
 

@@ -2,7 +2,10 @@ package sdk_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -18,9 +21,13 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 	missing := sdk.Key{Collection: "other", ID: "a"}
 	foundKey := &pb.DocumentKey{Collection: "items", Id: "b"}
 	missingKey := &pb.DocumentKey{Collection: "other", Id: "a"}
-	mask := sdk.DocumentMask{{"active"}, {"settings", "theme"}, {"settings.theme"}}
+	mask := sdk.DocumentMask{"active", "settings.theme", "`settings.theme`", "_settings2.`a\\`b\\\\c`", "`設定`.``"}
 	wireMask := &pb.DocumentMask{FieldPaths: []*pb.FieldPath{
-		{Segments: []string{"active"}}, {Segments: []string{"settings", "theme"}}, {Segments: []string{"settings.theme"}},
+		{Segments: []string{"active"}},
+		{Segments: []string{"settings", "theme"}},
+		{Segments: []string{"settings.theme"}},
+		{Segments: []string{"_settings2", "a`b\\c"}},
+		{Segments: []string{"設定", ""}},
 	}}
 	doc := &pb.Document{
 		Key: foundKey, Fields: activeBody(true).GetFields(),
@@ -82,21 +89,21 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	checkKey := sdk.Key{Collection: "other", ID: "absent"}
 	body := activeBody(false)
 	reading := &pb.MapValue{Fields: map[string]*pb.Value{
-		"reading": {Kind: &pb.Value_DoubleValue{DoubleValue: 30.5}},
+		"sensor.reading": {Kind: &pb.Value_DoubleValue{DoubleValue: 30.5}},
 	}}
-	mask := sdk.DocumentMask{{"active"}, {"retired"}}
+	mask := sdk.DocumentMask{"active", "`retired.field`"}
 	want := &pb.ApplyRequest{Batch: []*pb.Operation{
 		{
 			Key:             &pb.DocumentKey{Collection: "items", Id: "update"},
 			CurrentDocument: wireExists(true),
 			Change: &pb.Operation_Put{Put: &pb.Put{
-				Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"active"}}, {Segments: []string{"retired"}}}},
+				Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"active"}}, {Segments: []string{"retired.field"}}}},
 			}},
 		},
 		{
 			Key: &pb.DocumentKey{Collection: "items", Id: "measurement"},
 			Change: &pb.Operation_Put{Put: &pb.Put{
-				Body: reading, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"reading"}}}},
+				Body: reading, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"sensor.reading"}}}},
 			}},
 		},
 		{Key: &pb.DocumentKey{Collection: "items", Id: "delete"}, Change: &pb.Operation_Delete{Delete: &pb.Delete{}}},
@@ -121,9 +128,13 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	typedPatch, err := sdk.TypedPatchOperation(typedKey, reading, sdk.DocumentMask{"`sensor.reading`"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	updated, err := client.Apply(t.Context(),
 		patch,
-		sdk.TypedPatchOperation(typedKey, reading, sdk.DocumentMask{{"reading"}}, nil),
+		typedPatch,
 		sdk.DeleteOperation(deleteKey, nil),
 		sdk.CheckOperation(checkKey, sdk.Exists(false)),
 	)
@@ -151,7 +162,7 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 		mask      sdk.DocumentMask
 		fieldPath []*pb.FieldPath
 	}{
-		{name: "nested field", mask: sdk.DocumentMask{{"settings", "numbers"}}, fieldPath: []*pb.FieldPath{{Segments: []string{"settings", "numbers"}}}},
+		{name: "nested field", mask: sdk.DocumentMask{"settings.numbers"}, fieldPath: []*pb.FieldPath{{Segments: []string{"settings", "numbers"}}}},
 		{name: "nil mask"},
 		{name: "empty mask", mask: sdk.DocumentMask{}},
 	} {
@@ -180,6 +191,63 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 				t.Fatalf("Patch = %v, %v, want %v", updated, err, testTime(2))
 			}
 		})
+	}
+}
+
+func TestMalformedDocumentMasksFailBeforeRPC(t *testing.T) {
+	key := sdk.Key{Collection: "items", ID: "example"}
+	var requests atomic.Int32
+	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return nil, errors.New("unexpected RPC for an invalid document mask")
+	})}, "http://example.invalid")
+
+	for _, test := range []struct {
+		name string
+		call func(context.Context, sdk.DocumentMask) error
+	}{
+		{"Get", func(ctx context.Context, mask sdk.DocumentMask) error {
+			_, err := client.Get(ctx, key, mask)
+			return err
+		}},
+		{"BatchGet", func(ctx context.Context, mask sdk.DocumentMask) error {
+			_, err := client.BatchGet(ctx, []sdk.Key{key}, mask)
+			return err
+		}},
+		{"List", func(ctx context.Context, mask sdk.DocumentMask) error {
+			_, err := client.List(ctx, key.Collection, 0, "", mask)
+			return err
+		}},
+		{"Query", func(ctx context.Context, mask sdk.DocumentMask) error {
+			_, err := client.Query(ctx, sdk.Query{Collection: key.Collection, Index: "by_name", Mask: mask})
+			return err
+		}},
+		{"Patch", func(ctx context.Context, mask sdk.DocumentMask) error {
+			_, err := client.Patch(ctx, key, `{"active":false}`, mask, nil)
+			return err
+		}},
+		{"PatchOperation", func(_ context.Context, mask sdk.DocumentMask) error {
+			_, err := sdk.PatchOperation(key, `{"active":false}`, mask, nil)
+			return err
+		}},
+		{"TypedPatchOperation", func(_ context.Context, mask sdk.DocumentMask) error {
+			_, err := sdk.TypedPatchOperation(key, activeBody(false), mask, nil)
+			return err
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, path := range []string{
+				"", ".name", "name.", "profile..name", "0name", "display-name", "名前", "has space",
+				"`unterminated", "`bad\\q`", "`trailing\\", "`name`suffix", "name`quoted`", "`\xff`",
+			} {
+				if err := test.call(t.Context(), sdk.DocumentMask{"active", path}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+					t.Errorf("mask path %q returned %v, want invalid argument", path, err)
+				}
+			}
+		})
+	}
+	if count := requests.Load(); count != 0 {
+		t.Fatalf("invalid document masks caused %d RPCs", count)
 	}
 }
 
