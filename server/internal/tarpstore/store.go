@@ -26,18 +26,12 @@ const (
 
 var updateTimeKey = []byte{0, 1}
 
-type ApplyObserver interface {
-	ObserveApplyWait(time.Duration)
-	ObserveCommit(time.Duration, tarp.Outcome)
-	ObserveStorageWriteError(error)
-}
-
 type Store struct {
 	db        *tarp.DB
 	documents tarp.View[[]byte, *document.Document]
 	dir       string
 	apply     func(*tarp.WriteBatch) error
-	observer  ApplyObserver
+	observer  Observer
 	now       func() time.Time
 
 	lastUpdateTime document.UpdateTime // Protected by mutation.
@@ -52,7 +46,7 @@ type Store struct {
 	fenceSignal      chan struct{}
 }
 
-func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, observer ApplyObserver) (*Store, error) {
+func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, observer Observer) (*Store, error) {
 	db, err := tarp.OpenExisting(ctx, dir, o.tarpOptions())
 	if err != nil {
 		return nil, err
@@ -60,7 +54,7 @@ func (o Options) OpenExistingWithObserver(ctx context.Context, dir string, obser
 	return newStore(ctx, db, dir, observer)
 }
 
-func newStore(ctx context.Context, db *tarp.DB, dir string, observer ApplyObserver) (*Store, error) {
+func newStore(ctx context.Context, db *tarp.DB, dir string, observer Observer) (*Store, error) {
 	documents, err := tarp.Bind[[]byte, *document.Document](db, tarp.BytesCodec{}, documentCodec{})
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
@@ -119,21 +113,28 @@ func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, 
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
+	defer s.observePhase("Get", "read", s.observationStart())
 	return s.readDocument(ctx, key, storageKey(key))
 }
 
 func (s *Store) BatchGet(ctx context.Context, keys []document.Key) iter.Seq2[document.LookupResult, error] {
 	return func(yield func(document.LookupResult, error) bool) {
+		started := s.observationStart()
 		snapshot, err := s.readSnapshot(ctx)
+		s.observePhase("BatchGet", "snapshot", started)
 		if err != nil {
 			yield(document.LookupResult{}, err)
 			return
 		}
 		defer snapshot.Close()
 
+		var rows int
+		yield, finish := observeReadIterator(s, "BatchGet", "read", yield, &rows)
+		defer finish()
 		for _, key := range keys {
 			result := document.LookupResult{Key: key}
 			doc, err := snapshot.GetContext(ctx, storageKey(key))
+			rows++
 			switch {
 			case errors.Is(err, tarp.ErrNotFound):
 			case err != nil:
@@ -167,13 +168,18 @@ func (s *Store) readDocument(ctx context.Context, key document.Key, encodedKey [
 
 func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[*document.Document, error] {
 	return func(yield func(*document.Document, error) bool) {
+		started := s.observationStart()
 		snapshot, err := s.readSnapshot(ctx)
+		s.observePhase("List", "snapshot", started)
 		if err != nil {
 			yield(nil, err)
 			return
 		}
 		defer snapshot.Close()
 
+		var rows int
+		yield, finish := observeReadIterator(s, "List", "scan", yield, &rows)
+		defer finish()
 		prefix := collectionPrefix(collection)
 		lower, upper := prefix, slices.Clone(prefix)
 		upper[len(upper)-1]++
@@ -187,6 +193,7 @@ func (s *Store) Scan(ctx context.Context, collection, afterID string) iter.Seq2[
 				yield(nil, s.storageError(err))
 				return
 			}
+			rows++
 			key := document.Key{Collection: collection, ID: string(entry.Key[len(prefix):])}
 			if err := validateDocumentIdentity(key, entry.Value); err != nil {
 				yield(nil, err)
@@ -225,7 +232,21 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	if waitErr != nil {
 		return nil, waitErr
 	}
-	defer s.releaseMutation()
+	prepareStarted := s.observationStart()
+	var prepareDuration time.Duration
+	var documentRecords, batchRecords, metadataRecords int
+	defer func() {
+		if !prepareStarted.IsZero() {
+			prepareDuration = time.Since(prepareStarted)
+		}
+		s.releaseMutation()
+		if s.observer != nil {
+			s.observer.ObserveStoragePhase("Apply", "prepare", prepareDuration)
+			if batchRecords > 0 {
+				s.observer.ObserveApplyRecords(documentRecords, batchRecords-documentRecords-metadataRecords, metadataRecords)
+			}
+		}
+	}()
 
 	// The document values, indexes, and timestamp high-water use different
 	// encodings but must publish in one Tarp commit.
@@ -267,6 +288,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 			return nil, err
 		}
 
+		documentRecords++
 		if op.Kind == document.Delete {
 			batch.Delete(key)
 			continue
@@ -295,8 +317,14 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	}
 	if batchUpdateTime != nil {
 		batch.Put(updateTimeKey, encodeUpdateTime(*batchUpdateTime))
+		metadataRecords = 1
 	}
 
+	if s.observer != nil {
+		batchRecords = batch.Len()
+		prepareDuration = time.Since(prepareStarted)
+		prepareStarted = time.Time{}
+	}
 	commitStarted := time.Now()
 	err := s.apply(&batch)
 	duration := time.Since(commitStarted)

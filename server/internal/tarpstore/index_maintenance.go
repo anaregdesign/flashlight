@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/admin"
@@ -319,18 +320,30 @@ func (s *Store) backfillIndexPage(ctx context.Context, pending *indexBuild, pref
 	if err := s.lockIndexMutation(ctx); err != nil {
 		return nil, err
 	}
-	defer s.releaseMutation()
+	started := s.observationStart()
+	var count int
+	defer func() {
+		if s.observer == nil {
+			s.releaseMutation()
+			return
+		}
+		elapsed := time.Since(started)
+		s.releaseMutation()
+		s.observer.ObserveStoragePhase("IndexBuild", "backfill_page", elapsed)
+		s.observer.ObserveStorageReadWork("IndexBuild", count)
+	}()
 	if pending.err != nil {
 		return nil, errors.Join(admin.ErrIndexIncompatible, pending.err)
 	}
 
 	var batch tarp.WriteBatch
 	var next []byte
-	count, readBytes := 0, 0
+	var readBytes int
 	for entry, err := range s.documents.ScanRange(ctx, lower, upper) {
 		if err != nil {
 			return nil, s.adminMaintenanceError("", false, err)
 		}
+		count++
 		key := document.Key{Collection: pending.index.definition.Collection, ID: string(entry.Key[len(prefix):])}
 		if !key.Valid() {
 			return nil, errors.New("invalid stored document key")
@@ -346,7 +359,6 @@ func (s *Store) backfillIndexPage(ctx context.Context, pending *indexBuild, pref
 		if len(entryKey) != 0 {
 			batch.Put(entryKey, nil)
 		}
-		count++
 		readBytes += proto.Size(entry.Value)
 		// Limit large documents independently of the entry count so writers
 		// get a chance to proceed between pages.

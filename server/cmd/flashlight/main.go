@@ -75,7 +75,7 @@ func serverRoutes(store *tarpstore.Store, telemetry *metrics.Metrics) httpserver
 	path, handler := connectapi.NewHandler(service, telemetry.Interceptor())
 	return httpserver.Routes{
 		DocumentPath:     path,
-		DocumentHandler:  handler,
+		DocumentHandler:  telemetry.ObserveDocumentHTTP(handler),
 		MetricsHandler:   telemetry.Handler(),
 		Fenced:           store.Fenced,
 		ObserveRejection: telemetry.ObserveAdmissionRejection,
