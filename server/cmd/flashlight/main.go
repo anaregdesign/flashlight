@@ -14,12 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	connectprovider "github.com/anaregdesign/flashlight/server/internal/connectapi/provider"
-	documentprovider "github.com/anaregdesign/flashlight/server/internal/document/provider"
+	"github.com/anaregdesign/flashlight/server/internal/connectapi"
+	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
-	metricsprovider "github.com/anaregdesign/flashlight/server/internal/metrics/provider"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
-	storeprovider "github.com/anaregdesign/flashlight/server/internal/tarpstore/provider"
 )
 
 func main() {
@@ -76,14 +74,18 @@ func serve(ctx context.Context, args []string, listen func(string, string) (net.
 		return errors.New("a listener outside loopback requires TLS")
 	}
 
-	telemetry := metricsprovider.NewMetrics()
-	store, err := storeprovider.OpenStore(ctx, *data, telemetry)
+	telemetry := metrics.New()
+	store, err := tarpstore.OpenWithObserver(ctx, *data, telemetry)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 
-	server := connectprovider.NewServer(*address, newHandler(store, telemetry))
+	server := &http.Server{
+		Addr:              *address,
+		Handler:           newHandler(store, telemetry),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	listener, err := listen("tcp", server.Addr)
 	if err != nil {
 		return err
@@ -120,8 +122,8 @@ func newHandler(store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler
 	telemetry.RegisterTarp(store)
 
 	mux := http.NewServeMux()
-	service := documentprovider.NewService(store)
-	path, handler := connectprovider.NewHandler(service, telemetry.Interceptor())
+	service := document.NewService(store)
+	path, handler := connectapi.NewHandler(service, telemetry.Interceptor())
 	mux.Handle(path, handler)
 	mux.Handle("GET /metrics", telemetry.Handler())
 	return mux
