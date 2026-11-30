@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package flashlight.admin.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AdminService {
+  rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse);
+  rpc ListIndexes(ListIndexesRequest) returns (ListIndexesResponse);
+  rpc StartBackup(StartBackupRequest) returns (StartBackupResponse);
+  rpc StartBackupVerification(StartBackupVerificationRequest) returns (StartBackupVerificationResponse);
+  rpc ListBackups(ListBackupsRequest) returns (ListBackupsResponse);
+  rpc StartCompaction(StartCompactionRequest) returns (StartCompactionResponse);
+  rpc GetOperation(GetOperationRequest) returns (GetOperationResponse);
+  rpc ListOperations(ListOperationsRequest) returns (ListOperationsResponse);
+}
+
+message GetServerStatusRequest {}
+
+message GetServerStatusResponse {
+  // A fenced store rejects database requests until restart.
+  bool fenced = 1;
+  uint64 selected_data_bytes = 2;
+  // Available space and the write reserve are sampled by the storage engine.
+  uint64 available_bytes = 3;
+  uint64 write_reserve_bytes = 4;
+  uint64 pending_reclaim_data_bytes = 5;
+  uint64 pinned_retired_data_bytes = 6;
+  string compaction_deferred_reason = 7;
+  bool compaction_failed = 8;
+}
+
+message ListIndexesRequest {
+  // Empty lists ready indexes across all collections.
+  string collection = 1;
+  // Zero selects the default. The maximum is 100.
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListIndexesResponse {
+  // Indexes are ordered by collection and then by name.
+  repeated IndexDefinition indexes = 1;
+  string next_page_token = 2;
+}
+
+message IndexDefinition {
+  string collection = 1;
+  string name = 2;
+  // The order determines the prefixes available to Query.
+  repeated IndexField fields = 3;
+}
+
+message IndexField {
+  repeated string path = 1;
+  IndexFieldType type = 2;
+}
+
+enum IndexFieldType {
+  INDEX_FIELD_TYPE_UNSPECIFIED = 0;
+  INDEX_FIELD_TYPE_STRING = 1;
+  INDEX_FIELD_TYPE_INT64 = 2;
+}
+
+message StartBackupRequest {
+  // Required. Repeat the same ID and inputs to retrieve an accepted operation.
+  string request_id = 1;
+}
+
+message StartBackupResponse {
+  Operation operation = 1;
+}
+
+message StartBackupVerificationRequest {
+  string request_id = 1;
+  string backup_id = 2;
+}
+
+message StartBackupVerificationResponse {
+  Operation operation = 1;
+}
+
+message ListBackupsRequest {
+  // Zero selects the default. The maximum is 100.
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListBackupsResponse {
+  repeated Backup backups = 1;
+  string next_page_token = 2;
+}
+
+message Backup {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  google.protobuf.Timestamp verified_at = 3;
+  uint64 committed_sequence = 4;
+  // Includes secondary index entries and metadata.
+  uint64 live_keys = 5;
+}
+
+message StartCompactionRequest {
+  string request_id = 1;
+}
+
+message StartCompactionResponse {
+  Operation operation = 1;
+}
+
+message GetOperationRequest {
+  string operation_id = 1;
+}
+
+message GetOperationResponse {
+  Operation operation = 1;
+}
+
+message ListOperationsRequest {
+  // Zero selects the default. The maximum is 100.
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListOperationsResponse {
+  repeated Operation operations = 1;
+  string next_page_token = 2;
+}
+
+message Operation {
+  string id = 1;
+  string request_id = 2;
+  OperationKind kind = 3;
+  OperationState state = 4;
+  string backup_id = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+  // A machine-readable classification without filesystem details.
+  string error_code = 8;
+  oneof result {
+    Backup backup = 9;
+    CompactionResult compaction = 10;
+  }
+  // Verified URI identity of the operator who requested the operation.
+  string actor = 11;
+}
+
+enum OperationKind {
+  OPERATION_KIND_UNSPECIFIED = 0;
+  OPERATION_KIND_BACKUP = 1;
+  OPERATION_KIND_VERIFY_BACKUP = 2;
+  OPERATION_KIND_COMPACTION = 3;
+}
+
+enum OperationState {
+  OPERATION_STATE_UNSPECIFIED = 0;
+  OPERATION_STATE_RUNNING = 1;
+  OPERATION_STATE_SUCCEEDED = 2;
+  OPERATION_STATE_FAILED = 3;
+  // The process stopped before recording a definitive result. Inspect the
+  // target backup or current storage state before attempting recovery.
+  OPERATION_STATE_INTERRUPTED = 4;
+}
+
+message CompactionResult {
+  // Logical file bytes unlinked, which can differ from filesystem free space.
+  int64 unlinked_bytes = 1;
+  int64 pinned_retired_data_bytes = 2;
+}
