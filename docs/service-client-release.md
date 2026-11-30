@@ -17,6 +17,8 @@ GOWORK=off go get github.com/anaregdesign/flashlight/sdk@v0.3.0 \
   github.com/anaregdesign/flashlight/pb@v0.3.0
 ```
 
+If the public Go checksum database has not indexed these tags, use the release checksum file in a fresh consumer directory and repeat `go get`. For an existing module, append the release lines to the existing `go.sum` and run `go mod tidy`. Go continues to verify other dependencies through its configured checksum database. [Release checksums](https://github.com/anaregdesign/flashlight/releases/download/sdk/v0.3.0/go-module-checksums.txt)
+
 ## Start the Server and build the expiry index
 
 For a fresh database, initialize the volume and start the Server with Admin RPCs enabled. Create the index over Admin RPC while the Server is running. Store `expiry_ms` as a JSON integer in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
