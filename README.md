@@ -76,6 +76,10 @@ go build ./pb/... ./sdk/... ./server/...
 
 The [database specification](docs/database-design.md) defines the API, persistence, and Flint integration. The [implementation plan](docs/implementation-plan.md) covers offline recovery tools, Flint integration, and the milestones leading to leaderless high availability.
 
+## License
+
+Flashlight and its `pb`, `sdk`, and `server` modules are licensed under the [MIT License](LICENSE).
+
 ## Repository language
 
 Use English for issue titles, descriptions, comments, and all repository documentation.
