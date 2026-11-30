@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -384,10 +385,82 @@ func TestStartUsesRequestContextForAdmission(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeCanceled {
 		t.Fatalf("start returned %v, want canceled", err)
 	}
-	operations, _, err := manager.List("", 1)
+	operations, _, err := manager.List(t.Context(), "", 1)
 	if err != nil || len(operations) != 0 {
 		t.Fatalf("canceled request admitted operations: %v, %v", operations, err)
 	}
+}
+
+func TestAdminReadDeadlinesWhileJournalIsLocked(t *testing.T) {
+	const actor = "spiffe://flashlight/operator"
+	manager := testManager(t, testBackend{})
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	admitted := make(chan error, 1)
+	admissionCtx := journalHoldContext{
+		Context: t.Context(),
+		wait: sync.OnceFunc(func() {
+			close(locked)
+			<-release
+		}),
+	}
+	go func() {
+		_, err := manager.Start(admissionCtx, admin.KindCompaction, "hold-journal", "", actor)
+		admitted <- err
+	}()
+	defer func() {
+		close(release)
+		if err := <-admitted; err != nil {
+			t.Errorf("release journal admission: %v", err)
+		}
+	}()
+	select {
+	case <-locked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("admission did not take the journal lock")
+	}
+
+	_, handler := NewHandler(manager, testStorage{}, func(context.Context) string { return actor })
+	for _, read := range []struct {
+		procedure string
+		payload   string
+	}{
+		{adminv1connect.AdminServiceGetOperationProcedure, `{"operationId":"0000000000000000-00000000000000000000000000000000"}`},
+		{adminv1connect.AdminServiceListOperationsProcedure, `{}`},
+		{adminv1connect.AdminServiceListBackupsProcedure, `{}`},
+	} {
+		t.Run(read.procedure, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, read.procedure, strings.NewReader(read.payload))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Connect-Protocol-Version", "1")
+			request.Header.Set("Connect-Timeout-Ms", "20")
+			response := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				handler.ServeHTTP(response, request)
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("read did not return before releasing the journal lock")
+			}
+			if response.Code != http.StatusGatewayTimeout || !strings.Contains(response.Body.String(), `"code":"deadline_exceeded"`) {
+				t.Fatalf("read returned HTTP %d, %s, want deadline_exceeded", response.Code, response.Body)
+			}
+		})
+	}
+}
+
+type journalHoldContext struct {
+	context.Context
+	wait func()
+}
+
+func (c journalHoldContext) Err() error {
+	// Admission checks Err after taking the journal lock.
+	c.wait()
+	return c.Context.Err()
 }
 
 func TestInternalErrorsDoNotExposePaths(t *testing.T) {

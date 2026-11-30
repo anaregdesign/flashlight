@@ -110,19 +110,19 @@ func (h *handler) operator(ctx context.Context) (string, error) {
 	return actor, nil
 }
 
-func (h *handler) GetOperation(_ context.Context, req *connect.Request[adminv1.GetOperationRequest]) (*connect.Response[adminv1.GetOperationResponse], error) {
-	operation, err := h.manager.Get(req.Msg.GetOperationId())
+func (h *handler) GetOperation(ctx context.Context, req *connect.Request[adminv1.GetOperationRequest]) (*connect.Response[adminv1.GetOperationResponse], error) {
+	operation, err := h.manager.Get(ctx, req.Msg.GetOperationId())
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	return connect.NewResponse(&adminv1.GetOperationResponse{Operation: toOperation(operation)}), nil
 }
 
-func (h *handler) ListOperations(_ context.Context, req *connect.Request[adminv1.ListOperationsRequest]) (*connect.Response[adminv1.ListOperationsResponse], error) {
+func (h *handler) ListOperations(ctx context.Context, req *connect.Request[adminv1.ListOperationsRequest]) (*connect.Response[adminv1.ListOperationsResponse], error) {
 	if req.Msg.GetPageSize() > maxPageSize {
 		return nil, rpcError(admin.ErrInvalidArgument)
 	}
-	operations, next, err := h.manager.List(req.Msg.GetPageToken(), int(req.Msg.GetPageSize()))
+	operations, next, err := h.manager.List(ctx, req.Msg.GetPageToken(), int(req.Msg.GetPageSize()))
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -133,11 +133,11 @@ func (h *handler) ListOperations(_ context.Context, req *connect.Request[adminv1
 	return connect.NewResponse(&adminv1.ListOperationsResponse{Operations: result, NextPageToken: next}), nil
 }
 
-func (h *handler) ListBackups(_ context.Context, req *connect.Request[adminv1.ListBackupsRequest]) (*connect.Response[adminv1.ListBackupsResponse], error) {
+func (h *handler) ListBackups(ctx context.Context, req *connect.Request[adminv1.ListBackupsRequest]) (*connect.Response[adminv1.ListBackupsResponse], error) {
 	if req.Msg.GetPageSize() > maxPageSize {
 		return nil, rpcError(admin.ErrInvalidArgument)
 	}
-	backups, next, err := h.manager.ListBackups(req.Msg.GetPageToken(), int(req.Msg.GetPageSize()))
+	backups, next, err := h.manager.ListBackups(ctx, req.Msg.GetPageToken(), int(req.Msg.GetPageSize()))
 	if err != nil {
 		return nil, rpcError(err)
 	}

@@ -181,7 +181,7 @@ go test -race ./pb/... ./sdk/... ./server/...
 go build ./pb/... ./sdk/... ./server/...
 ```
 
-[CI](.github/workflows/ci.yml) runs these checks on pull requests and pushes to `main`. It verifies the generated files and tests Document and Admin RPCs over binary Protobuf and Connect JSON, including authorization on the mTLS listener.
+[CI](.github/workflows/ci.yml) verifies generated files and builds and tests all three modules on pull requests and pushes to `main`. The Server suite runs with the race detector and exercises Document and Admin RPCs over binary Protobuf and Connect JSON, including authorization on the mTLS listener.
 
 ## Design and roadmap
 

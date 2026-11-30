@@ -387,7 +387,7 @@ func TestIndexDropReportsCommittedWhenCleanupOutcomeIsUnknown(t *testing.T) {
 			t.Fatal(ctx.Err())
 		case <-ticker.C:
 		}
-		operation, err = manager.Get(operation.ID)
+		operation, err = manager.Get(ctx, operation.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
