@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"time"
@@ -41,6 +42,15 @@ var (
 	}
 	tlsMetricsURIs = variable[[]string]{
 		name: "FLASHLIGHT_TLS_METRICS_CLIENT_URIS", meaning: "exact certificate URI SANs authorized for metrics", parse: jsonArray[string],
+	}
+	tlsAdminReaderURIs = variable[[]string]{
+		name: "FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS", meaning: "exact certificate URI SANs authorized to inspect the Admin API", parse: jsonArray[string],
+	}
+	tlsAdminOperatorURIs = variable[[]string]{
+		name: "FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS", meaning: "exact certificate URI SANs authorized to inspect and operate the Admin API", parse: jsonArray[string],
+	}
+	adminDir = variable[string]{
+		name: "FLASHLIGHT_ADMIN_DIR", meaning: "dedicated persistent directory for Admin API job records and backup generations", parse: nonempty,
 	}
 	readHeaderTimeout = variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT", meaning: "time to read request headers, capped by the read timeout", parse: duration, fallback: 5 * time.Second,
@@ -109,6 +119,7 @@ func (env *environment) database() Database {
 type Server struct {
 	Database Database
 	HTTP     httpserver.Config
+	AdminDir string
 }
 
 func LoadServer(lookup Lookup) (Server, error) {
@@ -116,23 +127,33 @@ func LoadServer(lookup Lookup) (Server, error) {
 	settings := Server{
 		Database: env.database(),
 		HTTP: httpserver.Config{
-			Address:            read(&env, listenAddr),
-			TLSCertFile:        read(&env, tlsCertFile),
-			TLSKeyFile:         read(&env, tlsKeyFile),
-			ClientCAFile:       read(&env, tlsClientCAFile),
-			DocumentClientURIs: read(&env, tlsDocumentURIs),
-			MetricsClientURIs:  read(&env, tlsMetricsURIs),
-			ReadHeaderTimeout:  read(&env, readHeaderTimeout),
-			ReadTimeout:        read(&env, readTimeout),
-			WriteTimeout:       read(&env, writeTimeout),
-			IdleTimeout:        read(&env, idleTimeout),
-			RequestTimeout:     read(&env, requestTimeout),
-			ShutdownTimeout:    read(&env, shutdownTimeout),
-			MaxInFlight:        read(&env, maxInFlight),
-			MaxHeaderBytes:     read(&env, maxHeaderBytes),
+			Address:                 read(&env, listenAddr),
+			TLSCertFile:             read(&env, tlsCertFile),
+			TLSKeyFile:              read(&env, tlsKeyFile),
+			ClientCAFile:            read(&env, tlsClientCAFile),
+			DocumentClientURIs:      read(&env, tlsDocumentURIs),
+			MetricsClientURIs:       read(&env, tlsMetricsURIs),
+			AdminReaderClientURIs:   read(&env, tlsAdminReaderURIs),
+			AdminOperatorClientURIs: read(&env, tlsAdminOperatorURIs),
+			ReadHeaderTimeout:       read(&env, readHeaderTimeout),
+			ReadTimeout:             read(&env, readTimeout),
+			WriteTimeout:            read(&env, writeTimeout),
+			IdleTimeout:             read(&env, idleTimeout),
+			RequestTimeout:          read(&env, requestTimeout),
+			ShutdownTimeout:         read(&env, shutdownTimeout),
+			MaxInFlight:             read(&env, maxInFlight),
+			MaxHeaderBytes:          read(&env, maxHeaderBytes),
 		},
+		AdminDir: read(&env, adminDir),
 	}
-	return settings, env.err
+	if env.err != nil {
+		return Server{}, env.err
+	}
+	hasAdminClients := len(settings.HTTP.AdminReaderClientURIs)+len(settings.HTTP.AdminOperatorClientURIs) != 0
+	if (settings.AdminDir != "") != hasAdminClients {
+		return Server{}, errors.New("configure FLASHLIGHT_ADMIN_DIR together with at least one Admin API client URI")
+	}
+	return settings, nil
 }
 
 // LoadDatabase reads only the settings needed to open or initialize a database.

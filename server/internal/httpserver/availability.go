@@ -13,7 +13,7 @@ import (
 // Allow transport framing in addition to the encoded RPC message.
 const httpFramingAllowance = 64 << 10
 
-func limitDocumentRequests(next http.Handler, observeRejection func(string), config Config, draining *atomic.Bool) http.Handler {
+func limitRPCRequests(next http.Handler, observeRejection func(string), config Config, draining *atomic.Bool) http.Handler {
 	admitted := make(chan struct{}, config.MaxInFlight)
 	maxHTTPBodyBytes := config.MaxMessageBytes + httpFramingAllowance
 	boundedBody := http.MaxBytesHandler(next, maxHTTPBodyBytes)

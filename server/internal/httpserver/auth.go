@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -15,30 +16,44 @@ import (
 )
 
 type clientAuth struct {
-	roots    *x509.CertPool
-	document map[string]struct{}
-	metrics  map[string]struct{}
+	roots         *x509.CertPool
+	document      map[string]struct{}
+	metrics       map[string]struct{}
+	adminReader   map[string]struct{}
+	adminOperator map[string]struct{}
 }
 
 func loadClientAuth(config Config) (*clientAuth, error) {
-	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 {
+	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 &&
+		len(config.AdminReaderClientURIs) == 0 && len(config.AdminOperatorClientURIs) == 0 {
 		return nil, nil
 	}
 	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
 		return nil, errors.New("mTLS requires server TLS, a client CA bundle, and at least one document client URI")
 	}
-	documents, err := parseClientURIs(config.DocumentClientURIs)
-	if err != nil {
-		return nil, fmt.Errorf("document client URI: %w", err)
-	}
-	metrics, err := parseClientURIs(config.MetricsClientURIs)
-	if err != nil {
-		return nil, fmt.Errorf("metrics client URI: %w", err)
-	}
-	for uri := range metrics {
-		if _, ok := documents[uri]; ok {
-			return nil, errors.New("document and metrics client URI allowlists must be disjoint")
+	auth := &clientAuth{}
+	seen := make(map[string]struct{})
+	for _, role := range []struct {
+		name string
+		uris []string
+		set  *map[string]struct{}
+	}{
+		{"document", config.DocumentClientURIs, &auth.document},
+		{"metrics", config.MetricsClientURIs, &auth.metrics},
+		{"admin reader", config.AdminReaderClientURIs, &auth.adminReader},
+		{"admin operator", config.AdminOperatorClientURIs, &auth.adminOperator},
+	} {
+		identities, err := parseClientURIs(role.uris)
+		if err != nil {
+			return nil, fmt.Errorf("%s client URI: %w", role.name, err)
 		}
+		for uri := range identities {
+			if _, exists := seen[uri]; exists {
+				return nil, errors.New("client URI allowlists must be disjoint")
+			}
+			seen[uri] = struct{}{}
+		}
+		*role.set = identities
 	}
 	caPEM, err := os.ReadFile(config.ClientCAFile)
 	if err != nil {
@@ -48,7 +63,8 @@ func loadClientAuth(config Config) (*clientAuth, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load client CA bundle: %w", err)
 	}
-	return &clientAuth{roots: roots, document: documents, metrics: metrics}, nil
+	auth.roots = roots
+	return auth, nil
 }
 
 func parseClientURIs(values []string) (map[string]struct{}, error) {
@@ -104,19 +120,49 @@ func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
 	if a == nil {
 		return next
 	}
-	writer := connect.NewErrorWriter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if clientIdentityAllowed(r, a.document) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		closeEarlyHTTP1(w, r)
-		if writer.IsSupported(r) {
-			_ = writer.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New("client identity is not authorized for the Document API")))
-			return
-		}
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		denyRPCClient(w, r, "client identity is not authorized for the Document API")
 	})
+}
+
+type adminActorKey struct{}
+
+// AdminActor returns the verified operator URI authorized at the HTTP boundary.
+func AdminActor(ctx context.Context) string {
+	actor, _ := ctx.Value(adminActorKey{}).(string)
+	return actor
+}
+
+func (a *clientAuth) protectAdmin(next http.Handler, readProcedure func(string) bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a != nil {
+			if identity := allowedClientIdentity(r, a.adminOperator); identity != "" {
+				ctx := context.WithValue(r.Context(), adminActorKey{}, identity)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+			if readProcedure != nil && readProcedure(r.URL.Path) && clientIdentityAllowed(r, a.adminReader) {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		denyRPCClient(w, r, "client identity is not authorized for this Admin API operation")
+	})
+}
+
+var clientErrorWriter = connect.NewErrorWriter()
+
+func denyRPCClient(w http.ResponseWriter, r *http.Request, message string) {
+	closeEarlyHTTP1(w, r)
+	if clientErrorWriter.IsSupported(r) {
+		_ = clientErrorWriter.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New(message)))
+		return
+	}
+	http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 }
 
 func (a *clientAuth) protectMetrics(next http.Handler) http.Handler {
@@ -145,8 +191,12 @@ func protectClientRoute(next http.Handler, roles ...map[string]struct{}) http.Ha
 }
 
 func clientIdentityAllowed(request *http.Request, roles ...map[string]struct{}) bool {
+	return allowedClientIdentity(request, roles...) != ""
+}
+
+func allowedClientIdentity(request *http.Request, roles ...map[string]struct{}) string {
 	if request.TLS == nil || len(request.TLS.VerifiedChains) == 0 || len(request.TLS.VerifiedChains[0]) == 0 {
-		return false
+		return ""
 	}
 	// A verified chain starts with the peer leaf. Other certificates in the
 	// chain and HTTP headers do not establish a client identity.
@@ -154,9 +204,9 @@ func clientIdentityAllowed(request *http.Request, roles ...map[string]struct{}) 
 		identity := uri.String()
 		for _, role := range roles {
 			if _, ok := role[identity]; ok {
-				return true
+				return identity
 			}
 		}
 	}
-	return false
+	return ""
 }

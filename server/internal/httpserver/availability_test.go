@@ -33,7 +33,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	handler := limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+	handler := limitRPCRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		close(entered)
 		<-release
 		w.WriteHeader(http.StatusNoContent)
@@ -89,7 +89,7 @@ func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
 	limits.RequestTimeout = 45 * time.Millisecond
 	var draining atomic.Bool
 	observed := make(chan error, 1)
-	handler := limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+	handler := limitRPCRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		<-request.Context().Done()
 		observed <- request.Context().Err()
 	}), nil, limits, &draining)
@@ -98,7 +98,7 @@ func TestRequestLifetimeLimitAndStreamingBodyLimit(t *testing.T) {
 		t.Fatalf("request context ended with %v", err)
 	}
 
-	handler = limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+	handler = limitRPCRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		read, err := io.Copy(io.Discard, request.Body)
 		var limit *http.MaxBytesError
 		if read != testHTTPBodyBytes || !errors.As(err, &limit) {
@@ -115,7 +115,7 @@ func TestHTTP1OverloadReturnsWithoutWaitingForAnUnreadBody(t *testing.T) {
 	limits.MaxInFlight = 1
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
-	handler := limitDocumentRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+	handler := limitRPCRequests(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		close(entered)
 		<-release
 		w.WriteHeader(http.StatusNoContent)

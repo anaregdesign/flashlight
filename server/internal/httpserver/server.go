@@ -15,12 +15,14 @@ import (
 
 // Config defines the listener policy and the admitted RPC workload.
 type Config struct {
-	Address            string
-	TLSCertFile        string
-	TLSKeyFile         string
-	ClientCAFile       string
-	DocumentClientURIs []string
-	MetricsClientURIs  []string
+	Address                 string
+	TLSCertFile             string
+	TLSKeyFile              string
+	ClientCAFile            string
+	DocumentClientURIs      []string
+	MetricsClientURIs       []string
+	AdminReaderClientURIs   []string
+	AdminOperatorClientURIs []string
 
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
@@ -35,11 +37,14 @@ type Config struct {
 
 // Routes supplies the application's existing handlers and storage health signal.
 type Routes struct {
-	DocumentPath     string
-	DocumentHandler  http.Handler
-	MetricsHandler   http.Handler
-	Fenced           func() bool
-	ObserveRejection func(string)
+	DocumentPath       string
+	DocumentHandler    http.Handler
+	MetricsHandler     http.Handler
+	Fenced             func() bool
+	ObserveRejection   func(string)
+	AdminPath          string
+	AdminHandler       http.Handler
+	AdminReadProcedure func(string) bool
 }
 
 // Server serves one instance of the Flashlight HTTP endpoint.
@@ -94,8 +99,12 @@ func New(config Config) (*Server, error) {
 // Handler registers the application routes with the server's transport policy.
 func (s *Server) Handler(routes Routes) http.Handler {
 	mux := http.NewServeMux()
-	document := limitDocumentRequests(routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
+	document := limitRPCRequests(routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
 	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
+	if routes.AdminHandler != nil {
+		admin := limitRPCRequests(routes.AdminHandler, nil, s.config, &s.draining)
+		mux.Handle(routes.AdminPath, s.auth.protectAdmin(admin, routes.AdminReadProcedure))
+	}
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
 	}
