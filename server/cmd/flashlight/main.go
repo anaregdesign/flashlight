@@ -32,7 +32,7 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
-		case "backup", "verify-backup", "restore":
+		case "backup", "verify-backup", "restore", "compact":
 			return runMaintenance(ctx, args[0], args[1:], os.Stdout)
 		}
 	}
@@ -50,6 +50,7 @@ func serve(ctx context.Context, args []string) (err error) {
 		fmt.Fprintln(flags.Output(), "       flashlight backup -data DB -backup IMAGE")
 		fmt.Fprintln(flags.Output(), "       flashlight verify-backup -backup IMAGE")
 		fmt.Fprintln(flags.Output(), "       flashlight restore -backup IMAGE -data NEW_DB")
+		fmt.Fprintln(flags.Output(), "       flashlight compact -data DB")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

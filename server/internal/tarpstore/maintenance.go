@@ -46,6 +46,17 @@ func Restore(ctx context.Context, backupDir, dataDir string) error {
 	return nil
 }
 
+// Compact builds a full checkpoint while no server holds the database lease.
+func Compact(ctx context.Context, dataDir string) (result tarp.CompactResult, err error) {
+	db, err := tarp.OpenExisting(ctx, dataDir, databaseOptions())
+	if err != nil {
+		return result, fmt.Errorf("open database for compaction: %w", err)
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+
+	return db.Compact(ctx)
+}
+
 func destinationError(err error) error {
 	var op *tarp.OpError
 	if errors.As(err, &op) && op.Outcome == tarp.Unknown {

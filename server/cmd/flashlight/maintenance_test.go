@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 	backup := filepath.Join(root, "backup")
 	restored := filepath.Join(root, "restored")
 
-	client, stop := startMaintenanceTestDB(t, original)
+	client, _, stop := startMaintenanceTestDB(t, original)
 	audit := []byte(`{"event": "started"}`)
 	payload := []byte(`{ "value": 9007199254740993 }`)
 	result, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
@@ -59,7 +60,7 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 		t.Fatalf("verification output = %q", verification.String())
 	}
 
-	client, stop = startMaintenanceTestDB(t, original)
+	client, _, stop = startMaintenanceTestDB(t, original)
 	if _, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
 		Operations: []*flashlightv1.Operation{maintenancePut("records", "later", []byte(`{}`))},
 	})); err != nil {
@@ -74,7 +75,7 @@ func TestOfflineBackupAndRestore(t *testing.T) {
 		t.Fatalf("restore over existing destination = %v, want ErrExist", err)
 	}
 
-	client, stop = startMaintenanceTestDB(t, restored)
+	client, _, stop = startMaintenanceTestDB(t, restored)
 	defer stop()
 	page, err := client.List(ctx, connect.NewRequest(&flashlightv1.ListRequest{Collection: "records"}))
 	if err != nil {
@@ -115,11 +116,14 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 		if err := run(ctx, []string{"backup", "-data", source, "-backup", backup}); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("backup from %q = %v, want ErrNotExist", source, err)
 		}
+		if err := run(ctx, []string{"compact", "-data", source}); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("compact %q = %v, want ErrNotExist", source, err)
+		}
 	}
 	if _, err := os.Stat(backup); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("backup destination exists after failed source open: %v", err)
 	}
-	_, stop := startMaintenanceTestDB(t, original)
+	_, _, stop := startMaintenanceTestDB(t, original)
 	stop()
 	if err := run(ctx, []string{"backup", "-data", original, "-backup", backup}); err != nil {
 		t.Fatal(err)
@@ -138,7 +142,63 @@ func TestOfflineMaintenanceRejectsInvalidPaths(t *testing.T) {
 	}
 }
 
-func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.DocumentServiceClient, func()) {
+func TestOfflineCompactReclaimsActiveSegment(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	client, store, stop := startMaintenanceTestDB(t, dir)
+	live := maintenancePut("records", "live", []byte(` { "value": 9007199254740993 } `))
+	expired := maintenancePut("cache", "expired", []byte(`{"data":"`+strings.Repeat("x", 32<<10)+`"}`))
+	put, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
+		Operations: []*flashlightv1.Operation{live, expired},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{{
+		Key: expired.GetKey(),
+		Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
+			ExpectedRevision: put.Msg.GetRevisions()[1],
+		}},
+	}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: expired.GetKey()})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("Get deleted document immediately after Apply = %v", err)
+	}
+	if err := run(ctx, []string{"compact", "-data", dir}); !errors.Is(err, tarp.ErrLocked) {
+		t.Fatalf("compact while serving = %v, want ErrLocked", err)
+	}
+	before := store.Stats()
+	if before.SelectedSegments != 1 || before.TombstoneBytes == 0 || before.ObsoletePutBytes == 0 {
+		t.Fatalf("wanted obsolete data in one active segment, got %+v", before)
+	}
+	stop()
+	var output bytes.Buffer
+	if err := runMaintenance(ctx, "compact", []string{"-data", dir}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var unlinked, pinned int64
+	if _, err := fmt.Sscanf(output.String(), "compaction unlinked %d bytes; %d retired DATA bytes remain pinned", &unlinked, &pinned); err != nil || unlinked <= 0 || pinned != 0 {
+		t.Fatalf("expected reclaim and no remaining pins, got %q (%v)", output.String(), err)
+	}
+	client, store, stop = startMaintenanceTestDB(t, dir)
+	defer stop()
+	after := store.Stats()
+	if after.SelectedDataBytes >= before.SelectedDataBytes || after.ObsoletePutBytes != 0 || after.TombstoneBytes != 0 {
+		t.Fatalf("compaction did not reclaim obsolete DATA: before=%+v, after=%+v", before, after)
+	}
+	got, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: live.GetKey()}))
+	if err != nil || !bytes.Equal(got.Msg.GetDocument().GetJsonBody(), live.GetPut().GetJsonBody()) ||
+		!bytes.Equal(got.Msg.GetDocument().GetRevision(), put.Msg.GetRevisions()[0]) {
+		t.Fatalf("live document changed after compact: Get = %v, %v", got, err)
+	}
+	if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: expired.GetKey()})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("Get deleted document after compact = %v", err)
+	}
+}
+
+func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.DocumentServiceClient, *tarpstore.Store, func()) {
 	t.Helper()
 	store, err := tarpstore.Open(t.Context(), dir)
 	if err != nil {
@@ -152,7 +212,7 @@ func startMaintenanceTestDB(t *testing.T, dir string) (flashlightv1connect.Docum
 		}
 	})
 	t.Cleanup(stop)
-	return flashlightv1connect.NewDocumentServiceClient(server.Client(), server.URL), stop
+	return flashlightv1connect.NewDocumentServiceClient(server.Client(), server.URL), store, stop
 }
 
 func maintenancePut(collection, id string, body []byte) *flashlightv1.Operation {

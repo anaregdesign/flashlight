@@ -141,6 +141,28 @@ func requireUnavailable(t *testing.T, err error, unknown bool) {
 
 func checkApplyMetrics(t *testing.T, server *httptest.Server, outcome string, fenced bool) {
 	t.Helper()
+	body := scrapeMetrics(t, server)
+	want := "0"
+	if fenced {
+		want = "1"
+	}
+	for _, line := range []string{
+		"\nflashlight_storage_fenced " + want + "\n",
+		"\nflashlight_storage_commit_outcomes_total{outcome=\"" + outcome + "\"} 1\n",
+	} {
+		if !strings.Contains(body, line) {
+			t.Errorf("metrics missing %q", strings.TrimSpace(line))
+		}
+	}
+	for _, private := range []string{"private-storage-error", "private-id", "private-body"} {
+		if strings.Contains(body, private) {
+			t.Errorf("metrics contained %q", private)
+		}
+	}
+}
+
+func scrapeMetrics(t *testing.T, server *httptest.Server) string {
+	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/metrics", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -150,25 +172,12 @@ func checkApplyMetrics(t *testing.T, server *httptest.Server, outcome string, fe
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("metrics scrape returned %s", response.Status)
+	}
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "0"
-	if fenced {
-		want = "1"
-	}
-	for _, line := range []string{
-		"\nflashlight_storage_fenced " + want + "\n",
-		"\nflashlight_storage_commit_outcomes_total{outcome=\"" + outcome + "\"} 1\n",
-	} {
-		if !strings.Contains(string(body), line) {
-			t.Errorf("metrics missing %q", strings.TrimSpace(line))
-		}
-	}
-	for _, private := range []string{"private-storage-error", "private-id", "private-body"} {
-		if strings.Contains(string(body), private) {
-			t.Errorf("metrics contained %q", private)
-		}
-	}
+	return string(body)
 }

@@ -64,6 +64,20 @@ The backup and restore destinations must be new directories under existing paren
 
 `restore` verifies the backup and reopens the new database before returning. Keep the previous database directory. To switch, start Flashlight with the restored directory and check representative `Get` and `List` requests before reopening traffic. Clients should discard cached revisions, page tokens, and unresolved batches. Reconcile application changes since the verified backup cutoff before resuming normal operation.
 
+## Compaction
+
+Tarp automatically reclaims eligible sealed DATA segments in the background. The default segment target is 256 MiB. A successful `Delete` removes the document from API results immediately. Space reclamation can lag while records are in the active segment or retired files are pinned by a snapshot.
+
+Monitor filesystem free space alongside `tarp_selected_data_bytes`, `tarp_obsolete_put_bytes`, `tarp_tombstone_bytes`, the compaction metrics, and `Apply` latency. The unlink counter includes metadata. Use actual filesystem free space to judge capacity.
+
+If obsolete data or tombstones persist and capacity projections show reclamation will arrive too late, schedule an offline full compaction. Verify a recent backup, arrange enough free space for staged DATA, parity, and metadata, and stop Flashlight before running it.
+
+```sh
+flashlight compact -data ./flashlight-data
+```
+
+Inspect the reported cleanup result before restarting. If space is already constrained, provision staging space before running compaction.
+
 ## Prometheus metrics
 
 The server built from `main` exposes `GET /metrics` on the same listener as its API. The default target is `127.0.0.1:8080`. For a TLS listener, use `scheme: https` and configure Prometheus to trust the server certificate. Apply the API's private network restrictions to the metrics endpoint.
