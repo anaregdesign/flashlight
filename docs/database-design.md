@@ -60,11 +60,13 @@ A field mask selects paths from a document's fields. Each `FieldPath` is a list 
 
 | Operation | Effect |
 | --- | --- |
-| `Put` | Create or replace the document. An optional update mask replaces only selected fields and deletes selected fields omitted from the input. |
+| `Put` | Create or replace the document. An optional update mask assigns selected paths and deletes selected fields omitted from the input. |
 | `Delete` | Remove the document. An unconditional delete of a missing document succeeds without writes. |
 | `Check` | Require a precondition and leave timestamps, fields, and index entries unchanged. |
 
 A `current_document` precondition on `Operation` accepts either `exists` or an exact `update_time`. Set `exists` to false for create-if-absent. `Put` and `Delete` may omit `current_document`. A partial Put on a missing key starts with an empty field map. The final merged fields must satisfy the same limits as a replacement. Supply a present empty map to delete selected fields without setting any. Update masks reject duplicate and overlapping paths. A present empty update mask preserves all fields and commits the Put's timestamp.
+
+A nested assignment creates any maps it needs along the selected path. If a scalar or array occupies one of those ancestor paths, the new map replaces the entire value. For example, patching `{"settings":{"theme":"dark"}}` at `{"segments":["settings","theme"]}` replaces an existing scalar or array at `settings` with a map containing `theme`. Path segments always name map fields, including strings such as `"0"`.
 
 Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch with mutations becomes visible atomically, and Flashlight acknowledges it after durable commit. The response contains the shared `update_time` when the batch includes a Put. A batch with only Deletes or Checks omits that field. A check-only batch performs no storage write. Each read observes committed state at a point during the request and includes batches completed before the read began.
 

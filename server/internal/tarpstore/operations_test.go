@@ -22,11 +22,18 @@ func TestBatchGetOrderAndMissing(t *testing.T) {
 		document.Operation{Kind: document.Put, Key: b, Body: &flashlightv1.MapValue{}})
 	keys := []document.Key{b, missing, a, b}
 	results, err := service.BatchGet(t.Context(), keys)
-	if err != nil || len(results) != len(keys) {
-		t.Fatalf("BatchGet = %v, %v", results, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, key := range keys {
-		result := results[i]
+	i := 0
+	for result, err := range results {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i >= len(keys) {
+			t.Fatalf("BatchGet returned more than %d results", len(keys))
+		}
+		key := keys[i]
 		if result.Key != key || result.Found != (key != missing) {
 			t.Errorf("result %d = %+v, want key %v", i, result, key)
 		}
@@ -36,12 +43,50 @@ func TestBatchGetOrderAndMissing(t *testing.T) {
 		if !result.Found && result.Document != nil {
 			t.Errorf("result %d contains a document for a missing key", i)
 		}
+		i++
+	}
+	if i != len(keys) {
+		t.Fatalf("BatchGet returned %d results, want %d", i, len(keys))
 	}
 	if _, err := service.BatchGet(t.Context(), []document.Key{a, {Collection: "invalid/name", ID: "a"}}); !errors.Is(err, document.ErrInvalidArgument) {
 		t.Fatalf("invalid batch key = %v", err)
 	}
 	if _, err := service.BatchGet(t.Context(), make([]document.Key, document.MaxBatchGetKeys+1)); !errors.Is(err, document.ErrResourceLimit) {
 		t.Fatalf("oversized batch = %v", err)
+	}
+}
+
+func TestBatchGetUsesOneSnapshotWhileYielding(t *testing.T) {
+	ctx := t.Context()
+	store := openIndexedTestStore(t, ctx, filepath.Join(t.TempDir(), "db"))
+	service := document.NewService(store)
+	a := document.Key{Collection: "items", ID: "a"}
+	b := document.Key{Collection: "items", ID: "b"}
+	put := func(key document.Key) document.Operation {
+		return document.Operation{Kind: document.Put, Key: key, Body: &flashlightv1.MapValue{}}
+	}
+	original := *mustApply(t, service, put(a), put(b))
+	results, err := service.BatchGet(ctx, []document.Key{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated document.UpdateTime
+	count := 0
+	for result, err := range results {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Found || readDocumentTime(t, result.Document.GetUpdateTime()) != original {
+			t.Fatalf("result %d did not come from the original snapshot: %v", count, result)
+		}
+		if count == 0 {
+			updated = *mustApply(t, service, put(b))
+		}
+		count++
+	}
+	current, err := service.Get(ctx, b)
+	if count != 2 || err != nil || updated == original || readDocumentTime(t, current.GetUpdateTime()) != updated {
+		t.Fatalf("BatchGet returned %d results, current b = %v, %v, want updated time %v", count, current, err, updated)
 	}
 }
 

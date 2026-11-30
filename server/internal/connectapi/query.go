@@ -17,13 +17,13 @@ func (h *handler) Query(ctx context.Context, request *connect.Request[flashlight
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	builder := pageBuilder{mask: mask, json: usesProtoJSON(request.Header())}
-	page, err := h.service.Query(ctx, query, builder.budget())
+	budget := responsePageBudget(mask, usesProtoJSON(request.Header()))
+	page, err := h.service.Query(ctx, query, budget)
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	return connect.NewResponse(&flashlightv1.QueryResponse{
-		Documents:     builder.kept(page),
+		Documents:     page.Documents,
 		NextPageToken: page.NextToken,
 	}), nil
 }

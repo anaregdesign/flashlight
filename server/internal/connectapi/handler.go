@@ -44,13 +44,13 @@ func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.Li
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	builder := pageBuilder{mask: mask, json: usesProtoJSON(req.Header())}
-	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize(), builder.budget())
+	budget := responsePageBudget(mask, usesProtoJSON(req.Header()))
+	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize(), budget)
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	response := &flashlightv1.ListResponse{
-		Documents:     builder.kept(page),
+		Documents:     page.Documents,
 		NextPageToken: page.NextToken,
 	}
 	return connect.NewResponse(response), nil

@@ -79,7 +79,7 @@ var (
 		name: "FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES", meaning: "Tarp value cache budget in bytes", parse: decimal(mebibyte, math.MaxInt64), fallback: 128 * mebibyte,
 	}
 	targetSegmentBytes = variable[int64]{
-		name: "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES", meaning: "Tarp DATA segment rotation target in bytes", parse: decimal(mebibyte, math.MaxInt64), fallback: 256 * mebibyte,
+		name: "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES", meaning: "Tarp DATA segment rotation target in bytes", parse: decimal(tarpstore.MinTargetSegmentBytes, math.MaxInt64), fallback: 256 * mebibyte,
 	}
 	readFileHandles = variable[int]{
 		name: "FLASHLIGHT_TARP_READ_FILE_HANDLES", meaning: "Tarp reusable DATA read handles", parse: count(math.MaxInt), fallback: 256,

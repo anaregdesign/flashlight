@@ -122,6 +122,7 @@ func TestFieldMaskMergeCopiesChangedMapsAndDeletesMissingValues(t *testing.T) {
 		"literal.dot":"old",
 		"scalar":7,
 		"array":[1,{"name":"unchanged"}],
+		"array_to_map":["one","two"],
 		"source_shape":{"target":true,"keep":true}
 	}`)
 	incoming := maskTestBody(t, `{
@@ -130,6 +131,7 @@ func TestFieldMaskMergeCopiesChangedMapsAndDeletesMissingValues(t *testing.T) {
 		"scalar":{"desired":"created"},
 		"new":{"nested":{"path":3},"ignored":false},
 		"array":["ignore"],
+		"array_to_map":{"0":"new map value"},
 		"source_shape":"not a map"
 	}`)
 	want := maskTestBody(t, `{
@@ -138,12 +140,14 @@ func TestFieldMaskMergeCopiesChangedMapsAndDeletesMissingValues(t *testing.T) {
 		"scalar":{"desired":"created"},
 		"new":{"nested":{"path":3}},
 		"array":[1,{"name":"unchanged"}],
+		"array_to_map":{"0":"new map value"},
 		"source_shape":{"keep":true}
 	}`)
 	currentBefore, incomingBefore := proto.CloneOf(current), proto.CloneOf(incoming)
 	mask := mustFieldMask(t,
 		[]string{"users", "profile", "display"}, []string{"users", "obsolete"}, []string{"users", "empty_after_delete", "only"},
 		[]string{"literal.dot"}, []string{"scalar", "desired"}, []string{"new", "nested", "path"}, []string{"array", "0"},
+		[]string{"array_to_map", "0"},
 		[]string{"source_shape", "target"}, []string{"missing", "deep"},
 	)
 	got, err := mask.Merge(current, incoming)

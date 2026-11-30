@@ -343,6 +343,67 @@ func TestCommittedIndexPublicationSurvivesFencedHandle(t *testing.T) {
 	requireIndexedIDs(t, document.NewService(reopened), queryStatus("pending"), "first")
 }
 
+func TestIndexDropReportsCommittedWhenCleanupOutcomeIsUnknown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	store := openIndexedTestStore(t, ctx, t.TempDir())
+	service := document.NewService(store)
+	mustApply(t, service, document.Operation{
+		Key: fixtureKey("first"), Kind: document.Put,
+		Body: documenttest.Object(`{"status":"pending","created":0}`),
+	})
+	if err := store.CreateIndex(ctx, fixtureIndex); err != nil {
+		t.Fatal(err)
+	}
+	var commits int
+	store.apply = func(batch *tarp.WriteBatch) error {
+		commits++
+		if commits == 2 {
+			return &tarp.OpError{Operation: "apply", Outcome: tarp.Unknown, Err: errors.New("generation cleanup interrupted")}
+		}
+		return store.db.Apply(batch)
+	}
+	manager, err := admin.Open(t.TempDir(), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	const actor = "spiffe://flashlight/operator"
+	operation, err := manager.StartIndex(ctx, admin.KindDropIndex, "drop", document.IndexDefinition{
+		Collection: fixtureIndex.Collection, Name: fixtureIndex.Name,
+	}, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for operation.State == admin.StateRunning {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
+		operation, err = manager.Get(operation.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if operation.State != admin.StateFailed || operation.ErrorCode != "committed_with_error" || !store.Fenced() {
+		t.Fatalf("published drop result = %+v, fenced = %t", operation, store.Fenced())
+	}
+	if _, err := manager.Start(ctx, admin.KindCompaction, "next", "", actor); !errors.Is(err, admin.ErrUnavailable) {
+		t.Fatalf("maintenance after uncertain cleanup: %v", err)
+	}
+	manifest, err := readIndexManifest(ctx, store.db, fixtureIndex.Collection, fixtureIndex.Name)
+	if err != nil || manifest.Ready != (indexGeneration{}) || manifest.Retired == (indexGeneration{}) {
+		t.Fatalf("expected durable drop with retained cleanup state, got %+v, %v", manifest, err)
+	}
+}
+
 func pauseIndexBuildAfterFirstPage(t *testing.T, ctx context.Context, store *Store, build func(context.Context) error) (func(), <-chan error) {
 	t.Helper()
 	firstPage := make(chan struct{})

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,7 +213,7 @@ func validStoredOperation(op Operation) bool {
 	return false
 }
 
-func writeOperation(dir string, op Operation) (err error) {
+func writeOperation(ctx context.Context, dir string, op Operation) error {
 	f, err := os.CreateTemp(dir, ".operation-")
 	if err != nil {
 		return err
@@ -223,6 +224,10 @@ func writeOperation(dir string, op Operation) (err error) {
 		return errors.Join(err, f.Close())
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	// Before rename, cancellation only leaves the unpublished temporary file.
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := os.Rename(temporary, filepath.Join(dir, op.ID+".json")); err != nil {

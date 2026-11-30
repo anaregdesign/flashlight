@@ -372,6 +372,24 @@ func waitOperation(t *testing.T, client adminv1connect.AdminServiceClient, id st
 	}
 }
 
+func TestStartUsesRequestContextForAdmission(t *testing.T) {
+	manager := testManager(t, testBackend{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h := &handler{manager: manager, actor: func(context.Context) string {
+		cancel()
+		return "spiffe://example.test/operators/canceled"
+	}}
+	_, err := h.start(ctx, admin.KindCompaction, "canceled", "")
+	if connect.CodeOf(err) != connect.CodeCanceled {
+		t.Fatalf("start returned %v, want canceled", err)
+	}
+	operations, _, err := manager.List("", 1)
+	if err != nil || len(operations) != 0 {
+		t.Fatalf("canceled request admitted operations: %v, %v", operations, err)
+	}
+}
+
 func TestInternalErrorsDoNotExposePaths(t *testing.T) {
 	err := rpcError(errors.New("/var/lib/flashlight/private/archive"))
 	if err.Code() != connect.CodeInternal || err.Message() != "internal maintenance error" {

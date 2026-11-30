@@ -71,7 +71,7 @@ These settings apply to the Server, `flashlight-init`, `flashlight-restore`, and
 | --- | --- | --- |
 | `FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES` | `134217728` (128 MiB) | B+tree working-memory budget shared by the foreground index and its maintenance workspaces. |
 | `FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES` | `134217728` (128 MiB) | Logical value cache budget. The key, value, and cache metadata for each live record must fit within it. |
-| `FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES` | `268435456` (256 MiB) | Approximate size target for new DATA segments. Tarp can raise the effective target enough to fit a maximum-size record and segment header. Monitor total disk usage separately. |
+| `FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES` | `268435456` (256 MiB) | Target for new DATA segments and upper bound for a Tarp atomic batch including segment framing. The minimum is `16777216` (16 MiB), enough for an `Apply` batch that rewrites 32 maximum-size documents and updates their ready and unpublished index entries. Monitor total disk usage separately. |
 | `FLASHLIGHT_TARP_READ_FILE_HANDLES` | `256` | Maximum number of reusable DATA handles in Tarp's read pool. Account for other open files when setting the process descriptor limit. |
 
-Each byte size must be at least `1048576` (1 MiB). The handle count must be positive.
+Each memory budget must be at least `1048576` (1 MiB). The handle count must be positive.

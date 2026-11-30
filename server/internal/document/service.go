@@ -16,7 +16,7 @@ const (
 // Store reads committed snapshots and atomically applies validated operations.
 type Store interface {
 	Get(context.Context, Key) (*Document, error)
-	BatchGet(context.Context, []Key) ([]LookupResult, error)
+	BatchGet(context.Context, []Key) iter.Seq2[LookupResult, error]
 	Scan(ctx context.Context, collection, afterID string) iter.Seq2[*Document, error]
 	Query(context.Context, Query, *Page) error
 	Apply(context.Context, []Operation) (*UpdateTime, error)
@@ -37,7 +37,7 @@ func (s *Service) Get(ctx context.Context, key Key) (*Document, error) {
 	return s.store.Get(ctx, key)
 }
 
-func (s *Service) BatchGet(ctx context.Context, keys []Key) ([]LookupResult, error) {
+func (s *Service) BatchGet(ctx context.Context, keys []Key) (iter.Seq2[LookupResult, error], error) {
 	if len(keys) > MaxBatchGetKeys {
 		return nil, ErrResourceLimit
 	}
@@ -46,7 +46,7 @@ func (s *Service) BatchGet(ctx context.Context, keys []Key) ([]LookupResult, err
 			return nil, fmt.Errorf("key %d is invalid: %w", i, ErrInvalidArgument)
 		}
 	}
-	return s.store.BatchGet(ctx, keys)
+	return s.store.BatchGet(ctx, keys), nil
 }
 
 func (s *Service) List(ctx context.Context, collection, pageToken string, pageSize uint32, budget *PageBudget) (Page, error) {

@@ -43,7 +43,7 @@ func (h *handler) startIndex(ctx context.Context, kind admin.Kind, requestID str
 	if err != nil {
 		return nil, err
 	}
-	operation, err := h.manager.StartIndex(kind, requestID, index, actor)
+	operation, err := h.manager.StartIndex(ctx, kind, requestID, index, actor)
 	if err != nil {
 		return nil, rpcError(err)
 	}

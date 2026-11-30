@@ -1,8 +1,8 @@
 # Typed Document benchmark
 
-The 2026-11-30 run measured the Flashlight typed Document view with Tarp v0.17.0.
+The 2026-11-30 run measured the Flashlight typed Document view at commit `f0b8a02` with Tarp v0.17.0. [Measured source](https://github.com/anaregdesign/flashlight/tree/f0b8a029bf2eb5ca2e7ba21ff7eb23f2a74721d8)
 
-**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Use the code, schema, and storage format from the measured run when reproducing these results.
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Run the benchmark from a checkout of the measured commit to reproduce its code, schema, and storage format.
 
 - Go 1.27.4 in a Linux/arm64 Docker container on an Apple M3 Max, with four available CPUs and `GOMAXPROCS=4`.
 - 64 documents per dataset. Small and large documents contain 8 and 96 nested line objects, respectively. The compound index uses a nested country string and a signed 64-bit integer.
