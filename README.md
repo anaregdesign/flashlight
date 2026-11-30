@@ -113,6 +113,32 @@ Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y
 
 The `v0.0.0` tags use the original `Write` RPC. To migrate, send `Apply` with `Put{if_absent}` for an insertion and `Put{expected_revision}` for a replacement. Send `Delete` with the current revision in the same `Apply` shape. Update clients and servers together. Update dashboards to use the `Apply` RPC label and the batch, lock, and Tarp metric names above. The on-disk encoding is unchanged.
 
+## Server container
+
+The `server/vX.Y.Z` release workflow publishes `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use a version tag to keep the server and SDK in the same release family.
+
+```sh
+docker volume create flashlight-data
+docker run --rm --name flashlight \
+  --publish 127.0.0.1:8080:8080 \
+  --mount type=volume,source=flashlight-data,target=/data \
+  --mount "type=bind,source=$(pwd)/tls,target=/tls,readonly" \
+  ghcr.io/anaregdesign/flashlight:v0.1.0 \
+  -data /data/db -listen 0.0.0.0:8080 \
+  -tls-cert /tls/cert.pem -tls-key /tls/key.pem
+```
+
+The example expects `tls/cert.pem` and `tls/key.pem` with a certificate valid for `localhost`. Configure clients to trust its issuer. The image runs as UID and GID `65532`. Give that identity read access to the TLS files and write access to `/data` when using a host bind mount. Keep the private key restricted to authorized users. A Docker named volume preserves the database across container replacement.
+
+Stop the server and reuse its data volume for offline maintenance. This example creates a backup in a new directory on the volume. Verify it and keep a copy outside the database host as described in [Offline backup and restore](#offline-backup-and-restore).
+
+```sh
+docker stop --time 15 flashlight
+docker run --rm --mount type=volume,source=flashlight-data,target=/data \
+  ghcr.io/anaregdesign/flashlight:v0.1.0 \
+  backup -data /data/db -backup /data/backup
+```
+
 ## Development
 
 Use Buf 1.72 or later for Protobuf changes. Commit the generated Go files under `pb/` with their schema changes.
