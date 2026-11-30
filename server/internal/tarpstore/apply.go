@@ -51,10 +51,8 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		return nil, err
 	}
 	request := &applyRequest{
-		ctx: ctx, operations: operations, queued: s.observationStart(), done: make(chan applyResult, 1),
-	}
-	if len(operations) == 1 && operations[0].Kind == document.Put && operations[0].Precondition == nil {
-		request.groupKey = operations[0].Key
+		ctx: ctx, operations: operations, groupKey: applyGroupKey(operations),
+		queued: s.observationStart(), done: make(chan applyResult, 1),
 	}
 	queue := &s.applyQueue
 	queue.mu.Lock()
@@ -80,6 +78,18 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		result := <-request.done
 		return result.updateTime, result.err
 	}
+}
+
+func applyGroupKey(operations []document.Operation) document.Key {
+	if len(operations) != 1 || operations[0].Kind != document.Put {
+		return document.Key{}
+	}
+	op := operations[0]
+	condition := op.Precondition
+	if condition == nil || (op.UpdateMask == nil && condition.Kind == document.ExistsCondition && !condition.Exists) {
+		return op.Key
+	}
+	return document.Key{}
 }
 
 func (s *Store) drainApplies() {
@@ -129,8 +139,8 @@ func (q *applyQueue) remove(request *applyRequest) bool {
 }
 
 func (s *Store) takeApplyPeers(requests []*applyRequest) []*applyRequest {
-	// Guarded writes, multi-operation requests and writes during an index
-	// build use individual commits. Ready index keys include document IDs.
+	// Only eligible single-document Puts can share a commit. Ready index keys
+	// include document IDs. An active index build keeps writes separate.
 	if s.pendingIndex != nil || requests[0].groupKey == (document.Key{}) {
 		return requests
 	}
