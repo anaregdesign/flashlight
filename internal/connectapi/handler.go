@@ -1,0 +1,137 @@
+package connectapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"connectrpc.com/connect"
+	"github.com/anaregdesign/flashlight/internal/document"
+	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+)
+
+type handler struct {
+	service *document.Service
+}
+
+func NewHandler(service *document.Service) (string, http.Handler) {
+	return flashlightv1connect.NewDocumentServiceHandler(
+		&handler{service: service},
+		connect.WithReadMaxBytes(document.MaxMessageBytes),
+		connect.WithSendMaxBytes(document.MaxMessageBytes),
+	)
+}
+
+func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.GetRequest]) (*connect.Response[flashlightv1.GetResponse], error) {
+	doc, err := h.service.Get(ctx, fromKey(req.Msg.GetKey()))
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return connect.NewResponse(&flashlightv1.GetResponse{Document: toDocument(doc)}), nil
+}
+
+func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.ListRequest]) (*connect.Response[flashlightv1.ListResponse], error) {
+	msg := req.Msg
+	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize())
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	response := &flashlightv1.ListResponse{
+		Documents:     make([]*flashlightv1.Document, len(page.Documents)),
+		NextPageToken: page.NextToken,
+	}
+	for i, doc := range page.Documents {
+		response.Documents[i] = toDocument(doc)
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (h *handler) Write(ctx context.Context, req *connect.Request[flashlightv1.WriteRequest]) (*connect.Response[flashlightv1.WriteResponse], error) {
+	changes := req.Msg.GetOperations()
+	if len(changes) > document.MaxOperations {
+		return nil, rpcError(document.ErrResourceLimit)
+	}
+	operations := make([]document.Operation, len(changes))
+	for i, change := range changes {
+		op, err := fromOperation(change)
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		operations[i] = op
+	}
+
+	revisions, err := h.service.Write(ctx, operations)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	response := &flashlightv1.WriteResponse{Revisions: make([][]byte, len(revisions))}
+	for i := range revisions {
+		response.Revisions[i] = revisions[i][:]
+	}
+	return connect.NewResponse(response), nil
+}
+
+func fromKey(key *flashlightv1.DocumentKey) document.Key {
+	return document.Key{Collection: key.GetCollection(), ID: key.GetId()}
+}
+
+func toDocument(doc document.Document) *flashlightv1.Document {
+	return &flashlightv1.Document{
+		Key:      &flashlightv1.DocumentKey{Collection: doc.Key.Collection, Id: doc.Key.ID},
+		JsonBody: doc.Body,
+		Revision: doc.Revision[:],
+	}
+}
+
+func fromOperation(change *flashlightv1.WriteOperation) (document.Operation, error) {
+	op := document.Operation{Key: fromKey(change.GetKey())}
+	var expected []byte
+	switch change := change.GetChange().(type) {
+	case *flashlightv1.WriteOperation_Create:
+		op.Kind = document.Create
+		op.Body = change.Create.GetJsonBody()
+		return op, nil
+	case *flashlightv1.WriteOperation_Replace:
+		op.Kind = document.Replace
+		op.Body = change.Replace.GetJsonBody()
+		expected = change.Replace.GetExpectedRevision()
+	case *flashlightv1.WriteOperation_Delete:
+		op.Kind = document.Delete
+		expected = change.Delete.GetExpectedRevision()
+	default:
+		return document.Operation{}, document.ErrInvalidArgument
+	}
+	var err error
+	op.Expected, err = document.ParseRevision(expected)
+	return op, err
+}
+
+func rpcError(err error) *connect.Error {
+	switch {
+	case errors.Is(err, document.ErrInvalidArgument):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, document.ErrResourceLimit):
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	case errors.Is(err, document.ErrAlreadyExists):
+		return connect.NewError(connect.CodeAlreadyExists, document.ErrAlreadyExists)
+	case errors.Is(err, document.ErrNotFound):
+		return connect.NewError(connect.CodeNotFound, document.ErrNotFound)
+	case errors.Is(err, document.ErrConflict):
+		return connect.NewError(connect.CodeAborted, document.ErrConflict)
+	case errors.Is(err, document.ErrUnknownCommit):
+		response := connect.NewError(connect.CodeUnavailable, document.ErrUnknownCommit)
+		if detail, err := connect.NewErrorDetail(&flashlightv1.CommitOutcomeUnknown{}); err == nil {
+			response.AddDetail(detail)
+		}
+		return response
+	case errors.Is(err, document.ErrUnavailable):
+		return connect.NewError(connect.CodeUnavailable, document.ErrUnavailable)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded)
+	default:
+		return connect.NewError(connect.CodeInternal, errors.New("internal database error"))
+	}
+}
