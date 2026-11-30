@@ -56,7 +56,7 @@ func newStorageMetrics(registry prometheus.Registerer) storageMetrics {
 		Help: "Apply groups formed before preparation, by the reason that no more queued requests were included.",
 	}, []string{"reason"})
 	applyGroupStops := make(map[string]prometheus.Counter)
-	for _, reason := range []string{"ineligible", "index_build", "queue_empty", "ineligible_peer", "key_overlap", "limit"} {
+	for _, reason := range []string{"ineligible", "index_build", "queue_empty", "ineligible_peer", "key_overlap", "limit", "operation_limit", "canceled"} {
 		applyGroupStops[reason] = groupStops.WithLabelValues(reason)
 	}
 	registry.MustRegister(phases, readWork, applyRecords, groupStops)

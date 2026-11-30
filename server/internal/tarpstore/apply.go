@@ -26,7 +26,6 @@ const (
 type applyRequest struct {
 	ctx        context.Context
 	operations []document.Operation
-	groupKey   document.Key
 	queued     time.Time
 	state      atomic.Uint32
 	done       chan applyResult
@@ -51,7 +50,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		return nil, err
 	}
 	request := &applyRequest{
-		ctx: ctx, operations: operations, groupKey: applyGroupKey(operations),
+		ctx: ctx, operations: operations,
 		queued: s.observationStart(), done: make(chan applyResult, 1),
 	}
 	queue := &s.applyQueue
@@ -78,18 +77,6 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		result := <-request.done
 		return result.updateTime, result.err
 	}
-}
-
-func applyGroupKey(operations []document.Operation) document.Key {
-	if len(operations) != 1 || operations[0].Kind != document.Put {
-		return document.Key{}
-	}
-	op := operations[0]
-	condition := op.Precondition
-	if condition == nil || (op.UpdateMask == nil && condition.Kind == document.ExistsCondition && !condition.Exists) {
-		return op.Key
-	}
-	return document.Key{}
 }
 
 func (s *Store) drainApplies() {
@@ -143,29 +130,50 @@ func (q *applyQueue) remove(request *applyRequest) bool {
 }
 
 func (s *Store) takeApplyPeers(requests []*applyRequest) ([]*applyRequest, string) {
-	// Only eligible single-document Puts can share a commit. Ready index keys
-	// include document IDs. An active index build keeps writes separate.
+	// Ready index keys include document IDs. An active index build can carry
+	// per-request errors across writes and keeps its own commit boundary.
 	if s.pendingIndex != nil {
 		return requests, "index_build"
 	}
-	if requests[0].groupKey == (document.Key{}) {
+	first := requests[0]
+	if len(first.operations) == 0 || len(first.operations) > document.MaxOperations {
 		return requests, "ineligible"
 	}
 	queue := &s.applyQueue
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
+	// A canceled caller can reuse its operations after removing its request.
+	// Check the already popped first request under the same lock that callers
+	// acquire on cancellation before inspecting operation keys.
+	if first.state.Load() == applyCanceled {
+		return requests, "canceled"
+	}
+	if len(queue.pending) == 0 {
+		return requests, "queue_empty"
+	}
+	var keyStorage [document.MaxOperations]document.Key
+	keys := keyStorage[:0]
+	for _, op := range first.operations {
+		keys = append(keys, op.Key)
+	}
 	for len(requests) < cap(requests) {
 		if len(queue.pending) == 0 {
 			return requests, "queue_empty"
 		}
-		key := queue.pending[0].groupKey
-		if key == (document.Key{}) {
+		operations := queue.pending[0].operations
+		if len(operations) == 0 {
 			return requests, "ineligible_peer"
 		}
-		for _, request := range requests {
-			if request.groupKey == key {
+		if len(operations) > cap(keys)-len(keys) {
+			return requests, "operation_limit"
+		}
+		// Checks are read dependencies. An overlapping request must see all
+		// earlier writes and blocks later requests from joining this commit.
+		for _, op := range operations {
+			if slices.Contains(keys, op.Key) {
 				return requests, "key_overlap"
 			}
+			keys = append(keys, op.Key)
 		}
 		requests = append(requests, queue.pop())
 	}

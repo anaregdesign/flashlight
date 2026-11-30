@@ -70,31 +70,80 @@ func TestBatchGetExactProtoJSONResponseLimit(t *testing.T) {
 
 func TestBatchGetStopsReadingAfterResponseLimit(t *testing.T) {
 	stamp := &timestamppb.Timestamp{Seconds: 123, Nanos: 123456000}
-	key := &pb.DocumentKey{Collection: "items", Id: "large"}
-	doc := &pb.Document{
-		Key: key, CreateTime: stamp, UpdateTime: stamp,
-		Fields: map[string]*pb.Value{"payload": {Kind: &pb.Value_StringValue{StringValue: strings.Repeat("x", 250000)}}},
+	payload := strings.Repeat("x", 250000)
+	for _, tc := range []struct {
+		name     string
+		protocol []connect.ClientOption
+		repeated bool
+		reads    int
+	}{
+		{name: "binary", reads: 17},
+		{name: "ProtoJSON", protocol: []connect.ClientOption{connect.WithProtoJSON()}, reads: 17},
+		{name: "binary repeated", repeated: true, reads: 1},
+		{name: "ProtoJSON repeated", protocol: []connect.ClientOption{connect.WithProtoJSON()}, repeated: true, reads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := &pb.BatchGetRequest{}
+			store := &batchGetTestStore{}
+			for i := range document.MaxBatchGetKeys {
+				if tc.repeated && i > 0 && i < document.MaxBatchGetKeys-1 {
+					request.Keys = append(request.Keys, request.Keys[0])
+					continue
+				}
+				key := &pb.DocumentKey{Collection: "items", Id: fmt.Sprintf("large-%02d", i)}
+				doc := &pb.Document{
+					Key: key, CreateTime: stamp, UpdateTime: stamp,
+					Fields: map[string]*pb.Value{"payload": {Kind: &pb.Value_StringValue{StringValue: payload}}},
+				}
+				request.Keys = append(request.Keys, key)
+				store.results = append(store.results, document.LookupResult{Key: document.KeyFromProto(key), Document: doc, Found: true})
+			}
+			client := testClient(store, tc.protocol...)
+			_, err := client.BatchGet(t.Context(), connect.NewRequest(request))
+			requireCode(t, err, connect.CodeResourceExhausted)
+			if store.reads != tc.reads {
+				t.Fatalf("BatchGet performed %d lookups, want %d", store.reads, tc.reads)
+			}
+		})
 	}
-	request := &pb.BatchGetRequest{}
-	store := &batchGetTestStore{}
-	for range document.MaxBatchGetKeys {
-		request.Keys = append(request.Keys, key)
-		store.results = append(store.results, document.LookupResult{Key: document.KeyFromProto(key), Document: doc, Found: true})
-	}
+}
+
+func TestBatchGetRepeatedResultsKeepOrderAndMask(t *testing.T) {
+	stamp := &timestamppb.Timestamp{Seconds: 123}
+	a := &pb.DocumentKey{Collection: "items", Id: "a"}
+	b := &pb.DocumentKey{Collection: "items", Id: "b"}
+	c := &pb.DocumentKey{Collection: "items", Id: "c"}
+	request := &pb.BatchGetRequest{Keys: []*pb.DocumentKey{a, b, a, c, b, c, a}, Mask: &pb.DocumentMask{}}
 	for _, tc := range []struct {
 		name string
 		opts []connect.ClientOption
-	}{
-		{name: "binary"},
-		{name: "ProtoJSON", opts: []connect.ClientOption{connect.WithProtoJSON()}},
-	} {
+	}{{name: "binary"}, {name: "ProtoJSON", opts: []connect.ClientOption{connect.WithProtoJSON()}}} {
 		t.Run(tc.name, func(t *testing.T) {
-			store.reads = 0
-			client := testClient(store, tc.opts...)
-			_, err := client.BatchGet(t.Context(), connect.NewRequest(request))
-			requireCode(t, err, connect.CodeResourceExhausted)
-			if store.reads != 17 {
-				t.Fatalf("BatchGet read %d results, want stop after reading the seventeenth", store.reads)
+			entries := []document.LookupResult{{Key: document.KeyFromProto(a), Found: true}, {Key: document.KeyFromProto(b)}, {Key: document.KeyFromProto(c), Found: true}}
+			for _, i := range []int{0, 2} {
+				entries[i].Document = &pb.Document{
+					Key: request.Keys[0], CreateTime: stamp, UpdateTime: stamp,
+					Fields: map[string]*pb.Value{"payload": {Kind: &pb.Value_StringValue{StringValue: "hidden"}}},
+				}
+			}
+			entries[2].Document.Key = c
+			store := &batchGetTestStore{results: entries}
+			got, err := testClient(store, tc.opts...).BatchGet(t.Context(), connect.NewRequest(request))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Msg.GetResults()) != len(request.Keys) || store.reads != len(entries) {
+				t.Fatalf("BatchGet returned %d slots from %d reads", len(got.Msg.GetResults()), store.reads)
+			}
+			for i, want := range request.Keys {
+				item := got.Msg.GetResults()[i]
+				if want == b {
+					if item.GetMissing().GetId() != want.GetId() {
+						t.Fatalf("slot %d = %v, want missing %s", i, item, want.GetId())
+					}
+				} else if item.GetFound().GetKey().GetId() != want.GetId() || len(item.GetFound().GetFields()) != 0 {
+					t.Fatalf("slot %d = %v, want masked %s", i, item, want.GetId())
+				}
 			}
 		})
 	}

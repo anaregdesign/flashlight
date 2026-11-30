@@ -209,9 +209,7 @@ func (s *Store) List(ctx context.Context, collection, afterID string, page *docu
 		}
 		pageStarted := s.observationStart()
 		added, err := page.Add(entry.Value)
-		if !pageStarted.IsZero() {
-			pageTime += time.Since(pageStarted)
-		}
+		accumulateElapsed(pageStarted, &pageTime)
 		if err != nil {
 			return false, err
 		}

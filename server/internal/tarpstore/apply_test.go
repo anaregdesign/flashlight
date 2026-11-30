@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -63,40 +64,98 @@ func TestApplyGroupsDisjointWritesAndOrdersRepeatedKeys(t *testing.T) {
 	}
 }
 
-func TestApplyGroupKeyKeepsOtherGuardsAndMultiOperationRequestsSeparate(t *testing.T) {
-	put := fixtureApplyPut("a", "new")
-	create := fixtureApplyCreate("a", "new")
-	patch := create
-	patch.UpdateMask = &document.FieldMask{}
-	unguardedPatch := patch
-	unguardedPatch.Precondition = nil
-	exists := put
-	exists.Precondition = &document.Precondition{Kind: document.ExistsCondition, Exists: true}
-	revision := put
-	revision.Precondition = matchingUpdateTime(0)
-	deleteIfAbsent := create
-	deleteIfAbsent.Kind = document.Delete
-	deleteIfAbsent.Body = nil
-	for _, tc := range []struct {
-		name string
-		ops  []document.Operation
-		want document.Key
-	}{
-		{name: "unconditional Put", ops: []document.Operation{put}, want: put.Key},
-		{name: "unconditional Patch", ops: []document.Operation{unguardedPatch}, want: put.Key},
-		{name: "create", ops: []document.Operation{create}, want: create.Key},
-		{name: "guarded Patch", ops: []document.Operation{patch}},
-		{name: "exists", ops: []document.Operation{exists}},
-		{name: "revision", ops: []document.Operation{revision}},
-		{name: "Delete", ops: []document.Operation{deleteIfAbsent}},
-		{name: "multiple operations", ops: []document.Operation{put, fixtureApplyCreate("b", "new")}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := applyGroupKey(tc.ops); got != tc.want {
-				t.Fatalf("group key = %v, want %v", got, tc.want)
-			}
-		})
+func TestApplyPeerSelectionStopsAtOperationLimit(t *testing.T) {
+	operations := make([]document.Operation, document.MaxOperations+2)
+	for i := range operations {
+		operations[i] = fixtureApplyPut(strconv.Itoa(i), "new")
 	}
+	first := &applyRequest{operations: operations[:document.MaxOperations-2]}
+	second := &applyRequest{operations: operations[document.MaxOperations-2 : document.MaxOperations]}
+	third := &applyRequest{operations: operations[document.MaxOperations : document.MaxOperations+1]}
+	fourth := &applyRequest{operations: operations[document.MaxOperations+1:]}
+	store := &Store{applyQueue: applyQueue{pending: []*applyRequest{second, third, fourth}}}
+	group := [maxApplyGroup]*applyRequest{first}
+	got, reason := store.takeApplyPeers(group[:1])
+	if reason != "operation_limit" || !slices.Equal(got, []*applyRequest{first, second}) ||
+		!slices.Equal(store.applyQueue.pending, []*applyRequest{third, fourth}) {
+		t.Fatalf("group size = %d, queue size = %d, reason = %s", len(got), len(store.applyQueue.pending), reason)
+	}
+}
+
+func TestApplySeparatesLaterKeyCheckFromEarlierWrite(t *testing.T) {
+	store := openIndexedTestStore(t, t.Context(), t.TempDir())
+	service := document.NewService(store)
+	revision := *mustApply(t, service, fixtureApplyPut("shared", "new"))
+	before := store.Stats().WriteCommits
+
+	release := holdApplyGate(t, store)
+	first := queueTestApplyBatch(t, t.Context(), store, []document.Operation{
+		fixtureApplyCreate("first", "new"), fixtureApplyPut("shared", "shipped"),
+	}, 0)
+	second := queueTestApplyBatch(t, t.Context(), store, []document.Operation{
+		fixtureApplyCreate("conflicted", "new"),
+		{Key: fixtureKey("shared"), Kind: document.Check, Precondition: matchingUpdateTime(revision)},
+	}, 1)
+	third := queueTestApply(t, t.Context(), store, fixtureApplyCreate("last", "new"), 2)
+	release()
+
+	for _, done := range []<-chan applyResult{first, third} {
+		if result := awaitApplyEvent(t, t.Context(), done, "disjoint write"); result.err != nil || result.updateTime == nil {
+			t.Fatalf("unexpected Apply result %+v", result)
+		}
+	}
+	if result := awaitApplyEvent(t, t.Context(), second, "later-key check"); !errors.Is(result.err, document.ErrConflict) || result.updateTime != nil {
+		t.Fatalf("expected check to see earlier commit, got %+v", result)
+	}
+	if _, err := store.Get(t.Context(), fixtureKey("conflicted")); !errors.Is(err, document.ErrNotFound) {
+		t.Fatalf("failed batch changed its first document: %v", err)
+	}
+	if got := store.Stats().WriteCommits - before; got != 2 {
+		t.Fatalf("got %d commits, want two to preserve the first overlap boundary", got)
+	}
+}
+
+func TestApplyGroupsDisjointGuardedBatchesWithReadyIndex(t *testing.T) {
+	store := openIndexedTestStore(t, t.Context(), t.TempDir())
+	if err := store.CreateIndex(t.Context(), fixtureIndex); err != nil {
+		t.Fatal(err)
+	}
+	service := document.NewService(store)
+	oldRevision := *mustApply(t, service, fixtureApplyPut("old-a", "shipped"), fixtureApplyPut("old-b", "shipped"))
+	before := store.Stats()
+
+	release := holdApplyGate(t, store)
+	first := queueTestApplyBatch(t, t.Context(), store, []document.Operation{
+		fixtureApplyCreate("a", "new"),
+		{Key: fixtureKey("old-a"), Kind: document.Delete, Precondition: matchingUpdateTime(oldRevision)},
+	}, 0)
+	failed := queueTestApplyBatch(t, t.Context(), store, []document.Operation{
+		fixtureApplyCreate("rejected", "new"),
+		{Key: fixtureKey("missing"), Kind: document.Check, Precondition: &document.Precondition{Kind: document.ExistsCondition, Exists: true}},
+	}, 1)
+	last := queueTestApplyBatch(t, t.Context(), store, []document.Operation{
+		fixtureApplyCreate("b", "new"),
+		{Key: fixtureKey("old-b"), Kind: document.Delete, Precondition: matchingUpdateTime(oldRevision)},
+	}, 2)
+	release()
+
+	previous := oldRevision
+	for _, done := range []<-chan applyResult{first, last} {
+		result := awaitApplyEvent(t, t.Context(), done, "guarded replacement")
+		if result.err != nil || result.updateTime == nil || *result.updateTime <= previous {
+			t.Fatalf("unexpected Apply result %+v after %v", result, previous)
+		}
+		previous = *result.updateTime
+	}
+	if result := awaitApplyEvent(t, t.Context(), failed, "disjoint failed guard"); !errors.Is(result.err, document.ErrNotFound) || result.updateTime != nil {
+		t.Fatalf("unexpected Apply result from failed guard %+v", result)
+	}
+	after := store.Stats()
+	if after.WriteCommits-before.WriteCommits != 1 || after.WrittenRecords-before.WrittenRecords != 9 {
+		t.Fatalf("expected two replacements in one commit with nine records, got before=%+v after=%+v", before, after)
+	}
+	requireIndexedIDs(t, service, queryStatus("new"), "a", "b")
+	requireIndexedIDs(t, service, queryStatus("shipped"))
 }
 
 func TestCreateOnlyApplyGroupsDisjointKeysAndKeepsConflictsIndependent(t *testing.T) {
@@ -301,9 +360,14 @@ func fixtureApplyCreate(id, status string) document.Operation {
 
 func queueTestApply(t *testing.T, callContext context.Context, store *Store, op document.Operation, pending int) <-chan applyResult {
 	t.Helper()
+	return queueTestApplyBatch(t, callContext, store, []document.Operation{op}, pending)
+}
+
+func queueTestApplyBatch(t *testing.T, callContext context.Context, store *Store, operations []document.Operation, pending int) <-chan applyResult {
+	t.Helper()
 	done := make(chan applyResult, 1)
 	go func() {
-		updateTime, err := store.Apply(callContext, []document.Operation{op})
+		updateTime, err := store.Apply(callContext, operations)
 		done <- applyResult{updateTime: updateTime, err: err}
 	}()
 

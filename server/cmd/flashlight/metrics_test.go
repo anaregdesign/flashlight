@@ -96,7 +96,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			`flashlight_batch_get_keys_total{kind="duplicate"} 2`,
 			`flashlight_batch_get_keys_total{kind="found"} 2`,
 			`flashlight_batch_get_keys_total{kind="missing"} 2`,
-			`flashlight_storage_read_work_total{operation="BatchGet"} 4`,
+			`flashlight_storage_read_work_total{operation="BatchGet"} 2`,
 			"flashlight_apply_batch_operations_sum 2",
 			"flashlight_list_documents_returned_sum 1",
 			"flashlight_storage_apply_lock_wait_seconds_count 2",
