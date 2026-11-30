@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package flashlight.admin.v1;
 
+import "flashlight/v1/field_path.proto";
 import "google/protobuf/timestamp.proto";
 
 service AdminService {
@@ -55,8 +56,10 @@ message IndexDefinition {
 }
 
 message IndexField {
-  repeated string path = 1;
+  reserved 1;
+
   IndexFieldType type = 2;
+  flashlight.v1.FieldPath path = 3;
 }
 
 enum IndexFieldType {
@@ -202,8 +205,8 @@ enum OperationState {
   OPERATION_STATE_RUNNING = 1;
   OPERATION_STATE_SUCCEEDED = 2;
   OPERATION_STATE_FAILED = 3;
-  // The process stopped before recording a definitive result. Inspect the
-  // current state of the target before attempting recovery.
+  // A definitive result is unavailable or could not be durably recorded.
+  // Inspect the current state of the target before attempting recovery.
   OPERATION_STATE_INTERRUPTED = 4;
 }
 

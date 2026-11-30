@@ -33,14 +33,26 @@ func fromProtoKey(key *flashlightv1.DocumentKey) Key {
 	return Key{Collection: Collection(key.GetCollection()), ID: ID(key.GetId())}
 }
 
-// DocumentMask selects fields by path. A nil mask is omitted.
-type DocumentMask []string
+// FieldPath identifies a field by its literal path segments.
+type FieldPath []string
+
+// DocumentMask selects fields by path. For reads, a nil mask returns all
+// fields and a nonnil empty mask returns only the key and timestamps.
+type DocumentMask []FieldPath
 
 func (mask DocumentMask) toProto() *flashlightv1.DocumentMask {
+	paths := make([]*flashlightv1.FieldPath, len(mask))
+	for i, path := range mask {
+		paths[i] = &flashlightv1.FieldPath{Segments: path}
+	}
+	return &flashlightv1.DocumentMask{FieldPaths: paths}
+}
+
+func (mask DocumentMask) toOptionalProto() *flashlightv1.DocumentMask {
 	if mask == nil {
 		return nil
 	}
-	return &flashlightv1.DocumentMask{FieldPaths: mask}
+	return mask.toProto()
 }
 
 func parseMicrosecondTime(raw *timestamppb.Timestamp) (time.Time, error) {
@@ -94,7 +106,7 @@ type Query struct {
 	NextRange   *flashlightv1.Range
 	PageSize    uint32
 	PageToken   string
-	Select      DocumentMask
+	Mask        DocumentMask
 }
 
 func (query Query) toProto() *flashlightv1.QueryRequest {
@@ -105,7 +117,7 @@ func (query Query) toProto() *flashlightv1.QueryRequest {
 		NextRange:   query.NextRange,
 		PageSize:    query.PageSize,
 		PageToken:   query.PageToken,
-		Select:      query.Select.toProto(),
+		Mask:        query.Mask.toOptionalProto(),
 	}
 }
 
@@ -191,7 +203,7 @@ func PutOperation(key Key, bodyJSON string, condition *Precondition) (Operation,
 // PatchOperation applies the fields selected by mask from a JSON object.
 // A selected field missing from the object is deleted.
 func PatchOperation(key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (Operation, error) {
-	return jsonWriteOperation(key, bodyJSON, &flashlightv1.DocumentMask{FieldPaths: mask}, condition)
+	return jsonWriteOperation(key, bodyJSON, mask.toProto(), condition)
 }
 
 // TypedPutOperation creates a full replacement or insertion with explicit
@@ -202,7 +214,7 @@ func TypedPutOperation(key Key, body *flashlightv1.MapValue, condition *Precondi
 
 // TypedPatchOperation applies the fields selected by mask with explicit Protobuf types.
 func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) Operation {
-	return putOperation(key, body, &flashlightv1.DocumentMask{FieldPaths: mask}, condition)
+	return putOperation(key, body, mask.toProto(), condition)
 }
 
 func jsonWriteOperation(key Key, bodyJSON string, mask *flashlightv1.DocumentMask, condition *Precondition) (Operation, error) {
@@ -215,11 +227,11 @@ func jsonWriteOperation(key Key, bodyJSON string, mask *flashlightv1.DocumentMas
 
 func putOperation(key Key, body *flashlightv1.MapValue, mask *flashlightv1.DocumentMask, condition *Precondition) Operation {
 	return Operation{message: &flashlightv1.Operation{
-		Key: key.toProto(),
+		Key:             key.toProto(),
+		CurrentDocument: condition.toProto(),
 		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			Body:            body,
-			CurrentDocument: condition.toProto(),
-			UpdateMask:      mask,
+			Body:       body,
+			UpdateMask: mask,
 		}},
 	}}
 }
@@ -227,10 +239,9 @@ func putOperation(key Key, body *flashlightv1.MapValue, mask *flashlightv1.Docum
 // DeleteOperation creates a conditional deletion in a batch.
 func DeleteOperation(key Key, condition *Precondition) Operation {
 	return Operation{message: &flashlightv1.Operation{
-		Key: key.toProto(),
-		Change: &flashlightv1.Operation_Delete{
-			Delete: &flashlightv1.Delete{CurrentDocument: condition.toProto()},
-		},
+		Key:             key.toProto(),
+		CurrentDocument: condition.toProto(),
+		Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
 	}}
 }
 
@@ -238,9 +249,8 @@ func DeleteOperation(key Key, condition *Precondition) Operation {
 // The condition is required.
 func CheckOperation(key Key, condition *Precondition) Operation {
 	return Operation{message: &flashlightv1.Operation{
-		Key: key.toProto(),
-		Change: &flashlightv1.Operation_Check{
-			Check: &flashlightv1.Check{CurrentDocument: condition.toProto()},
-		},
+		Key:             key.toProto(),
+		CurrentDocument: condition.toProto(),
+		Change:          &flashlightv1.Operation_Check{Check: &flashlightv1.Check{}},
 	}}
 }

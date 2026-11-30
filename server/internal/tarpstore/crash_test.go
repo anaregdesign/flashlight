@@ -48,17 +48,17 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 				t.Fatalf("unexpected process listener %q", url)
 			}
 			client := flashlightv1connect.NewDocumentServiceClient(http.DefaultClient, url)
-			request := connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{
+			request := connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{
 				putAbsent(keys[0], body), putAbsent(keys[1], body),
 			}})
-			var acknowledged []*timestamppb.Timestamp
+			var acknowledged *timestamppb.Timestamp
 			var interrupted chan error
 			if stage == "after acknowledgement" {
 				response, err := client.Apply(ctx, request)
-				if err != nil || len(response.Msg.GetUpdateTimes()) != len(keys) {
+				if err != nil || response.Msg.GetUpdateTime().CheckValid() != nil {
 					t.Fatalf("Apply acknowledgement = %v, %v", response, err)
 				}
-				acknowledged = response.Msg.GetUpdateTimes()
+				acknowledged = response.Msg.GetUpdateTime()
 			} else {
 				interrupted = make(chan error, 1)
 				go func() {
@@ -97,7 +97,7 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 			server := httptest.NewServer(testHandler(store, metrics.New()))
 			defer server.Close()
 			recovered := flashlightv1connect.NewDocumentServiceClient(server.Client(), server.URL)
-			for i, key := range keys {
+			for _, key := range keys {
 				query, queryErr := recovered.Query(ctx, connect.NewRequest(&flashlightv1.QueryRequest{
 					Collection: key.GetCollection(), Index: "state",
 					EqualPrefix: []*flashlightv1.Scalar{{Value: &flashlightv1.Scalar_StringValue{StringValue: "active"}}},
@@ -127,8 +127,8 @@ func TestBatchRecoveryAfterProcessCrash(t *testing.T) {
 					!proto.Equal(indexed[0].GetUpdateTime(), doc.GetUpdateTime()) || !proto.Equal(documenttest.Fields(indexed[0]), documenttest.Fields(doc)) {
 					t.Fatalf("recovered index does not point to the recovered document: %v", indexed)
 				}
-				if acknowledged != nil && !proto.Equal(doc.GetUpdateTime(), acknowledged[i]) {
-					t.Fatalf("recovered update time %v, acknowledged %v", doc.GetUpdateTime(), acknowledged[i])
+				if acknowledged != nil && !proto.Equal(doc.GetUpdateTime(), acknowledged) {
+					t.Fatalf("recovered update time %v, acknowledged %v", doc.GetUpdateTime(), acknowledged)
 				}
 			}
 		})

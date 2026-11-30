@@ -101,10 +101,10 @@ func TestApplyOutcomesAndFence(t *testing.T) {
 			t.Cleanup(server.Close)
 			client := flashlightv1connect.NewDocumentServiceClient(server.Client(), server.URL)
 			key := &flashlightv1.DocumentKey{Collection: "items", Id: "private-id"}
-			request := connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{putAbsent(key, `{"private-body":true}`)}})
+			request := connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{putAbsent(key, `{"private-body":true}`)}})
 			response, err := client.Apply(t.Context(), request)
 			if tc.commit {
-				if err != nil || len(response.Msg.GetUpdateTimes()) != 1 || response.Msg.GetUpdateTimes()[0].CheckValid() != nil {
+				if err != nil || response.Msg.GetUpdateTime().CheckValid() != nil {
 					t.Fatalf("committed Apply returned %v, %v", response, err)
 				}
 			} else {
@@ -147,11 +147,9 @@ func testHandler(store *Store, telemetry *metrics.Metrics) http.Handler {
 
 func putAbsent(key *flashlightv1.DocumentKey, body string) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
-		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
-			Body:            documenttest.Object(body),
-		}},
+		Key:             key,
+		CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
+		Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: documenttest.Object(body)}},
 	}
 }
 

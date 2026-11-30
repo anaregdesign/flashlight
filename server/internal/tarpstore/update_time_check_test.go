@@ -26,20 +26,17 @@ func TestUpdateTimeChecksPreserveDocumentAndIndex(t *testing.T) {
 	service := document.NewService(store)
 	guard := document.Operation{Key: fixtureKey("guard"), Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"status":"active","created":1}`)}
 	grant := document.Operation{Key: document.Key{Collection: "grants", ID: "once"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
-	before := mustApply(t, service, guard, grant)
-	check := document.Operation{Key: guard.Key, Kind: document.Check, Precondition: matchingUpdateTime(before[0])}
-	consume := document.Operation{Key: grant.Key, Kind: document.Delete, Precondition: matchingUpdateTime(before[1])}
+	before := *mustApply(t, service, guard, grant)
+	check := document.Operation{Key: guard.Key, Kind: document.Check, Precondition: matchingUpdateTime(before)}
+	consume := document.Operation{Key: grant.Key, Kind: document.Delete, Precondition: matchingUpdateTime(before)}
 	access := document.Operation{Key: document.Key{Collection: "tokens", ID: "access"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
 	refresh := document.Operation{Key: document.Key{Collection: "tokens", ID: "refresh"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
 
-	updateTimes := mustApply(t, service, access, check, consume, refresh)
-	if len(updateTimes) != 2 {
-		t.Fatalf("mixed Apply returned %d update times, want two Put update times", len(updateTimes))
-	}
-	for i, key := range []document.Key{access.Key, refresh.Key} {
+	updateTime := *mustApply(t, service, access, check, consume, refresh)
+	for _, key := range []document.Key{access.Key, refresh.Key} {
 		doc, err := service.Get(ctx, key)
-		if err != nil || readDocumentTime(t, doc.GetUpdateTime()) != updateTimes[i] {
-			t.Fatalf("Put %d returned a updateTime that disagreed with the stored update time: %v, %v", i, doc, err)
+		if err != nil || readDocumentTime(t, doc.GetUpdateTime()) != updateTime {
+			t.Fatalf("Put %v did not store the batch update time: %v, %v", key, doc, err)
 		}
 	}
 	if _, err := service.Get(ctx, grant.Key); !errors.Is(err, document.ErrNotFound) {
@@ -50,15 +47,15 @@ func TestUpdateTimeChecksPreserveDocumentAndIndex(t *testing.T) {
 		t.Fatalf("guard is missing from its index: %v", page.Documents)
 	}
 	checked := page.Documents[0]
-	if document.KeyFromProto(checked.GetKey()) != guard.Key || readDocumentTime(t, checked.GetUpdateTime()) != before[0] || !proto.Equal(readDocumentBody(t, checked), guard.Body) {
+	if document.KeyFromProto(checked.GetKey()) != guard.Key || readDocumentTime(t, checked.GetUpdateTime()) != before || !proto.Equal(readDocumentBody(t, checked), guard.Body) {
 		t.Fatalf("checked document changed: %v", checked)
 	}
 
 	stats := store.Stats()
 	if got := mustApply(t, service, check, document.Operation{
-		Key: access.Key, Kind: document.Check, Precondition: matchingUpdateTime(updateTimes[0]),
-	}); len(got) != 0 {
-		t.Fatalf("check-only Apply returned %d update times", len(got))
+		Key: access.Key, Kind: document.Check, Precondition: matchingUpdateTime(updateTime),
+	}); got != nil {
+		t.Fatalf("check-only Apply returned an update time: %v", got)
 	}
 	if after := store.Stats(); after.WriteCommits != stats.WriteCommits || after.WrittenRecords != stats.WrittenRecords {
 		t.Fatal("check-only Apply wrote to Tarp")
@@ -80,10 +77,10 @@ func TestUpdateTimeCheckObservesEarlierCommitAndAbortsEntireBatch(t *testing.T) 
 	service := document.NewService(store)
 	account := document.Operation{Key: document.Key{Collection: "accounts", ID: "user"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(`{"active":true}`)}
 	grant := document.Operation{Key: document.Key{Collection: "grants", ID: "once"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
-	before := mustApply(t, service, account, grant)
-	consume := document.Operation{Key: grant.Key, Kind: document.Delete, Precondition: matchingUpdateTime(before[1])}
+	before := *mustApply(t, service, account, grant)
+	consume := document.Operation{Key: grant.Key, Kind: document.Delete, Precondition: matchingUpdateTime(before)}
 	issue := document.Operation{Key: document.Key{Collection: "tokens", ID: "new"}, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object("{}")}
-	check := document.Operation{Key: account.Key, Kind: document.Check, Precondition: matchingUpdateTime(before[0])}
+	check := document.Operation{Key: account.Key, Kind: document.Check, Precondition: matchingUpdateTime(before)}
 
 	committing := make(chan struct{})
 	allowCommit := make(chan struct{})
@@ -100,7 +97,7 @@ func TestUpdateTimeCheckObservesEarlierCommitAndAbortsEntireBatch(t *testing.T) 
 	updateResult := make(chan error, 1)
 	go func() {
 		_, err := service.Apply(ctx, []document.Operation{{
-			Key: account.Key, Kind: document.Put, Precondition: matchingUpdateTime(before[0]), Body: documenttest.Object(`{"active":false}`),
+			Key: account.Key, Kind: document.Put, Precondition: matchingUpdateTime(before), Body: documenttest.Object(`{"active":false}`),
 		}})
 		updateResult <- err
 	}()
@@ -126,7 +123,7 @@ func TestUpdateTimeCheckObservesEarlierCommitAndAbortsEntireBatch(t *testing.T) 
 	if _, err := service.Apply(ctx, []document.Operation{consume, issue, check}); !errors.Is(err, document.ErrNotFound) {
 		t.Fatalf("missing guard returned %v, want document not found", err)
 	}
-	if doc, err := service.Get(ctx, grant.Key); err != nil || readDocumentTime(t, doc.GetUpdateTime()) != before[1] {
+	if doc, err := service.Get(ctx, grant.Key); err != nil || readDocumentTime(t, doc.GetUpdateTime()) != before {
 		t.Fatalf("aborted Apply changed the one-time grant: %v, %v", doc, err)
 	}
 	if _, err := service.Get(ctx, issue.Key); !errors.Is(err, document.ErrNotFound) {

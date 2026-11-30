@@ -49,9 +49,9 @@ The image starts the Server by default and sets `FLASHLIGHT_DATA_DIR=/data/db`. 
 | `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
 | `Apply` | Evaluate preconditions and commit `Put` and `Delete` operations atomically. |
 
-`Get`, `BatchGet`, and `List` accept an optional field mask. Use an empty mask to read only the key and timestamps. `Query` accepts a `select` projection. Use `__name__` for metadata only.
+`Get`, `BatchGet`, `List`, and `Query` accept an optional field mask. Omit it to read all fields or supply an empty mask to read only the key and timestamps.
 
-`Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. `Put` and `Delete` accept an optional `current_document` precondition that checks existence or the current update time. Use `Check` to apply a required precondition without editing the checked document. A failed precondition leaves the entire batch unapplied. Only `Put` operations return new update times, in input order.
+`Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. Set `current_document` on an operation to check existence or the current update time. `Check` requires a precondition and leaves the checked document unchanged. A failed precondition leaves the entire batch unapplied. A successful batch containing one or more Puts returns their shared `update_time`.
 
 ## Go SDK
 
@@ -72,11 +72,11 @@ func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Docume
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{"profile.name"}, sdk.UpdatedAt(updated))
+	_, err = client.Patch(ctx, key, `{"profile":{"name":"Aki Tanaka"}}`, sdk.DocumentMask{{"profile", "name"}}, sdk.UpdatedAt(updated))
 	if err != nil {
 		return sdk.Document{}, err
 	}
-	return client.Get(ctx, key, sdk.DocumentMask{"active", "profile.name"})
+	return client.Get(ctx, key, sdk.DocumentMask{{"active"}, {"profile", "name"}})
 }
 ```
 
@@ -181,7 +181,7 @@ go test -race ./pb/... ./sdk/... ./server/...
 go build ./pb/... ./sdk/... ./server/...
 ```
 
-[CI](.github/workflows/ci.yml) runs these checks on pull requests and pushes to `main`. It checks each Go module independently and verifies that regeneration leaves the checked-in files unchanged.
+[CI](.github/workflows/ci.yml) runs these checks on pull requests and pushes to `main`. It verifies the generated files and tests Document and Admin RPCs over binary Protobuf and Connect JSON, including authorization on the mTLS listener.
 
 ## Design and roadmap
 

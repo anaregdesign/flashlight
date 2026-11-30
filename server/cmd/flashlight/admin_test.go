@@ -75,7 +75,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 			RequestId: "create-by-state",
 			Index: &adminv1.IndexDefinition{
 				Collection: "orders", Name: "by_state",
-				Fields: []*adminv1.IndexField{{Path: []string{"state"}, Type: adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING}},
+				Fields: []*adminv1.IndexField{{Path: &flashlightv1.FieldPath{Segments: []string{"state"}}, Type: adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING}},
 			},
 		})
 	}
@@ -100,7 +100,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 
 	body := []byte(`{"state":"pending"}`)
 	before, err := app.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{maintenancePut("orders", "before", body)},
+		Batch: []*flashlightv1.Operation{maintenancePut("orders", "before", body)},
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	}
 	backupID := started.Msg.GetOperation().GetId()
 	if _, err := app.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{maintenancePut("orders", "during", []byte(`{"state":"other"}`))},
+		Batch: []*flashlightv1.Operation{maintenancePut("orders", "during", []byte(`{"state":"other"}`))},
 	})); err != nil {
 		t.Fatalf("Apply after backup was accepted: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 		t.Fatalf("verified backup: %v", backup)
 	}
 	if _, err := app.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{
-		Operations: []*flashlightv1.Operation{maintenancePut("orders", "after", body)},
+		Batch: []*flashlightv1.Operation{maintenancePut("orders", "after", body)},
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestAdminRPCWithMutualTLSAndOfflineRestore(t *testing.T) {
 	}
 	restoredDocument := query.Msg.GetDocuments()[0]
 	if restoredDocument.GetKey().GetId() != "before" || !proto.Equal(documenttest.Fields(restoredDocument), documenttest.Object(string(body))) ||
-		restoredDocument.GetUpdateTime() == nil || !proto.Equal(restoredDocument.GetUpdateTime(), before.Msg.GetUpdateTimes()[0]) ||
+		restoredDocument.GetUpdateTime() == nil || !proto.Equal(restoredDocument.GetUpdateTime(), before.Msg.GetUpdateTime()) ||
 		!proto.Equal(restoredDocument.GetCreateTime(), restoredDocument.GetUpdateTime()) {
 		t.Fatalf("restored document: %v", restoredDocument)
 	}

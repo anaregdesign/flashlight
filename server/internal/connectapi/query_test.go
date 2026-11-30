@@ -196,6 +196,23 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 			if n := len(first.GetDocuments()); n == 0 || n >= count || first.GetNextPageToken() == "" {
 				t.Fatalf("encoded page limit failed: %d documents", n)
 			}
+			metadata := proto.CloneOf(request)
+			metadata.Mask = &pb.DocumentMask{}
+			metadata.PageToken = first.GetNextPageToken()
+			tail := readQuery(t, client, metadata)
+			if tail.GetNextPageToken() != "" || len(tail.GetDocuments()) != count-len(first.GetDocuments()) {
+				t.Fatalf("metadata continuation yielded %d documents", len(tail.GetDocuments()))
+			}
+			for i, doc := range tail.GetDocuments() {
+				if doc.GetKey().GetId() != id(len(first.GetDocuments())+i) || len(doc.GetFields()) != 0 {
+					t.Fatalf("unexpected metadata after continuation: %v", doc)
+				}
+			}
+			metadata.PageToken = ""
+			projected := readQuery(t, client, metadata)
+			if projected.GetNextPageToken() != "" || len(projected.GetDocuments()) != count {
+				t.Fatalf("metadata-only query should fit in one page: %v", projected)
+			}
 			all := first.GetDocuments()
 			for next := first.GetNextPageToken(); next != ""; {
 				request.PageToken = next

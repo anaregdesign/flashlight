@@ -14,8 +14,8 @@ Enable the Admin API and use an operator identity. The following call uses the `
 response=$(admin_rpc StartIndexCreation '{
   "requestId":"orders-status-created-v1",
   "index":{"collection":"orders","name":"by_status_created","fields":[
-    {"path":["status"],"type":"INDEX_FIELD_TYPE_STRING"},
-    {"path":["created_at"],"type":"INDEX_FIELD_TYPE_TIMESTAMP"}
+    {"path":{"segments":["status"]},"type":"INDEX_FIELD_TYPE_STRING"},
+    {"path":{"segments":["created_at"]},"type":"INDEX_FIELD_TYPE_TIMESTAMP"}
   ]}
 }')
 operation_id=$(printf '%s\n' "$response" | jq -er '.operation.id')
@@ -32,11 +32,11 @@ docker run --rm --entrypoint /usr/local/bin/flashlight-list-indexes \
   --mount type=volume,source=flashlight-data,target=/data "$image"
 ```
 
-An entry requires a value of the declared type in every field. Paths traverse maps, and only scalar values can complete a tuple. Missing fields, arrays, maps, and other scalar kinds leave the document outside the index. For an SDK JSON write, `12` produces a signed integer that can enter an `INT64` index. `12.0` produces an exact decimal. Use a typed write to populate fields declared as calendar dates or timestamps. A null index includes only explicit null values. [JSON and typed writes](service-client-release.md#write-and-patch-with-json)
+An entry requires a value of the declared type in every field. Paths traverse maps, and only scalar values can complete a tuple. Index creation rejects duplicate paths and pairs where one path is an ancestor of another. Missing fields, arrays, maps, and other scalar kinds leave the document outside the index. For an SDK JSON write, `12` produces a signed integer that can enter an `INT64` index. `12.0` produces an exact decimal. Use a typed write to populate fields declared as calendar dates or timestamps. A null index includes only explicit null values. [JSON and typed writes](service-client-release.md#write-and-patch-with-json)
 
 Strings use case-sensitive UTF-8 byte order. Booleans sort false before true. Dates sort by calendar day and timestamps by instant. Decimal comparisons are exact, so decimal literals `1.0` and `1e0` sort together. The +0 and −0 representations of a double also sort together.
 
-A collection supports eight ready indexes. Field paths are limited to 32 segments and 1 KiB of path bytes. An indexed string or decimal literal is limited to 1 KiB. A value that exceeds the limit in a complete tuple fails an `Apply` batch if it violates a ready index. Incompatibility with an unpublished index can fail the index job while a document write succeeds.
+A collection supports eight ready indexes. A field path has one to 32 segments totaling at most 1,024 UTF-8 bytes, as in a document mask. An indexed string or decimal literal is limited to 1 KiB. A value that exceeds the limit in a complete tuple fails an `Apply` batch if it violates a ready index. Incompatibility with an unpublished index can fail the index job while a document write succeeds.
 
 Each server mutation commits the document and affected index entries in the same Tarp batch. Backup and restore carry index definitions and entries together with the documents. After restore, check a representative Query before reopening traffic. The backup verifier reports live Tarp keys, which can include index entries, index metadata, and the write-time high-water mark once a Put has committed.
 
@@ -54,7 +54,7 @@ curl --fail-with-body -sS --cacert ./server-ca.pem \
 
 In the Go SDK, call `client.Query(ctx, sdk.Query{...})` with typed `flashlightv1.Scalar` operands. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Create a separate single-field index when those documents must be included in a query by that field. A missing or unready index returns `FAILED_PRECONDITION`.
 
-Use `select.fieldPaths` to return only the fields a caller needs. Use `["__name__"]` for key and timestamps alone. An omitted or empty `select` returns all fields. Projection does not change which documents match. [Field masks](database-design.md#field-masks)
+Use `mask.fieldPaths` to return only the fields a caller needs. An omitted `mask` returns all fields. An explicit `"mask":{}` returns only the key and timestamps. A different mask can change the page boundary when the encoded response reaches its size limit. [Field masks](database-design.md#field-masks)
 
 Results sort by the complete index tuple and then the document ID. Reuse `nextPageToken` with the same collection, index, and predicate to continue. Page size defaults to 50 and permits up to 100 documents. A page can stop before reaching its requested size to stay within the 4 MiB encoded response limit. Each page uses its own snapshot. Updates between pages can move a document across the resume position. Tokens expire when the selected index is rebuilt, dropped, or recreated, and clients discard them after restoring a database.
 

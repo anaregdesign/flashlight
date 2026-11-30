@@ -18,8 +18,10 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 	missing := sdk.Key{Collection: "other", ID: "a"}
 	foundKey := &pb.DocumentKey{Collection: "items", Id: "b"}
 	missingKey := &pb.DocumentKey{Collection: "other", Id: "a"}
-	mask := sdk.DocumentMask{"active", "settings.theme"}
-	wireMask := &pb.DocumentMask{FieldPaths: []string{"active", "settings.theme"}}
+	mask := sdk.DocumentMask{{"active"}, {"settings", "theme"}, {"settings.theme"}}
+	wireMask := &pb.DocumentMask{FieldPaths: []*pb.FieldPath{
+		{Segments: []string{"active"}}, {Segments: []string{"settings", "theme"}}, {Segments: []string{"settings.theme"}},
+	}}
 	doc := &pb.Document{
 		Key: foundKey, Fields: activeBody(true).GetFields(),
 		CreateTime: timestamppb.New(testTime(0)), UpdateTime: timestamppb.New(testTime(1)),
@@ -82,25 +84,26 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	reading := &pb.MapValue{Fields: map[string]*pb.Value{
 		"reading": {Kind: &pb.Value_DoubleValue{DoubleValue: 30.5}},
 	}}
-	mask := sdk.DocumentMask{"active", "retired"}
-	want := &pb.ApplyRequest{Operations: []*pb.Operation{
+	mask := sdk.DocumentMask{{"active"}, {"retired"}}
+	want := &pb.ApplyRequest{Batch: []*pb.Operation{
 		{
-			Key: &pb.DocumentKey{Collection: "items", Id: "update"},
+			Key:             &pb.DocumentKey{Collection: "items", Id: "update"},
+			CurrentDocument: wireExists(true),
 			Change: &pb.Operation_Put{Put: &pb.Put{
-				Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []string{"active", "retired"}},
-				CurrentDocument: wireExists(true),
+				Body: body, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"active"}}, {Segments: []string{"retired"}}}},
 			}},
 		},
 		{
 			Key: &pb.DocumentKey{Collection: "items", Id: "measurement"},
 			Change: &pb.Operation_Put{Put: &pb.Put{
-				Body: reading, UpdateMask: &pb.DocumentMask{FieldPaths: []string{"reading"}},
+				Body: reading, UpdateMask: &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"reading"}}}},
 			}},
 		},
 		{Key: &pb.DocumentKey{Collection: "items", Id: "delete"}, Change: &pb.Operation_Delete{Delete: &pb.Delete{}}},
 		{
-			Key:    &pb.DocumentKey{Collection: "other", Id: "absent"},
-			Change: &pb.Operation_Check{Check: &pb.Check{CurrentDocument: wireExists(false)}},
+			Key:             &pb.DocumentKey{Collection: "other", Id: "absent"},
+			CurrentDocument: wireExists(false),
+			Change:          &pb.Operation_Check{Check: &pb.Check{}},
 		},
 	}}
 	_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
@@ -108,7 +111,7 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 			if !proto.Equal(req, want) {
 				t.Errorf("Apply = %v, want %v", req, want)
 			}
-			return &pb.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(1)), timestamppb.New(testTime(2))}}, nil
+			return &pb.ApplyResponse{UpdateTime: timestamppb.New(testTime(1))}, nil
 		},
 	})
 	server := httptest.NewServer(handler)
@@ -120,11 +123,11 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	}
 	updated, err := client.Apply(t.Context(),
 		patch,
-		sdk.TypedPatchOperation(typedKey, reading, sdk.DocumentMask{"reading"}, nil),
+		sdk.TypedPatchOperation(typedKey, reading, sdk.DocumentMask{{"reading"}}, nil),
 		sdk.DeleteOperation(deleteKey, nil),
 		sdk.CheckOperation(checkKey, sdk.Exists(false)),
 	)
-	if err != nil || len(updated) != 2 || !updated[0].Equal(testTime(1)) || !updated[1].Equal(testTime(2)) {
+	if err != nil || updated == nil || !updated.Equal(testTime(1)) {
 		t.Fatalf("Apply = %v, %v", updated, err)
 	}
 }
@@ -144,19 +147,21 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 		}}}},
 	}}
 	for _, test := range []struct {
-		name string
-		mask sdk.DocumentMask
+		name      string
+		mask      sdk.DocumentMask
+		fieldPath []*pb.FieldPath
 	}{
-		{name: "nested field", mask: sdk.DocumentMask{"settings.numbers"}},
-		{name: "empty mask"},
+		{name: "nested field", mask: sdk.DocumentMask{{"settings", "numbers"}}, fieldPath: []*pb.FieldPath{{Segments: []string{"settings", "numbers"}}}},
+		{name: "nil mask"},
+		{name: "empty mask", mask: sdk.DocumentMask{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			want := &pb.ApplyRequest{Operations: []*pb.Operation{{
-				Key: &pb.DocumentKey{Collection: "items", Id: "numbers"},
+			want := &pb.ApplyRequest{Batch: []*pb.Operation{{
+				Key:             &pb.DocumentKey{Collection: "items", Id: "numbers"},
+				CurrentDocument: wireUpdatedAt(testTime(1)),
 				Change: &pb.Operation_Put{Put: &pb.Put{
-					Body:            body,
-					UpdateMask:      &pb.DocumentMask{FieldPaths: test.mask},
-					CurrentDocument: wireUpdatedAt(testTime(1)),
+					Body:       body,
+					UpdateMask: &pb.DocumentMask{FieldPaths: test.fieldPath},
 				}},
 			}}}
 			_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
@@ -164,7 +169,7 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 					if !proto.Equal(req, want) {
 						t.Errorf("Apply = %v, want %v", req, want)
 					}
-					return &pb.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(2))}}, nil
+					return &pb.ApplyResponse{UpdateTime: timestamppb.New(testTime(2))}, nil
 				},
 			})
 			server := httptest.NewServer(handler)

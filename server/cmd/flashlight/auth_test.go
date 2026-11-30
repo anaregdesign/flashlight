@@ -67,11 +67,10 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	const body = `{"active":true}`
 	put := func(id string) *connect.Request[flashlightv1.ApplyRequest] {
 		return connect.NewRequest(&flashlightv1.ApplyRequest{
-			Operations: []*flashlightv1.Operation{{
-				Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: id},
-				Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-					Body: documenttest.Object(body), CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
-				}},
+			Batch: []*flashlightv1.Operation{{
+				Key:             &flashlightv1.DocumentKey{Collection: "accounts", Id: id},
+				CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
+				Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: documenttest.Object(body)}},
 			}},
 		})
 	}

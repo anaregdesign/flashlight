@@ -19,19 +19,20 @@ const (
 )
 
 // RunTransaction reads 1 to 32 distinct keys in one snapshot and calls write
-// with the results in key order. write may return up to one Put or Delete per
-// declared key. The commit guards every read key, including keys without writes.
-// If write returns no operations, the snapshot read completes the transaction.
+// with the results in key order. The snapshot must fit in the server's
+// BatchGet response limit. write may return up to one Put or Delete per declared
+// key. The commit guards every read key, including keys without writes. If write
+// returns no operations, the snapshot read completes the transaction.
 //
 // On a definite concurrent change, RunTransaction can call write again with a
 // fresh snapshot. The callback must tolerate repeated calls and should avoid
-// external side effects. Only a successful commit returns the new Put update
-// times, in callback operation order.
+// external side effects. A successful commit returns the shared update time,
+// or nil when the transaction contains no Put.
 func (c *Client) RunTransaction(
 	ctx context.Context,
 	keys []Key,
 	write func(context.Context, []BatchGetResult) ([]Operation, error),
-) ([]time.Time, error) {
+) (*time.Time, error) {
 	if len(keys) == 0 || len(keys) > maxTransactionKeys {
 		return nil, invalidTransaction(fmt.Errorf("transaction requires 1 to %d keys", maxTransactionKeys))
 	}
@@ -109,19 +110,16 @@ func guardedOperations(keys []Key, guards map[Key]*Precondition, writes []Operat
 		}
 		delete(guards, key)
 
-		var condition *flashlightv1.Precondition
 		var guarded Operation
 		switch change := wire.GetChange().(type) {
 		case *flashlightv1.Operation_Put:
-			condition = change.Put.GetCurrentDocument()
 			guarded = putOperation(key, change.Put.GetBody(), change.Put.GetUpdateMask(), guard)
 		case *flashlightv1.Operation_Delete:
-			condition = change.Delete.GetCurrentDocument()
 			guarded = DeleteOperation(key, guard)
 		default:
 			return nil, fmt.Errorf("transaction operation %d must be a Put or Delete", i)
 		}
-		if err := checkTransactionPrecondition(condition, guard.toProto()); err != nil {
+		if err := checkTransactionPrecondition(wire.GetCurrentDocument(), guard.toProto()); err != nil {
 			return nil, fmt.Errorf("transaction operation %d: %w", i, err)
 		}
 		operations = append(operations, guarded)

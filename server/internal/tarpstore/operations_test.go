@@ -18,7 +18,7 @@ func TestBatchGetOrderAndMissing(t *testing.T) {
 	a := document.Key{Collection: "accounts", ID: "a"}
 	b := document.Key{Collection: "users", ID: "b"}
 	missing := document.Key{Collection: "accounts", ID: "missing"}
-	updateTimes := mustApply(t, service, document.Operation{Kind: document.Put, Key: a, Body: &flashlightv1.MapValue{}},
+	updateTime := *mustApply(t, service, document.Operation{Kind: document.Put, Key: a, Body: &flashlightv1.MapValue{}},
 		document.Operation{Kind: document.Put, Key: b, Body: &flashlightv1.MapValue{}})
 	keys := []document.Key{b, missing, a, b}
 	results, err := service.BatchGet(t.Context(), keys)
@@ -30,7 +30,7 @@ func TestBatchGetOrderAndMissing(t *testing.T) {
 		if result.Key != key || result.Found != (key != missing) {
 			t.Errorf("result %d = %+v, want key %v", i, result, key)
 		}
-		if result.Found && (document.KeyFromProto(result.Document.GetKey()) != key || readDocumentTime(t, result.Document.GetUpdateTime()) != updateTimes[0]) {
+		if result.Found && (document.KeyFromProto(result.Document.GetKey()) != key || readDocumentTime(t, result.Document.GetUpdateTime()) != updateTime) {
 			t.Errorf("result %d returned the wrong document: %+v", i, result.Document)
 		}
 		if !result.Found && result.Document != nil {
@@ -56,7 +56,7 @@ func TestSharedPreconditionsAndMaskedPut(t *testing.T) {
 	missing := fixtureKey("missing")
 	present := &document.Precondition{Kind: document.ExistsCondition, Exists: true}
 	const before = `{"status":"pending","created":42,"info":{"owner":"Ada","remove":true}}`
-	first := mustApply(t, service, document.Operation{Kind: document.Put, Key: key, Body: documenttest.Object(before)})[0]
+	first := *mustApply(t, service, document.Operation{Kind: document.Put, Key: key, Body: documenttest.Object(before)})
 	for _, test := range []struct {
 		op  document.Operation
 		err error
@@ -76,14 +76,14 @@ func TestSharedPreconditionsAndMaskedPut(t *testing.T) {
 	if got := store.Stats().WriteCommits; got != beforeCommit {
 		t.Fatalf("write commits after absence checks and idempotent delete = %d, want %d", got, beforeCommit)
 	}
-	mask, err := document.ParseFieldMask([]string{"status", "info.remove", "info.new"})
+	mask, err := document.ParseFieldMask([][]string{{"status"}, {"info", "remove"}, {"info", "new"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const incoming = `{"status":"done","created":999,"info":{"new":true}}`
-	updated := mustApply(t, service, document.Operation{
+	updated := *mustApply(t, service, document.Operation{
 		Kind: document.Put, Key: key, Body: documenttest.Object(incoming), Precondition: present, UpdateMask: &mask,
-	})[0]
+	})
 	const merged = `{"status":"done","created":42,"info":{"owner":"Ada","new":true}}`
 	doc, err := service.Get(ctx, key)
 	if err != nil || readDocumentTime(t, doc.GetCreateTime()) != first || readDocumentTime(t, doc.GetUpdateTime()) != updated || !proto.Equal(readDocumentBody(t, doc), documenttest.Object(merged)) {
@@ -95,14 +95,14 @@ func TestSharedPreconditionsAndMaskedPut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	last := mustApply(t, service, document.Operation{
+	last := *mustApply(t, service, document.Operation{
 		Kind: document.Put, Key: key, Body: &flashlightv1.MapValue{}, UpdateMask: &emptyMask,
-	})[0]
+	})
 	if doc, err := service.Get(ctx, key); err != nil || last <= updated || readDocumentTime(t, doc.GetUpdateTime()) != last || !proto.Equal(readDocumentBody(t, doc), documenttest.Object(merged)) {
 		t.Fatalf("empty explicit update mask = %+v, %v", doc, err)
 	}
 
-	created := mustApply(t, service, document.Operation{Kind: document.Put, Key: missing, Body: documenttest.Object(incoming), UpdateMask: &mask})[0]
+	created := *mustApply(t, service, document.Operation{Kind: document.Put, Key: missing, Body: documenttest.Object(incoming), UpdateMask: &mask})
 	doc, err = service.Get(ctx, missing)
 	if err != nil || readDocumentTime(t, doc.GetCreateTime()) != created || readDocumentTime(t, doc.GetUpdateTime()) != created || !proto.Equal(readDocumentBody(t, doc), documenttest.Object(`{"status":"done","info":{"new":true}}`)) {
 		t.Fatalf("masked creation = %+v, %v", doc, err)
@@ -111,7 +111,7 @@ func TestSharedPreconditionsAndMaskedPut(t *testing.T) {
 	if doc, err := service.Get(ctx, missing); err != nil || readDocumentTime(t, doc.GetCreateTime()) != created || len(readDocumentBody(t, doc).GetFields()) != 0 {
 		t.Fatalf("unconditional overwrite = %+v, %v", doc, err)
 	}
-	if got := mustApply(t, service, document.Operation{Kind: document.Delete, Key: key}); len(got) != 0 {
+	if got := mustApply(t, service, document.Operation{Kind: document.Delete, Key: key}); got != nil {
 		t.Fatalf("unconditional delete returned update times: %v", got)
 	}
 	requireIndexedIDs(t, service, queryStatus("done"))
@@ -127,8 +127,8 @@ func TestOversizedMaskedPutRejectsWholeBatch(t *testing.T) {
 			field: {Kind: &flashlightv1.Value_StringValue{StringValue: strings.Repeat("x", 130<<10)}},
 		}}
 	}
-	initial := mustApply(t, service, document.Operation{Kind: document.Put, Key: b, Body: body("existing")})[0]
-	mask, err := document.ParseFieldMask([]string{"new"})
+	initial := *mustApply(t, service, document.Operation{Kind: document.Put, Key: b, Body: body("existing")})
+	mask, err := document.ParseFieldMask([][]string{{"new"}})
 	if err != nil {
 		t.Fatal(err)
 	}

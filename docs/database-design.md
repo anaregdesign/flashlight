@@ -44,7 +44,7 @@ Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protob
 | `BatchGet` | Up to 64 keys and an optional field mask | Found documents or missing keys, in request order, from one snapshot |
 | `List` | Collection, optional page size, page token, and field mask | A page of documents in ascending byte order by ID, with a token when more results exist |
 | `Query` | Collection, named secondary index, leading equality values, optional next-field range, page settings, and field projection | A page of matching documents in index tuple and ID order, with a token when more results exist |
-| `Apply` | An ordered list of `Put`, `Delete`, and `Check` operations | One atomic result, with new update timestamps for `Put` operations in input order |
+| `Apply` | An ordered `batch` of `Put`, `Delete`, and `Check` operations | One atomic result, with a shared update time when the batch contains a `Put` |
 
 ### Pagination
 
@@ -52,9 +52,9 @@ Each `List` call reads one Tarp snapshot and releases it before responding. An u
 
 ### Field masks
 
-A field mask selects paths from a document's fields. Paths are dot-separated, and backticks quote a literal field name. Backslash escapes a backtick or backslash inside a quoted name. Paths can traverse maps. Arrays are returned or replaced as complete values. A mask may have up to 128 paths. Each path is limited to 32 segments and 1 KiB.
+A field mask selects paths from a document's fields. Each `FieldPath` is a list of literal field names. `{"segments":["customer","country"]}` traverses a map, and `{"segments":["customer.country"]}` selects one field containing a period. Arrays are returned or replaced as complete values. A mask may have up to 128 paths. Each path has one to 32 segments totaling at most 1,024 UTF-8 bytes, as in index definitions.
 
-`Get`, `BatchGet`, and `List` return all fields when the mask is absent. An explicitly empty mask returns only the key and timestamps. For `Query`, an omitted or empty `select` returns all fields and `__name__` selects metadata alone. Projections leave filter, order, and pagination unchanged. Missing fields are omitted. A `BatchGet` response must fit the message size limit.
+`Get`, `BatchGet`, `List`, and `Query` return all fields when the mask is absent. An explicitly empty mask returns only the key and timestamps. Missing fields are omitted. Projection preserves matching, order, and the meaning of a continuation token. The encoded size of projected documents can change where `List` and `Query` pages end. A `BatchGet` response must fit the message size limit.
 
 ### Conditional operations
 
@@ -64,13 +64,13 @@ A field mask selects paths from a document's fields. Paths are dot-separated, an
 | `Delete` | Remove the document. An unconditional delete of a missing document succeeds without writes. |
 | `Check` | Require a precondition and leave timestamps, fields, and index entries unchanged. |
 
-A `current_document` precondition accepts either `exists` or an exact `update_time`. Set `exists` to false for create-if-absent. `Put` and `Delete` may omit `current_document`. A partial Put on a missing key starts with an empty field map. The final merged fields must satisfy the same limits as a replacement. Supply a present empty map to delete selected fields without setting any. Update masks reject duplicate and overlapping paths. A present empty update mask preserves all fields and commits the Put's timestamp.
+A `current_document` precondition on `Operation` accepts either `exists` or an exact `update_time`. Set `exists` to false for create-if-absent. `Put` and `Delete` may omit `current_document`. A partial Put on a missing key starts with an empty field map. The final merged fields must satisfy the same limits as a replacement. Supply a present empty map to delete selected fields without setting any. Update masks reject duplicate and overlapping paths. A present empty update mask preserves all fields and commits the Put's timestamp.
 
-Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch with mutations becomes visible atomically, and Flashlight acknowledges it after durable commit. A batch containing only checks returns an empty update time list and performs no storage write. Each read observes committed state at a point during the request and includes batches completed before the read began.
+Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch with mutations becomes visible atomically, and Flashlight acknowledges it after durable commit. The response contains the shared `update_time` when the batch includes a Put. A batch with only Deletes or Checks omits that field. A check-only batch performs no storage write. Each read observes committed state at a point during the request and includes batches completed before the read began.
 
 | Result code | Meaning |
 | --- | --- |
-| `INVALID_ARGUMENT` | Malformed key, document value, operation, update time, or page token, or a repeated key in a batch |
+| `INVALID_ARGUMENT` | Malformed key, document value, operation, update time, or page token, or a repeated key in an `Apply` batch |
 | `RESOURCE_EXHAUSTED` | A size, operation-count, or page-size limit was exceeded |
 | `ALREADY_EXISTS` | An `exists: false` precondition targets an existing key |
 | `NOT_FOUND` | A `Get` or a precondition requiring an existing document targets a missing key |

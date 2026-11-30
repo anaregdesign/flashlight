@@ -247,6 +247,42 @@ func TestIndexRequestPersistsOrderedDefinitionAndIdempotency(t *testing.T) {
 	}
 }
 
+func TestStoredOverlappingIndexRequestCanReopen(t *testing.T) {
+	dir := t.TempDir()
+	operationDir := filepath.Join(dir, "operations")
+	if err := os.Mkdir(operationDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	definition := document.IndexDefinition{
+		Collection: "orders", Name: "by-customer",
+		Fields: []document.IndexField{
+			{Path: []string{"customer"}, Type: document.StringField},
+			{Path: []string{"customer", "country"}, Type: document.StringField},
+		},
+	}
+	op := Operation{
+		ID: "0000000000000001-00000000000000000000000000000001", RequestID: "create",
+		Actor: actor, Kind: KindCreateIndex, State: StateSucceeded, Index: &definition,
+		StartedAt: time.Now().UTC(),
+	}
+	op.FinishedAt = op.StartedAt
+	if err := writeOperation(operationDir, op); err != nil {
+		t.Fatal(err)
+	}
+	m := openTestManager(t, dir, testBackend{})
+	recovered, err := m.Get(op.ID)
+	if err != nil || recovered.State != StateSucceeded || !equalIndex(recovered.Index, &definition) {
+		t.Fatalf("stored index request after reopen: %+v, %v", recovered, err)
+	}
+	retry, err := m.StartIndex(KindCreateIndex, op.RequestID, definition, actor)
+	if err != nil || retry.ID != op.ID || retry.State != StateSucceeded {
+		t.Fatalf("replay stored index request: %+v, %v", retry, err)
+	}
+	if _, err := m.StartIndex(KindCreateIndex, "new-create", definition, actor); !errors.Is(err, document.ErrInvalidArgument) {
+		t.Fatalf("admit new overlapping index request: %v", err)
+	}
+}
+
 func TestLargestEscapedIndexRequestCanReopen(t *testing.T) {
 	dir := t.TempDir()
 	m := openTestManager(t, dir, testBackend{createIndex: func(context.Context, document.IndexDefinition) error { return nil }})

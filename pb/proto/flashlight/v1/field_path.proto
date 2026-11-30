@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package flashlight.v1;
+
+// A path through document maps, with each field name supplied literally.
+message FieldPath {
+  // One to 32 segments, totaling at most 1,024 UTF-8 bytes.
+  // An empty string addresses a field whose name is empty.
+  repeated string segments = 1;
+}

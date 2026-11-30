@@ -19,7 +19,7 @@ type Store interface {
 	BatchGet(context.Context, []Key) ([]LookupResult, error)
 	Scan(ctx context.Context, collection, afterID string) iter.Seq2[*Document, error]
 	Query(context.Context, Query, *Page) error
-	Apply(context.Context, []Operation) ([]UpdateTime, error)
+	Apply(context.Context, []Operation) (*UpdateTime, error)
 }
 
 type Service struct {
@@ -79,7 +79,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	return page, nil
 }
 
-func (s *Service) Apply(ctx context.Context, operations []Operation) ([]UpdateTime, error) {
+func (s *Service) Apply(ctx context.Context, operations []Operation) (*UpdateTime, error) {
 	if len(operations) == 0 {
 		return nil, ErrInvalidArgument
 	}

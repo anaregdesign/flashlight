@@ -3,7 +3,6 @@ package tarpstore
 import (
 	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -76,21 +75,21 @@ func TestMonotonicStoreUpdateTime(t *testing.T) {
 		return document.Operation{Kind: document.Put, Key: key, Body: body, Precondition: matchingUpdateTime(expected)}
 	}
 	service := document.NewService(store)
-	if got := mustApply(t, service, create(a), create(b)); !slices.Equal(got, []document.UpdateTime{-1, -1}) {
-		t.Fatalf("create times = %v, want [-1 -1]", got)
+	if got := *mustApply(t, service, create(a), create(b)); got != -1 {
+		t.Fatalf("create times = %v, want -1", got)
 	}
 	if _, err := service.Apply(ctx, []document.Operation{replace(a, -1), create(b)}); !errors.Is(err, document.ErrAlreadyExists) {
 		t.Fatalf("second precondition error = %v", err)
 	}
-	if got := mustApply(t, service, replace(a, -1)); !slices.Equal(got, []document.UpdateTime{0}) {
+	if got := *mustApply(t, service, replace(a, -1)); got != 0 {
 		t.Fatalf("update time after failed batch = %v, want epoch", got)
 	}
 	if doc, err := service.Get(ctx, a); err != nil || readDocumentTime(t, doc.GetCreateTime()) != -1 || readDocumentTime(t, doc.GetUpdateTime()) != 0 {
 		t.Fatalf("updated document times = %+v, %v", doc, err)
 	}
 	mustApply(t, service, document.Operation{Kind: document.Delete, Key: a, Precondition: matchingUpdateTime(0)})
-	if got := mustApply(t, service, create(a)); !slices.Equal(got, []document.UpdateTime{1}) {
-		t.Fatalf("recreate time = %v, want [1]", got)
+	if got := *mustApply(t, service, create(a)); got != 1 {
+		t.Fatalf("recreate time = %v, want 1", got)
 	}
 	if doc, err := service.Get(ctx, a); err != nil || readDocumentTime(t, doc.GetCreateTime()) != 1 || readDocumentTime(t, doc.GetUpdateTime()) != 1 {
 		t.Fatalf("recreated document times = %+v, %v", doc, err)
@@ -109,8 +108,8 @@ func TestMonotonicStoreUpdateTime(t *testing.T) {
 	store = reopened
 	store.now = func() time.Time { return time.UnixMicro(-100) }
 	service = document.NewService(store)
-	if got := mustApply(t, service, replace(a, 1)); !slices.Equal(got, []document.UpdateTime{2}) {
-		t.Fatalf("update time after reopen and clock rollback = %v, want [2]", got)
+	if got := *mustApply(t, service, replace(a, 1)); got != 2 {
+		t.Fatalf("update time after reopen and clock rollback = %v, want 2", got)
 	}
 
 	apply := store.apply
@@ -120,12 +119,12 @@ func TestMonotonicStoreUpdateTime(t *testing.T) {
 		}
 		return &tarp.OpError{Operation: "apply", Outcome: tarp.Committed, Err: errors.New("injected post-commit failure")}
 	}
-	if got := mustApply(t, service, replace(a, 2)); !slices.Equal(got, []document.UpdateTime{3}) {
-		t.Fatalf("committed update time with diagnostic error = %v, want [3]", got)
+	if got := *mustApply(t, service, replace(a, 2)); got != 3 {
+		t.Fatalf("committed update time with diagnostic error = %v, want 3", got)
 	}
 	store.apply = apply
-	if got := mustApply(t, service, replace(a, 3)); !slices.Equal(got, []document.UpdateTime{4}) {
-		t.Fatalf("next update time after committed diagnostic error = %v, want [4]", got)
+	if got := *mustApply(t, service, replace(a, 3)); got != 4 {
+		t.Fatalf("next update time after committed diagnostic error = %v, want 4", got)
 	}
 }
 

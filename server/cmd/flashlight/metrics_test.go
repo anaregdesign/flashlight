@@ -60,7 +60,7 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		return res.Body.String()
 	}
 
-	body := `{"operations":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{},"currentDocument":{"exists":false}}}]}`
+	body := `{"batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{}},"currentDocument":{"exists":false}}]}`
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusOK)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusConflict)
 	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)

@@ -108,18 +108,18 @@ func BenchmarkIndexedApply(b *testing.B) {
 			for i := range ops {
 				ops[i] = document.Operation{Key: fixtureKey(fmt.Sprintf("op-%03d", i)), Kind: document.Put, Precondition: missingDocumentCondition(), Body: bodies[0]}
 			}
-			updateTimes := mustApply(b, service, ops...)
+			updateTime := *mustApply(b, service, ops...)
 			for i := range ops {
-				ops[i].Precondition = matchingUpdateTime(updateTimes[i])
+				ops[i].Precondition = matchingUpdateTime(updateTime)
 			}
 			which := 1
 			b.ReportAllocs()
 			for b.Loop() {
 				for i := range ops {
-					ops[i].Precondition.UpdateTime = updateTimes[i]
+					ops[i].Precondition.UpdateTime = updateTime
 					ops[i].Body = bodies[which]
 				}
-				updateTimes = mustApply(b, service, ops...)
+				updateTime = *mustApply(b, service, ops...)
 				which = 1 - which
 			}
 			b.ReportMetric(batchSize, "documents/batch")

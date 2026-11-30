@@ -138,46 +138,47 @@ func formatUpdatePrecondition(value *timestamppb.Timestamp) *flashlightv1.Precon
 	return &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_UpdateTime{UpdateTime: value}}
 }
 
-func prepareFormatApply(fixtures []formatFixture, version int, replace bool) (*flashlightv1.ApplyRequest, []*flashlightv1.Precondition_UpdateTime) {
-	request := &flashlightv1.ApplyRequest{Operations: make([]*flashlightv1.Operation, len(fixtures))}
-	var conditions []*flashlightv1.Precondition_UpdateTime
+func prepareFormatApply(fixtures []formatFixture, version int, replace bool) (*flashlightv1.ApplyRequest, *flashlightv1.Precondition_UpdateTime) {
+	request := &flashlightv1.ApplyRequest{Batch: make([]*flashlightv1.Operation, len(fixtures))}
+	precondition := &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}}
+	var expected *flashlightv1.Precondition_UpdateTime
 	if replace {
-		conditions = make([]*flashlightv1.Precondition_UpdateTime, len(fixtures))
+		expected = &flashlightv1.Precondition_UpdateTime{}
+		precondition.ConditionType = expected
 	}
 	for i, fixture := range fixtures {
 		put := &flashlightv1.Put{Body: fixture.bodies[version].payload}
-		if replace {
-			condition := &flashlightv1.Precondition_UpdateTime{}
-			conditions[i] = condition
-			put.CurrentDocument = &flashlightv1.Precondition{ConditionType: condition}
-		} else {
-			put.CurrentDocument = &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}}
+		request.Batch[i] = &flashlightv1.Operation{
+			Key: fixture.key, CurrentDocument: precondition, Change: &flashlightv1.Operation_Put{Put: put},
 		}
-		request.Operations[i] = &flashlightv1.Operation{Key: fixture.key, Change: &flashlightv1.Operation_Put{Put: put}}
 	}
-	return request, conditions
+	return request, expected
 }
 
-func applyFormatRequest(tb testing.TB, client flashlightv1connect.DocumentServiceClient, request *flashlightv1.ApplyRequest) []*timestamppb.Timestamp {
+func applyFormatRequest(tb testing.TB, client flashlightv1connect.DocumentServiceClient, request *flashlightv1.ApplyRequest) *timestamppb.Timestamp {
 	tb.Helper()
 	response, err := client.Apply(tb.Context(), connect.NewRequest(request))
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return response.Msg.GetUpdateTimes()
+	return response.Msg.GetUpdateTime()
 }
 
-func seedFormatFixtures(tb testing.TB, client flashlightv1connect.DocumentServiceClient, fixtures []formatFixture) []*timestamppb.Timestamp {
+// seedFormatFixtures returns the shared update time of the first batch.
+func seedFormatFixtures(tb testing.TB, client flashlightv1connect.DocumentServiceClient, fixtures []formatFixture) *timestamppb.Timestamp {
 	tb.Helper()
-	times := make([]*timestamppb.Timestamp, 0, len(fixtures))
+	var firstUpdateTime *timestamppb.Timestamp
 	for i := 0; i < len(fixtures); i += formatBatchSize {
 		request, _ := prepareFormatApply(fixtures[i:min(i+formatBatchSize, len(fixtures))], 0, false)
-		times = append(times, applyFormatRequest(tb, client, request)...)
+		updateTime := applyFormatRequest(tb, client, request)
+		if updateTime == nil {
+			tb.Fatal("fixture batch returned no update time")
+		}
+		if i == 0 {
+			firstUpdateTime = updateTime
+		}
 	}
-	if len(times) != len(fixtures) {
-		tb.Fatalf("seed returned %d update times, want %d", len(times), len(fixtures))
-	}
-	return times
+	return firstUpdateTime
 }
 
 func assertFormatDocument(tb testing.TB, got *flashlightv1.Document, fixture formatFixture, version int, updateTime *timestamppb.Timestamp) {
@@ -229,7 +230,7 @@ func runFormatRead(b *testing.B, fixtures []formatFixture, query bool, mask *fla
 	b.Cleanup(func() { closeFormatStore(b, store) })
 	client, stop := startFormatClient(store)
 	b.Cleanup(stop)
-	updateTimes := seedFormatFixtures(b, client, fixtures)
+	seedUpdateTime := seedFormatFixtures(b, client, fixtures)
 	if query {
 		if err := store.CreateIndex(b.Context(), formatIndex); err != nil {
 			b.Fatal(err)
@@ -255,8 +256,8 @@ func runFormatRead(b *testing.B, fixtures []formatFixture, query bool, mask *fla
 		b.Fatal(err)
 	}
 	if mask == nil {
-		assertFormatDocument(b, warm.Msg.GetDocument(), fixtures[0], 0, updateTimes[0])
-	} else if doc := warm.Msg.GetDocument(); len(doc.GetFields()) != 0 || !proto.Equal(doc.GetUpdateTime(), updateTimes[0]) {
+		assertFormatDocument(b, warm.Msg.GetDocument(), fixtures[0], 0, seedUpdateTime)
+	} else if doc := warm.Msg.GetDocument(); len(doc.GetFields()) != 0 || !proto.Equal(doc.GetUpdateTime(), seedUpdateTime) {
 		b.Fatalf("unexpected metadata response: %v", doc)
 	}
 	b.ReportAllocs()
@@ -297,19 +298,18 @@ func runFormatCheckUpdateTime(b *testing.B, fixtures []formatFixture) {
 	b.Cleanup(func() { closeFormatStore(b, store) })
 	client, stop := startFormatClient(store)
 	b.Cleanup(stop)
-	updateTimes := seedFormatFixtures(b, client, fixtures)
-	request := &flashlightv1.ApplyRequest{Operations: make([]*flashlightv1.Operation, formatBatchSize)}
-	for i := range request.Operations {
-		request.Operations[i] = &flashlightv1.Operation{
-			Key: fixtures[i].key,
-			Change: &flashlightv1.Operation_Check{Check: &flashlightv1.Check{
-				CurrentDocument: formatUpdatePrecondition(updateTimes[i]),
-			}},
+	seedUpdateTime := seedFormatFixtures(b, client, fixtures)
+	request := &flashlightv1.ApplyRequest{Batch: make([]*flashlightv1.Operation, formatBatchSize)}
+	for i := range request.Batch {
+		request.Batch[i] = &flashlightv1.Operation{
+			Key:             fixtures[i].key,
+			CurrentDocument: formatUpdatePrecondition(seedUpdateTime),
+			Change:          &flashlightv1.Operation_Check{Check: &flashlightv1.Check{}},
 		}
 	}
 	check := func() {
 		response, err := client.Apply(b.Context(), connect.NewRequest(request))
-		if err != nil || len(response.Msg.GetUpdateTimes()) != 0 {
+		if err != nil || response.Msg.GetUpdateTime() != nil {
 			b.Fatalf("unexpected update time check result: %v, %v", response, err)
 		}
 	}
@@ -326,28 +326,26 @@ func runFormatApply(b *testing.B, fixtures []formatFixture, indexed bool) {
 	b.Cleanup(func() { closeFormatStore(b, store) })
 	client, stop := startFormatClient(store)
 	b.Cleanup(stop)
-	updateTimes := seedFormatFixtures(b, client, fixtures)
+	seedUpdateTime := seedFormatFixtures(b, client, fixtures)
 	if indexed {
 		if err := store.CreateIndex(b.Context(), formatIndex); err != nil {
 			b.Fatal(err)
 		}
 	}
 	var requests [2]*flashlightv1.ApplyRequest
-	var conditions [2][]*flashlightv1.Precondition_UpdateTime
+	var conditions [2]*flashlightv1.Precondition_UpdateTime
 	for version := range requests {
 		requests[version], conditions[version] = prepareFormatApply(fixtures[:formatBatchSize], version, true)
 	}
 	update := func(version int) {
-		for i, condition := range conditions[version] {
-			condition.UpdateTime = updateTimes[i]
-		}
+		conditions[version].UpdateTime = seedUpdateTime
 		response, err := client.Apply(b.Context(), connect.NewRequest(requests[version]))
 		if err != nil {
 			b.Fatal(err)
 		}
-		updateTimes = response.Msg.GetUpdateTimes()
-		if len(updateTimes) != formatBatchSize {
-			b.Fatalf("apply returned %d update times, want %d", len(updateTimes), formatBatchSize)
+		seedUpdateTime = response.Msg.GetUpdateTime()
+		if seedUpdateTime == nil {
+			b.Fatal("Apply returned no update time")
 		}
 	}
 	version := 1
@@ -456,15 +454,15 @@ func TestDocumentFormatRoundTrip(t *testing.T) {
 	})
 	client, stop := startFormatClient(store)
 	t.Cleanup(stop)
-	updateTimes := seedFormatFixtures(t, client, fixtures)
+	seedUpdateTime := seedFormatFixtures(t, client, fixtures)
 	if err := store.CreateIndex(t.Context(), formatIndex); err != nil {
 		t.Fatal(err)
 	}
 	first := fixtures[0]
-	checkFormatQuery(t, client, exactFormatQuery("JP", formatExactTotal), first, 0, updateTimes[0])
+	checkFormatQuery(t, client, exactFormatQuery("JP", formatExactTotal), first, 0, seedUpdateTime)
 	request, conditions := prepareFormatApply(fixtures[:1], 1, true)
-	conditions[0].UpdateTime = updateTimes[0]
-	updateTime := applyFormatRequest(t, client, request)[0]
+	conditions.UpdateTime = seedUpdateTime
+	updateTime := applyFormatRequest(t, client, request)
 	if response, err := client.Query(t.Context(), connect.NewRequest(exactFormatQuery("JP", formatExactTotal))); err != nil || len(response.Msg.GetDocuments()) != 0 {
 		t.Fatalf("old index key survived replacement: %v", err)
 	}
@@ -490,10 +488,10 @@ func TestDocumentFormatRoundTrip(t *testing.T) {
 	}
 	assertFormatDocument(t, list.Msg.GetDocuments()[0], first, 1, updateTime)
 	checkFormatQuery(t, client, exactFormatQuery("US", formatExactTotal+1), first, 1, updateTime)
-	deleteDoc := &flashlightv1.Delete{CurrentDocument: formatUpdatePrecondition(updateTime)}
-	applyFormatRequest(t, client, &flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{{
-		Key:    first.key,
-		Change: &flashlightv1.Operation_Delete{Delete: deleteDoc},
+	applyFormatRequest(t, client, &flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{{
+		Key:             first.key,
+		CurrentDocument: formatUpdatePrecondition(updateTime),
+		Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
 	}}})
 	response, err := client.Query(t.Context(), connect.NewRequest(exactFormatQuery("US", formatExactTotal+1)))
 	if err != nil || len(response.Msg.GetDocuments()) != 0 {

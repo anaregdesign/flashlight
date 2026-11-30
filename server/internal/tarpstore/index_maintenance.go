@@ -145,7 +145,7 @@ type indexBuild struct {
 }
 
 func (s *Store) CreateIndex(ctx context.Context, def document.IndexDefinition) error {
-	if err := def.Validate(); err != nil {
+	if err := def.ValidateForCreation(); err != nil {
 		return err
 	}
 	if !s.indexJob.TryLock() {
@@ -187,6 +187,9 @@ func (s *Store) RebuildIndex(ctx context.Context, collection, name string) error
 	}
 	if m.Ready == (indexGeneration{}) {
 		return admin.ErrIndexNotFound
+	}
+	if err := m.Definition.ValidateForCreation(); err != nil {
+		return errors.Join(admin.ErrIndexIncompatible, err)
 	}
 	if err := s.reclaimIncompleteIndex(ctx, &m); err != nil {
 		return err

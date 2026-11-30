@@ -19,6 +19,7 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/documenttest"
 	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 	"google.golang.org/genproto/googleapis/type/date"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -36,30 +37,30 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	if err != nil || !proto.Equal(documenttest.Fields(accountDoc.Msg.Document), documenttest.Object(body)) {
 		t.Fatalf("Get did not preserve the typed document: %v, %v", accountDoc, err)
 	}
-	if !proto.Equal(created[0], accountDoc.Msg.Document.GetUpdateTime()) {
+	if !proto.Equal(created, accountDoc.Msg.Document.GetUpdateTime()) {
 		t.Fatal("Get and Apply returned different update times")
 	}
-	if !proto.Equal(accountDoc.Msg.Document.GetCreateTime(), created[0]) {
+	if !proto.Equal(accountDoc.Msg.Document.GetCreateTime(), created) {
 		t.Fatal("creation time differs from the first update time")
 	}
 
-	stale := staleUpdateTime(created[0])
-	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{
+	stale := staleUpdateTime(created)
+	_, err = client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{
 		putIfAbsent(session, "{}"), putIfUpdateTimeMatches(account, stale, "{}"),
 	}}))
 	requireCode(t, err, connect.CodeAborted)
 	_, err = client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: session}))
 	requireCode(t, err, connect.CodeNotFound)
 
-	updateTimes := apply(t, client, putIfAbsent(session, "{}"), putIfUpdateTimeMatches(account, created[0], "{\"active\":true}"))
-	if len(updateTimes) != 2 {
-		t.Fatalf("got %d update times, want 2", len(updateTimes))
+	updateTime := apply(t, client, putIfAbsent(session, "{}"), putIfUpdateTimeMatches(account, created, "{\"active\":true}"))
+	if updateTime.GetNanos()%1000 != 0 || updateTime.CheckValid() != nil {
+		t.Fatalf("invalid update time: %v", updateTime)
 	}
 	results := make(chan error, 8)
 	for range cap(results) {
 		go func() {
 			_, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{
-				Operations: []*flashlightv1.Operation{putIfUpdateTimeMatches(session, updateTimes[0], "{\"used\":true}")},
+				Batch: []*flashlightv1.Operation{putIfUpdateTimeMatches(session, updateTime, "{\"used\":true}")},
 			}))
 			results <- err
 		}()
@@ -81,54 +82,67 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	}
 	client = testClient(openTestStore(t, dir))
 	accountDoc, err = client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: account}))
-	if err != nil || !proto.Equal(updateTimes[1], accountDoc.Msg.Document.GetUpdateTime()) {
+	if err != nil || !proto.Equal(updateTime, accountDoc.Msg.Document.GetUpdateTime()) {
 		t.Fatalf("acknowledged batch did not survive reopen: %v, %v", accountDoc, err)
 	}
-	if !proto.Equal(accountDoc.Msg.Document.GetCreateTime(), created[0]) {
+	if !proto.Equal(accountDoc.Msg.Document.GetCreateTime(), created) {
 		t.Fatal("replacement changed the creation time")
 	}
-	apply(t, client, deleteOperation(account, updateTimes[1]))
+	apply(t, client, deleteOperation(account, updateTime))
 	recreated := apply(t, client, putIfAbsent(account, "{}"))
-	if proto.Equal(recreated[0], updateTimes[1]) {
+	if proto.Equal(recreated, updateTime) {
 		t.Fatal("recreated key reused an old update time")
 	}
 	for _, op := range []*flashlightv1.Operation{
-		putIfUpdateTimeMatches(account, updateTimes[1], "{}"),
-		deleteOperation(account, updateTimes[1]),
+		putIfUpdateTimeMatches(account, updateTime, "{}"),
+		deleteOperation(account, updateTime),
 	} {
-		_, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{op}}))
+		_, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{op}}))
 		requireCode(t, err, connect.CodeAborted)
 	}
 }
 
-func TestApplyReturnsPutUpdateTimesInOrder(t *testing.T) {
-	client := testClient(newTestStore(t))
-	items := &flashlightv1.DocumentKey{Collection: "items", Id: "old"}
-	guard := &flashlightv1.DocumentKey{Collection: "guards", Id: "account"}
-	first := &flashlightv1.DocumentKey{Collection: "items", Id: "z"}
-	second := &flashlightv1.DocumentKey{Collection: "items2", Id: "a"}
-	old := apply(t, client, putIfAbsent(items, "{}"), putIfAbsent(guard, `{"enabled":true}`))
-	newUpdateTimes := apply(t, client, putIfAbsent(first, "{}"), deleteOperation(items, old[0]), checkUpdateTime(guard, old[1]), putIfAbsent(second, "{}"))
-	if len(newUpdateTimes) != 2 {
-		t.Fatalf("got %d update times, want 2", len(newUpdateTimes))
-	}
-	for i, key := range []*flashlightv1.DocumentKey{first, second} {
-		response, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: key}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !proto.Equal(response.Msg.GetDocument().GetUpdateTime(), newUpdateTimes[i]) {
-			t.Errorf("update time %d does not match %v", i, key)
-		}
-	}
-	_, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: items}))
-	requireCode(t, err, connect.CodeNotFound)
-	checked, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: guard}))
-	if err != nil || !proto.Equal(checked.Msg.GetDocument().GetUpdateTime(), old[1]) || !proto.Equal(documenttest.Fields(checked.Msg.GetDocument()), documenttest.Object(`{"enabled":true}`)) {
-		t.Fatalf("Apply changed the checked document: %v, %v", checked, err)
-	}
-	if updateTimes := apply(t, client, checkUpdateTime(guard, old[1])); len(updateTimes) != 0 {
-		t.Fatalf("read-only Apply returned %d update times", len(updateTimes))
+func TestApplyReturnsSharedPutUpdateTime(t *testing.T) {
+	for _, wire := range []struct {
+		name string
+		opts []connect.ClientOption
+	}{
+		{name: "binary"},
+		{name: "ProtoJSON", opts: []connect.ClientOption{connect.WithProtoJSON()}},
+	} {
+		t.Run(wire.name, func(t *testing.T) {
+			client := testClient(newTestStore(t), wire.opts...)
+			items := &flashlightv1.DocumentKey{Collection: "items", Id: "old"}
+			guard := &flashlightv1.DocumentKey{Collection: "guards", Id: "account"}
+			first := &flashlightv1.DocumentKey{Collection: "items", Id: "z"}
+			second := &flashlightv1.DocumentKey{Collection: "items2", Id: "a"}
+			old := apply(t, client, putIfAbsent(items, "{}"), putIfAbsent(guard, `{"enabled":true}`))
+			newUpdateTime := apply(t, client, putIfAbsent(first, "{}"), deleteOperation(items, old), checkUpdateTime(guard, old), putIfAbsent(second, "{}"))
+			if newUpdateTime.CheckValid() != nil {
+				t.Fatalf("invalid update time: %v", newUpdateTime)
+			}
+			for _, key := range []*flashlightv1.DocumentKey{first, second} {
+				response, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: key}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !proto.Equal(response.Msg.GetDocument().GetUpdateTime(), newUpdateTime) {
+					t.Errorf("update time does not match %v", key)
+				}
+			}
+			_, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: items}))
+			requireCode(t, err, connect.CodeNotFound)
+			checked, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: guard}))
+			if err != nil || !proto.Equal(checked.Msg.GetDocument().GetUpdateTime(), old) || !proto.Equal(documenttest.Fields(checked.Msg.GetDocument()), documenttest.Object(`{"enabled":true}`)) {
+				t.Fatalf("Apply changed the checked document: %v, %v", checked, err)
+			}
+			if updateTime := apply(t, client, checkUpdateTime(guard, old)); updateTime != nil {
+				t.Fatalf("read-only Apply returned an update time: %v", updateTime)
+			}
+			if updateTime := apply(t, client, deleteOperation(first, newUpdateTime), checkUpdateTime(guard, old)); updateTime != nil {
+				t.Fatalf("Delete and Check Apply returned an update time: %v", updateTime)
+			}
+		})
 	}
 }
 
@@ -203,8 +217,25 @@ func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
 				if len(docs) == 0 || len(docs) > count-seen {
 					t.Fatalf("page returned %d documents after %d of %d", len(docs), seen, count)
 				}
-				if test.json && seen == 0 && next == "" {
-					t.Fatal("expected a continuation for a ProtoJSON result larger than the message limit")
+				if seen == 0 {
+					if next == "" {
+						t.Fatal("expected a continuation for a result larger than the message limit")
+					}
+					metadata := &flashlightv1.ListRequest{Collection: collection, Mask: &flashlightv1.DocumentMask{}, PageToken: next}
+					tail, err := client.List(t.Context(), connect.NewRequest(metadata))
+					if err != nil || tail.Msg.GetNextPageToken() != "" || len(tail.Msg.GetDocuments()) != count-len(docs) {
+						t.Fatalf("metadata continuation: %v, %v", tail, err)
+					}
+					for i, doc := range tail.Msg.GetDocuments() {
+						if doc.GetKey().GetId() != wantIDs[len(docs)+i] || len(doc.GetFields()) != 0 {
+							t.Fatalf("unexpected metadata after continuation: %v", doc)
+						}
+					}
+					metadata.PageToken = ""
+					projected, err := client.List(t.Context(), connect.NewRequest(metadata))
+					if err != nil || projected.Msg.GetNextPageToken() != "" || len(projected.Msg.GetDocuments()) != count {
+						t.Fatalf("metadata-only list should fit in one page: %v, %v", projected, err)
+					}
 				}
 				for _, doc := range docs {
 					if got := doc.GetKey().GetId(); got != wantIDs[seen] {
@@ -238,7 +269,7 @@ func TestApplyRejectsInvalidTypedObjects(t *testing.T) {
 		op := putIfAbsent(key, "{}")
 		op.GetPut().Body = body
 		_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{
-			Operations: []*flashlightv1.Operation{op},
+			Batch: []*flashlightv1.Operation{op},
 		}))
 		requireCode(t, err, connect.CodeInvalidArgument)
 	}
@@ -250,11 +281,12 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 	client := testClient(newTestStore(t))
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "doc"}
 	missing := &flashlightv1.DocumentKey{Collection: "items", Id: "missing"}
-	updateTime := apply(t, client, putIfAbsent(key, `{}`))[0]
+	updateTime := apply(t, client, putIfAbsent(key, `{}`))
 	stale := staleUpdateTime(updateTime)
 	withoutCondition := &flashlightv1.Operation{
-		Key:    key,
-		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: &flashlightv1.MapValue{}, CurrentDocument: &flashlightv1.Precondition{}}},
+		Key:             key,
+		CurrentDocument: &flashlightv1.Precondition{},
+		Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: &flashlightv1.MapValue{}}},
 	}
 	for _, test := range []struct {
 		name       string
@@ -280,7 +312,7 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 		{"stale checked update time", []*flashlightv1.Operation{checkUpdateTime(key, stale)}, connect.CodeAborted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: test.operations}))
+			_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Batch: test.operations}))
 			requireCode(t, err, test.code)
 		})
 	}
@@ -295,7 +327,7 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 
 func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 	_, handler := connectapi.NewHandler(document.NewService(newTestStore(t)))
-	body := `{"operations":[{"key":{"collection":"items","id":"doc"},"put":{"body":{},"currentDocument":{"exists":false,"updateTime":"2024-01-01T00:00:00Z"}}}]}`
+	body := `{"batch":[{"key":{"collection":"items","id":"doc"},"put":{"body":{}},"currentDocument":{"exists":false,"updateTime":"2024-01-01T00:00:00Z"}}]}`
 	request := httptest.NewRequest(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Connect-Protocol-Version", "1")
@@ -306,15 +338,51 @@ func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 	}
 }
 
+func TestApplyRejectsLegacyUnconditionalWrites(t *testing.T) {
+	store := newTestStore(t)
+	client := testClient(store)
+	key := &flashlightv1.DocumentKey{Collection: "items", Id: "new"}
+
+	t.Run("binary", func(t *testing.T) {
+		legacyOperation, err := proto.Marshal(&flashlightv1.Operation{
+			Key:    key,
+			Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: &flashlightv1.MapValue{}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacyRequest := &flashlightv1.ApplyRequest{}
+		legacyRequest.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacyOperation))
+		_, err = client.Apply(t.Context(), connect.NewRequest(legacyRequest))
+		requireCode(t, err, connect.CodeInvalidArgument)
+		_, err = client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: key}))
+		requireCode(t, err, connect.CodeNotFound)
+	})
+	t.Run("ProtoJSON", func(t *testing.T) {
+		_, handler := connectapi.NewHandler(document.NewService(store))
+		body := `{"operations":[{"key":{"collection":"items","id":"new"},"put":{"body":{}}}]}`
+		request := httptest.NewRequest(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Connect-Protocol-Version", "1")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"invalid_argument"`) {
+			t.Fatalf("legacy Apply returned HTTP %d: %s", response.Code, response.Body)
+		}
+		_, err := client.Get(t.Context(), connect.NewRequest(&flashlightv1.GetRequest{Key: key}))
+		requireCode(t, err, connect.CodeNotFound)
+	})
+}
+
 func TestApplyAndListLimits(t *testing.T) {
 	client := testClient(newTestStore(t))
 	collection := strings.Repeat("x", document.MaxCollectionBytes)
 	id := strings.Repeat("y", document.MaxIDBytes)
 	key := &flashlightv1.DocumentKey{Collection: collection, Id: id}
 	body := largeFixtureBody(0)
-	updateTime := apply(t, client, putIfAbsent(key, body))[0]
+	updateTime := apply(t, client, putIfAbsent(key, body))
 	deepBody := strings.Repeat(`{"v":`, document.MaxValueDepth) + "0" + strings.Repeat("}", document.MaxValueDepth)
-	updateTime = apply(t, client, putIfUpdateTimeMatches(key, updateTime, deepBody))[0]
+	updateTime = apply(t, client, putIfUpdateTimeMatches(key, updateTime, deepBody))
 	for _, test := range []struct {
 		operation *flashlightv1.Operation
 		code      connect.Code
@@ -324,7 +392,7 @@ func TestApplyAndListLimits(t *testing.T) {
 		{putIfUpdateTimeMatches(key, updateTime, largeFixtureBody(1)), connect.CodeResourceExhausted},
 		{putIfUpdateTimeMatches(key, updateTime, `{"v":`+deepBody+`}`), connect.CodeResourceExhausted},
 	} {
-		_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{test.operation}}))
+		_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{test.operation}}))
 		requireCode(t, err, test.code)
 	}
 
@@ -333,7 +401,7 @@ func TestApplyAndListLimits(t *testing.T) {
 		key := &flashlightv1.DocumentKey{Collection: collection, Id: fmt.Sprintf("id-%02d", i)}
 		batch[i] = putIfAbsent(key, `{}`)
 	}
-	_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: batch}))
+	_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Batch: batch}))
 	requireCode(t, err, connect.CodeResourceExhausted)
 	apply(t, client, batch[:document.MaxOperations]...)
 	_, err = client.List(t.Context(), connect.NewRequest(&flashlightv1.ListRequest{Collection: collection, PageSize: document.MaxPageSize}))
@@ -350,9 +418,9 @@ func TestApplyEncodedRequestLimit(t *testing.T) {
 	request := &flashlightv1.ApplyRequest{}
 	for i := range connectapi.MaxMessageBytes / document.MaxBodyBytes {
 		key := &flashlightv1.DocumentKey{Collection: "items", Id: fmt.Sprintf("id-%02d", i)}
-		request.Operations = append(request.Operations, putIfAbsent(key, body))
+		request.Batch = append(request.Batch, putIfAbsent(key, body))
 	}
-	last := request.Operations[len(request.Operations)-1].GetPut()
+	last := request.Batch[len(request.Batch)-1].GetPut()
 	over := proto.Size(request) - connectapi.MaxMessageBytes
 	last.Body = documenttest.Object(largeFixtureBody(-over))
 	if size := proto.Size(request); size != connectapi.MaxMessageBytes {
@@ -376,7 +444,7 @@ func largeFixtureBody(extra int) string {
 func TestApplyReportsUnknownCommit(t *testing.T) {
 	client := testClient(unknownCommitStore{})
 	key := &flashlightv1.DocumentKey{Collection: "items", Id: "doc"}
-	_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{putIfAbsent(key, `{}`)}}))
+	_, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{putIfAbsent(key, `{}`)}}))
 	connectErr, ok := err.(*connect.Error)
 	if !ok || connectErr.Code() != connect.CodeUnavailable {
 		t.Fatalf("got %v, want an unavailable Connect error", err)
@@ -392,7 +460,7 @@ func TestApplyReportsUnknownCommit(t *testing.T) {
 
 type unknownCommitStore struct{ document.Store }
 
-func (unknownCommitStore) Apply(context.Context, []document.Operation) ([]document.UpdateTime, error) {
+func (unknownCommitStore) Apply(context.Context, []document.Operation) (*document.UpdateTime, error) {
 	return nil, document.ErrUnknownCommit
 }
 
@@ -441,47 +509,51 @@ func (transport handlerTransport) RoundTrip(req *http.Request) (*http.Response, 
 	return recorder.Result(), nil
 }
 
-func apply(t *testing.T, client flashlightv1connect.DocumentServiceClient, operations ...*flashlightv1.Operation) []*timestamppb.Timestamp {
+func apply(t *testing.T, client flashlightv1connect.DocumentServiceClient, operations ...*flashlightv1.Operation) *timestamppb.Timestamp {
 	t.Helper()
-	response, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Operations: operations}))
+	response, err := client.Apply(t.Context(), connect.NewRequest(&flashlightv1.ApplyRequest{Batch: operations}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response.Msg.GetUpdateTimes()
+	return response.Msg.GetUpdateTime()
 }
 
 func putIfAbsent(key *flashlightv1.DocumentKey, body string) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
+		Key:             key,
+		CurrentDocument: mustNotExist(),
 		Change: &flashlightv1.Operation_Put{
-			Put: &flashlightv1.Put{Body: documenttest.Object(body), CurrentDocument: mustNotExist()},
+			Put: &flashlightv1.Put{Body: documenttest.Object(body)},
 		},
 	}
 }
 
 func putIfUpdateTimeMatches(key *flashlightv1.DocumentKey, expected *timestamppb.Timestamp, body string) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
+		Key:             key,
+		CurrentDocument: updatesAt(expected),
 		Change: &flashlightv1.Operation_Put{
-			Put: &flashlightv1.Put{Body: documenttest.Object(body), CurrentDocument: updatesAt(expected)},
+			Put: &flashlightv1.Put{Body: documenttest.Object(body)},
 		},
 	}
 }
 
 func deleteOperation(key *flashlightv1.DocumentKey, expected *timestamppb.Timestamp) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
+		Key:             key,
+		CurrentDocument: updatesAt(expected),
 		Change: &flashlightv1.Operation_Delete{
-			Delete: &flashlightv1.Delete{CurrentDocument: updatesAt(expected)},
+			Delete: &flashlightv1.Delete{},
 		},
 	}
 }
 
 func checkUpdateTime(key *flashlightv1.DocumentKey, expected *timestamppb.Timestamp) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
+		Key:             key,
+		CurrentDocument: updatesAt(expected),
 		Change: &flashlightv1.Operation_Check{
-			Check: &flashlightv1.Check{CurrentDocument: updatesAt(expected)},
+			Check: &flashlightv1.Check{},
 		},
 	}
 }

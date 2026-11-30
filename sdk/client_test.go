@@ -22,10 +22,7 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "example"}
 	wireKey := &flashlightv1.DocumentKey{Collection: "items", Id: "example"}
 	body := activeBody(true)
-	wirePut := &flashlightv1.Put{
-		Body:            body,
-		CurrentDocument: wireExists(false),
-	}
+	wirePut := &flashlightv1.Put{Body: body}
 	updated := testTime(1)
 	stale := testTime(0)
 	requests := make(chan *flashlightv1.ApplyRequest, 3)
@@ -36,14 +33,14 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 			default:
 				return nil, connect.NewError(connect.CodeResourceExhausted, nil)
 			}
-			operations := req.GetOperations()
+			operations := req.GetBatch()
 			if len(operations) != 1 {
 				return nil, connect.NewError(connect.CodeInvalidArgument, nil)
 			}
 			if operations[0].GetPut() != nil {
-				return &flashlightv1.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(updated)}}, nil
+				return &flashlightv1.ApplyResponse{UpdateTime: timestamppb.New(updated)}, nil
 			}
-			if !proto.Equal(operations[0].GetDelete().GetCurrentDocument(), wireUpdatedAt(updated)) {
+			if !proto.Equal(operations[0].GetCurrentDocument(), wireUpdatedAt(updated)) {
 				return nil, connect.NewError(connect.CodeAborted, nil)
 			}
 			return &flashlightv1.ApplyResponse{}, nil
@@ -71,14 +68,14 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []*flashlightv1.Operation{
-		{Key: wireKey, Change: &flashlightv1.Operation_Put{Put: wirePut}},
-		{Key: wireKey, Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{CurrentDocument: wireUpdatedAt(stale)}}},
-		{Key: wireKey, Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{CurrentDocument: wireUpdatedAt(updated)}}},
+		{Key: wireKey, CurrentDocument: wireExists(false), Change: &flashlightv1.Operation_Put{Put: wirePut}},
+		{Key: wireKey, CurrentDocument: wireUpdatedAt(stale), Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}}},
+		{Key: wireKey, CurrentDocument: wireUpdatedAt(updated), Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}}},
 	}
 	for i, op := range want {
 		select {
 		case request := <-requests:
-			if !proto.Equal(request, &flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{op}}) {
+			if !proto.Equal(request, &flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{op}}) {
 				t.Errorf("request %d = %v, want one operation %v", i, request, op)
 			}
 		default:
@@ -89,39 +86,34 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 
 func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 	body := activeBody(true)
-	wirePut := &flashlightv1.Put{
-		Body:            body,
-		CurrentDocument: wireExists(false),
-	}
+	wirePut := &flashlightv1.Put{Body: body}
 	receiptBody := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
 		"issued": {Kind: &flashlightv1.Value_TimestampValue{TimestampValue: timestamppb.New(testTime(1))}},
 	}}
 	operations := []*flashlightv1.Operation{
 		{
-			Key:    &flashlightv1.DocumentKey{Collection: "tokens", Id: "new"},
-			Change: &flashlightv1.Operation_Put{Put: wirePut},
+			Key:             &flashlightv1.DocumentKey{Collection: "tokens", Id: "new"},
+			CurrentDocument: wireExists(false),
+			Change:          &flashlightv1.Operation_Put{Put: wirePut},
 		},
 		{
-			Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: "active"},
-			Change: &flashlightv1.Operation_Check{Check: &flashlightv1.Check{
-				CurrentDocument: wireUpdatedAt(testTime(1)),
-			}},
+			Key:             &flashlightv1.DocumentKey{Collection: "accounts", Id: "active"},
+			CurrentDocument: wireUpdatedAt(testTime(1)),
+			Change:          &flashlightv1.Operation_Check{Check: &flashlightv1.Check{}},
 		},
 		{
-			Key: &flashlightv1.DocumentKey{Collection: "grants", Id: "one-time"},
-			Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
-				CurrentDocument: wireUpdatedAt(testTime(0)),
-			}},
+			Key:             &flashlightv1.DocumentKey{Collection: "grants", Id: "one-time"},
+			CurrentDocument: wireUpdatedAt(testTime(0)),
+			Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
 		},
 		{
-			Key:    &flashlightv1.DocumentKey{Collection: "receipts", Id: "exchange"},
-			Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: receiptBody, CurrentDocument: wireExists(false)}},
+			Key:             &flashlightv1.DocumentKey{Collection: "receipts", Id: "exchange"},
+			CurrentDocument: wireExists(false),
+			Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: receiptBody}},
 		},
 	}
-	wantRequest := &flashlightv1.ApplyRequest{Operations: operations}
-	wantResponse := &flashlightv1.ApplyResponse{
-		UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(testTime(2)), timestamppb.New(testTime(3))},
-	}
+	wantRequest := &flashlightv1.ApplyRequest{Batch: operations}
+	wantResponse := &flashlightv1.ApplyResponse{UpdateTime: timestamppb.New(testTime(2))}
 	path, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
 		apply: func(req *flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
 			if !proto.Equal(req, wantRequest) {
@@ -146,8 +138,7 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 		sdk.DeleteOperation(sdk.Key{Collection: "grants", ID: "one-time"}, sdk.UpdatedAt(testTime(0))),
 		sdk.TypedPutOperation(sdk.Key{Collection: "receipts", ID: "exchange"}, receiptBody, sdk.Exists(false)),
 	)
-	if err != nil || len(response) != 2 ||
-		!response[0].Equal(wantResponse.UpdateTimes[0].AsTime()) || !response[1].Equal(wantResponse.UpdateTimes[1].AsTime()) {
+	if err != nil || response == nil || !response.Equal(wantResponse.GetUpdateTime().AsTime()) {
 		t.Fatalf("Apply response = %v, %v, want %v", response, err, wantResponse)
 	}
 }
@@ -161,12 +152,12 @@ func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
 	path, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
 		apply: func(req *flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
 			attempts.Add(1)
-			op := req.GetOperations()[0]
+			op := req.GetBatch()[0]
 			doc := &flashlightv1.Document{Key: op.GetKey(), Fields: op.GetPut().GetBody().GetFields(), CreateTime: timestamppb.New(testTime(0)), UpdateTime: timestamppb.New(updated)}
 			if !stored.CompareAndSwap(nil, doc) {
 				return nil, connect.NewError(connect.CodeAlreadyExists, nil)
 			}
-			return &flashlightv1.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(updated)}}, nil
+			return &flashlightv1.ApplyResponse{UpdateTime: timestamppb.New(updated)}, nil
 		},
 		get: func(*flashlightv1.GetRequest) *flashlightv1.Document { return stored.Load() },
 	})
@@ -231,7 +222,7 @@ func activeBody(active bool) *flashlightv1.MapValue {
 	}}
 }
 
-func TestSDKChecksWritesAndReturnedUpdateTimes(t *testing.T) {
+func TestSDKChecksWritesAndReturnedUpdateTime(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "example"}
 	body := activeBody(true)
 	expected := testTime(1)
@@ -239,11 +230,11 @@ func TestSDKChecksWritesAndReturnedUpdateTimes(t *testing.T) {
 	_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
 		apply: func(req *flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
 			requests.Add(1)
-			wirePut := req.GetOperations()[0].GetPut()
-			if !proto.Equal(wirePut.GetCurrentDocument(), wireUpdatedAt(expected)) || !proto.Equal(wirePut.GetBody(), body) {
-				t.Errorf("replacement = %v, want update time %v and body %v", wirePut, expected, body)
+			op := req.GetBatch()[0]
+			if !proto.Equal(op.GetCurrentDocument(), wireUpdatedAt(expected)) || !proto.Equal(op.GetPut().GetBody(), body) {
+				t.Errorf("replacement = %v, want update time %v and body %v", op, expected, body)
 			}
-			return &flashlightv1.ApplyResponse{UpdateTimes: []*timestamppb.Timestamp{timestamppb.New(expected.Add(time.Nanosecond))}}, nil
+			return &flashlightv1.ApplyResponse{UpdateTime: timestamppb.New(expected.Add(time.Nanosecond))}, nil
 		},
 	})
 	server := httptest.NewServer(handler)
@@ -270,9 +261,41 @@ func TestSDKChecksWritesAndReturnedUpdateTimes(t *testing.T) {
 	}
 }
 
+func TestApplyValidatesUpdateTimePresence(t *testing.T) {
+	key := sdk.Key{Collection: "items", ID: "example"}
+	guard := sdk.Key{Collection: "items", ID: "guard"}
+	put := sdk.TypedPutOperation(key, activeBody(true), nil)
+	noPuts := []sdk.Operation{sdk.DeleteOperation(key, nil), sdk.CheckOperation(guard, sdk.Exists(true))}
+	for _, test := range []struct {
+		name       string
+		operations []sdk.Operation
+		response   *flashlightv1.ApplyResponse
+		wantError  bool
+	}{
+		{name: "missing for put", operations: []sdk.Operation{put}, response: &flashlightv1.ApplyResponse{}, wantError: true},
+		{name: "unexpected without put", operations: noPuts, response: &flashlightv1.ApplyResponse{UpdateTime: timestamppb.New(testTime(0))}, wantError: true},
+		{name: "absent without put", operations: noPuts, response: &flashlightv1.ApplyResponse{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+				apply: func(*flashlightv1.ApplyRequest) (*flashlightv1.ApplyResponse, error) {
+					return test.response, nil
+				},
+			})
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+			client := sdk.NewClient(server.Client(), server.URL, connect.WithProtoJSON())
+			updated, err := client.Apply(t.Context(), test.operations...)
+			if updated != nil || (err != nil) != test.wantError {
+				t.Fatalf("Apply = %v, %v, want no update time and error=%t", updated, err, test.wantError)
+			}
+		})
+	}
+}
+
 func TestJSONWritesRejectInvalidObjectsBeforeRPC(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "example"}
-	mask := sdk.DocumentMask{"active"}
+	mask := sdk.DocumentMask{{"active"}}
 	var requests atomic.Int32
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		requests.Add(1)

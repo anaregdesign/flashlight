@@ -159,7 +159,7 @@ func validStoredOperation(op Operation) bool {
 		if op.BackupID != op.ID || op.Index != nil {
 			return false
 		}
-	} else if !validTarget(op.Kind, op.BackupID, op.Index) {
+	} else if validateTarget(op.Kind, op.BackupID, op.Index) != nil {
 		return false
 	}
 	if op.Compaction != nil && (op.Kind != KindCompaction ||

@@ -7,6 +7,7 @@
 package adminv1
 
 import (
+	v1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -160,8 +161,8 @@ const (
 	OperationState_OPERATION_STATE_RUNNING     OperationState = 1
 	OperationState_OPERATION_STATE_SUCCEEDED   OperationState = 2
 	OperationState_OPERATION_STATE_FAILED      OperationState = 3
-	// The process stopped before recording a definitive result. Inspect the
-	// current state of the target before attempting recovery.
+	// A definitive result is unavailable or could not be durably recorded.
+	// Inspect the current state of the target before attempting recovery.
 	OperationState_OPERATION_STATE_INTERRUPTED OperationState = 4
 )
 
@@ -526,8 +527,8 @@ func (x *IndexDefinition) GetFields() []*IndexField {
 
 type IndexField struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          []string               `protobuf:"bytes,1,rep,name=path,proto3" json:"path,omitempty"`
 	Type          IndexFieldType         `protobuf:"varint,2,opt,name=type,proto3,enum=flashlight.admin.v1.IndexFieldType" json:"type,omitempty"`
+	Path          *v1.FieldPath          `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -562,18 +563,18 @@ func (*IndexField) Descriptor() ([]byte, []int) {
 	return file_flashlight_admin_v1_admin_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *IndexField) GetPath() []string {
-	if x != nil {
-		return x.Path
-	}
-	return nil
-}
-
 func (x *IndexField) GetType() IndexFieldType {
 	if x != nil {
 		return x.Type
 	}
 	return IndexFieldType_INDEX_FIELD_TYPE_UNSPECIFIED
+}
+
+func (x *IndexField) GetPath() *v1.FieldPath {
+	if x != nil {
+		return x.Path
+	}
+	return nil
 }
 
 type StartIndexCreationRequest struct {
@@ -1751,7 +1752,7 @@ var File_flashlight_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	"\x1fflashlight/admin/v1/admin.proto\x12\x13flashlight.admin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x18\n" +
+	"\x1fflashlight/admin/v1/admin.proto\x12\x13flashlight.admin.v1\x1a\x1eflashlight/v1/field_path.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x18\n" +
 	"\x16GetServerStatusRequest\"\x9d\x03\n" +
 	"\x17GetServerStatusResponse\x12\x16\n" +
 	"\x06fenced\x18\x01 \x01(\bR\x06fenced\x12.\n" +
@@ -1777,11 +1778,11 @@ const file_flashlight_admin_v1_admin_proto_rawDesc = "" +
 	"collection\x18\x01 \x01(\tR\n" +
 	"collection\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x127\n" +
-	"\x06fields\x18\x03 \x03(\v2\x1f.flashlight.admin.v1.IndexFieldR\x06fields\"Y\n" +
+	"\x06fields\x18\x03 \x03(\v2\x1f.flashlight.admin.v1.IndexFieldR\x06fields\"y\n" +
 	"\n" +
-	"IndexField\x12\x12\n" +
-	"\x04path\x18\x01 \x03(\tR\x04path\x127\n" +
-	"\x04type\x18\x02 \x01(\x0e2#.flashlight.admin.v1.IndexFieldTypeR\x04type\"v\n" +
+	"IndexField\x127\n" +
+	"\x04type\x18\x02 \x01(\x0e2#.flashlight.admin.v1.IndexFieldTypeR\x04type\x12,\n" +
+	"\x04path\x18\x03 \x01(\v2\x18.flashlight.v1.FieldPathR\x04pathJ\x04\b\x01\x10\x02\"v\n" +
 	"\x19StartIndexCreationRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12:\n" +
@@ -1959,58 +1960,60 @@ var file_flashlight_admin_v1_admin_proto_goTypes = []any{
 	(*ListOperationsResponse)(nil),          // 27: flashlight.admin.v1.ListOperationsResponse
 	(*Operation)(nil),                       // 28: flashlight.admin.v1.Operation
 	(*CompactionResult)(nil),                // 29: flashlight.admin.v1.CompactionResult
-	(*timestamppb.Timestamp)(nil),           // 30: google.protobuf.Timestamp
+	(*v1.FieldPath)(nil),                    // 30: flashlight.v1.FieldPath
+	(*timestamppb.Timestamp)(nil),           // 31: google.protobuf.Timestamp
 }
 var file_flashlight_admin_v1_admin_proto_depIdxs = []int32{
 	7,  // 0: flashlight.admin.v1.ListIndexesResponse.indexes:type_name -> flashlight.admin.v1.IndexDefinition
 	8,  // 1: flashlight.admin.v1.IndexDefinition.fields:type_name -> flashlight.admin.v1.IndexField
 	0,  // 2: flashlight.admin.v1.IndexField.type:type_name -> flashlight.admin.v1.IndexFieldType
-	7,  // 3: flashlight.admin.v1.StartIndexCreationRequest.index:type_name -> flashlight.admin.v1.IndexDefinition
-	28, // 4: flashlight.admin.v1.StartIndexCreationResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 5: flashlight.admin.v1.StartIndexRebuildResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 6: flashlight.admin.v1.StartIndexDropResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 7: flashlight.admin.v1.StartBackupResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 8: flashlight.admin.v1.StartBackupVerificationResponse.operation:type_name -> flashlight.admin.v1.Operation
-	21, // 9: flashlight.admin.v1.ListBackupsResponse.backups:type_name -> flashlight.admin.v1.Backup
-	30, // 10: flashlight.admin.v1.Backup.created_at:type_name -> google.protobuf.Timestamp
-	30, // 11: flashlight.admin.v1.Backup.verified_at:type_name -> google.protobuf.Timestamp
-	28, // 12: flashlight.admin.v1.StartCompactionResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 13: flashlight.admin.v1.GetOperationResponse.operation:type_name -> flashlight.admin.v1.Operation
-	28, // 14: flashlight.admin.v1.ListOperationsResponse.operations:type_name -> flashlight.admin.v1.Operation
-	1,  // 15: flashlight.admin.v1.Operation.kind:type_name -> flashlight.admin.v1.OperationKind
-	2,  // 16: flashlight.admin.v1.Operation.state:type_name -> flashlight.admin.v1.OperationState
-	30, // 17: flashlight.admin.v1.Operation.started_at:type_name -> google.protobuf.Timestamp
-	30, // 18: flashlight.admin.v1.Operation.finished_at:type_name -> google.protobuf.Timestamp
-	21, // 19: flashlight.admin.v1.Operation.backup:type_name -> flashlight.admin.v1.Backup
-	29, // 20: flashlight.admin.v1.Operation.compaction:type_name -> flashlight.admin.v1.CompactionResult
-	7,  // 21: flashlight.admin.v1.Operation.index:type_name -> flashlight.admin.v1.IndexDefinition
-	3,  // 22: flashlight.admin.v1.AdminService.GetServerStatus:input_type -> flashlight.admin.v1.GetServerStatusRequest
-	5,  // 23: flashlight.admin.v1.AdminService.ListIndexes:input_type -> flashlight.admin.v1.ListIndexesRequest
-	9,  // 24: flashlight.admin.v1.AdminService.StartIndexCreation:input_type -> flashlight.admin.v1.StartIndexCreationRequest
-	11, // 25: flashlight.admin.v1.AdminService.StartIndexRebuild:input_type -> flashlight.admin.v1.StartIndexRebuildRequest
-	13, // 26: flashlight.admin.v1.AdminService.StartIndexDrop:input_type -> flashlight.admin.v1.StartIndexDropRequest
-	15, // 27: flashlight.admin.v1.AdminService.StartBackup:input_type -> flashlight.admin.v1.StartBackupRequest
-	17, // 28: flashlight.admin.v1.AdminService.StartBackupVerification:input_type -> flashlight.admin.v1.StartBackupVerificationRequest
-	19, // 29: flashlight.admin.v1.AdminService.ListBackups:input_type -> flashlight.admin.v1.ListBackupsRequest
-	22, // 30: flashlight.admin.v1.AdminService.StartCompaction:input_type -> flashlight.admin.v1.StartCompactionRequest
-	24, // 31: flashlight.admin.v1.AdminService.GetOperation:input_type -> flashlight.admin.v1.GetOperationRequest
-	26, // 32: flashlight.admin.v1.AdminService.ListOperations:input_type -> flashlight.admin.v1.ListOperationsRequest
-	4,  // 33: flashlight.admin.v1.AdminService.GetServerStatus:output_type -> flashlight.admin.v1.GetServerStatusResponse
-	6,  // 34: flashlight.admin.v1.AdminService.ListIndexes:output_type -> flashlight.admin.v1.ListIndexesResponse
-	10, // 35: flashlight.admin.v1.AdminService.StartIndexCreation:output_type -> flashlight.admin.v1.StartIndexCreationResponse
-	12, // 36: flashlight.admin.v1.AdminService.StartIndexRebuild:output_type -> flashlight.admin.v1.StartIndexRebuildResponse
-	14, // 37: flashlight.admin.v1.AdminService.StartIndexDrop:output_type -> flashlight.admin.v1.StartIndexDropResponse
-	16, // 38: flashlight.admin.v1.AdminService.StartBackup:output_type -> flashlight.admin.v1.StartBackupResponse
-	18, // 39: flashlight.admin.v1.AdminService.StartBackupVerification:output_type -> flashlight.admin.v1.StartBackupVerificationResponse
-	20, // 40: flashlight.admin.v1.AdminService.ListBackups:output_type -> flashlight.admin.v1.ListBackupsResponse
-	23, // 41: flashlight.admin.v1.AdminService.StartCompaction:output_type -> flashlight.admin.v1.StartCompactionResponse
-	25, // 42: flashlight.admin.v1.AdminService.GetOperation:output_type -> flashlight.admin.v1.GetOperationResponse
-	27, // 43: flashlight.admin.v1.AdminService.ListOperations:output_type -> flashlight.admin.v1.ListOperationsResponse
-	33, // [33:44] is the sub-list for method output_type
-	22, // [22:33] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	30, // 3: flashlight.admin.v1.IndexField.path:type_name -> flashlight.v1.FieldPath
+	7,  // 4: flashlight.admin.v1.StartIndexCreationRequest.index:type_name -> flashlight.admin.v1.IndexDefinition
+	28, // 5: flashlight.admin.v1.StartIndexCreationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 6: flashlight.admin.v1.StartIndexRebuildResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 7: flashlight.admin.v1.StartIndexDropResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 8: flashlight.admin.v1.StartBackupResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 9: flashlight.admin.v1.StartBackupVerificationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	21, // 10: flashlight.admin.v1.ListBackupsResponse.backups:type_name -> flashlight.admin.v1.Backup
+	31, // 11: flashlight.admin.v1.Backup.created_at:type_name -> google.protobuf.Timestamp
+	31, // 12: flashlight.admin.v1.Backup.verified_at:type_name -> google.protobuf.Timestamp
+	28, // 13: flashlight.admin.v1.StartCompactionResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 14: flashlight.admin.v1.GetOperationResponse.operation:type_name -> flashlight.admin.v1.Operation
+	28, // 15: flashlight.admin.v1.ListOperationsResponse.operations:type_name -> flashlight.admin.v1.Operation
+	1,  // 16: flashlight.admin.v1.Operation.kind:type_name -> flashlight.admin.v1.OperationKind
+	2,  // 17: flashlight.admin.v1.Operation.state:type_name -> flashlight.admin.v1.OperationState
+	31, // 18: flashlight.admin.v1.Operation.started_at:type_name -> google.protobuf.Timestamp
+	31, // 19: flashlight.admin.v1.Operation.finished_at:type_name -> google.protobuf.Timestamp
+	21, // 20: flashlight.admin.v1.Operation.backup:type_name -> flashlight.admin.v1.Backup
+	29, // 21: flashlight.admin.v1.Operation.compaction:type_name -> flashlight.admin.v1.CompactionResult
+	7,  // 22: flashlight.admin.v1.Operation.index:type_name -> flashlight.admin.v1.IndexDefinition
+	3,  // 23: flashlight.admin.v1.AdminService.GetServerStatus:input_type -> flashlight.admin.v1.GetServerStatusRequest
+	5,  // 24: flashlight.admin.v1.AdminService.ListIndexes:input_type -> flashlight.admin.v1.ListIndexesRequest
+	9,  // 25: flashlight.admin.v1.AdminService.StartIndexCreation:input_type -> flashlight.admin.v1.StartIndexCreationRequest
+	11, // 26: flashlight.admin.v1.AdminService.StartIndexRebuild:input_type -> flashlight.admin.v1.StartIndexRebuildRequest
+	13, // 27: flashlight.admin.v1.AdminService.StartIndexDrop:input_type -> flashlight.admin.v1.StartIndexDropRequest
+	15, // 28: flashlight.admin.v1.AdminService.StartBackup:input_type -> flashlight.admin.v1.StartBackupRequest
+	17, // 29: flashlight.admin.v1.AdminService.StartBackupVerification:input_type -> flashlight.admin.v1.StartBackupVerificationRequest
+	19, // 30: flashlight.admin.v1.AdminService.ListBackups:input_type -> flashlight.admin.v1.ListBackupsRequest
+	22, // 31: flashlight.admin.v1.AdminService.StartCompaction:input_type -> flashlight.admin.v1.StartCompactionRequest
+	24, // 32: flashlight.admin.v1.AdminService.GetOperation:input_type -> flashlight.admin.v1.GetOperationRequest
+	26, // 33: flashlight.admin.v1.AdminService.ListOperations:input_type -> flashlight.admin.v1.ListOperationsRequest
+	4,  // 34: flashlight.admin.v1.AdminService.GetServerStatus:output_type -> flashlight.admin.v1.GetServerStatusResponse
+	6,  // 35: flashlight.admin.v1.AdminService.ListIndexes:output_type -> flashlight.admin.v1.ListIndexesResponse
+	10, // 36: flashlight.admin.v1.AdminService.StartIndexCreation:output_type -> flashlight.admin.v1.StartIndexCreationResponse
+	12, // 37: flashlight.admin.v1.AdminService.StartIndexRebuild:output_type -> flashlight.admin.v1.StartIndexRebuildResponse
+	14, // 38: flashlight.admin.v1.AdminService.StartIndexDrop:output_type -> flashlight.admin.v1.StartIndexDropResponse
+	16, // 39: flashlight.admin.v1.AdminService.StartBackup:output_type -> flashlight.admin.v1.StartBackupResponse
+	18, // 40: flashlight.admin.v1.AdminService.StartBackupVerification:output_type -> flashlight.admin.v1.StartBackupVerificationResponse
+	20, // 41: flashlight.admin.v1.AdminService.ListBackups:output_type -> flashlight.admin.v1.ListBackupsResponse
+	23, // 42: flashlight.admin.v1.AdminService.StartCompaction:output_type -> flashlight.admin.v1.StartCompactionResponse
+	25, // 43: flashlight.admin.v1.AdminService.GetOperation:output_type -> flashlight.admin.v1.GetOperationResponse
+	27, // 44: flashlight.admin.v1.AdminService.ListOperations:output_type -> flashlight.admin.v1.ListOperationsResponse
+	34, // [34:45] is the sub-list for method output_type
+	23, // [23:34] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_admin_v1_admin_proto_init() }

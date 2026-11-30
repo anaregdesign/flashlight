@@ -29,7 +29,7 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	service := document.NewService(store)
 	key := fixtureKey("one")
 	const oldBody = `{"status":"pending","created":1}`
-	oldUpdateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(oldBody)})[0]
+	oldUpdateTime := *mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: missingDocumentCondition(), Body: documenttest.Object(oldBody)})
 	status := store.AdminStatus()
 	if status.Fenced || status.AvailableBytes == 0 || status.SelectedDataBytes == 0 {
 		t.Fatalf("AdminStatus = %+v", status)
@@ -48,7 +48,7 @@ func TestAdminMaintenanceOnOpenStore(t *testing.T) {
 	}
 
 	const newBody = `{"status":"completed","created":2}`
-	newUpdateTime := mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: matchingUpdateTime(oldUpdateTime), Body: documenttest.Object(newBody)})[0]
+	newUpdateTime := *mustApply(t, service, document.Operation{Key: key, Kind: document.Put, Precondition: matchingUpdateTime(oldUpdateTime), Body: documenttest.Object(newBody)})
 	if _, err := store.Compact(ctx); err != nil {
 		t.Fatal(err)
 	}

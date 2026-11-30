@@ -207,7 +207,7 @@ func (s *Store) readSnapshot(ctx context.Context) (*tarp.TypedSnapshot[[]byte, *
 	return snapshot, nil
 }
 
-func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]document.UpdateTime, error) {
+func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*document.UpdateTime, error) {
 	if s.Fenced() {
 		return nil, document.ErrUnavailable
 	}
@@ -225,8 +225,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	// encodings but must publish in one Tarp commit.
 	var batch tarp.WriteBatch
 	var pendingErr error
-	var batchUpdateTime document.UpdateTime
-	updateTimes := make([]document.UpdateTime, 0, len(operations))
+	var batchUpdateTime *document.UpdateTime
 	for _, op := range operations {
 		key := storageKey(op.Key)
 		current, err := s.readDocument(ctx, op.Key, key)
@@ -266,30 +265,30 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 			batch.Delete(key)
 			continue
 		}
-		if len(updateTimes) == 0 {
-			batchUpdateTime, err = s.nextUpdateTime()
+		if batchUpdateTime == nil {
+			updateTime, err := s.nextUpdateTime()
 			if err != nil {
 				return nil, err
 			}
+			batchUpdateTime = &updateTime
 		}
 		if !exists {
-			createTime = batchUpdateTime
+			createTime = *batchUpdateTime
 		}
-		record, err := encode(op.Key, createTime, batchUpdateTime, newBody)
+		record, err := encode(op.Key, createTime, *batchUpdateTime, newBody)
 		if err != nil {
 			return nil, err
 		}
 		batch.Put(key, record)
-		updateTimes = append(updateTimes, batchUpdateTime)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if batch.Len() == 0 {
-		return updateTimes, nil
+		return batchUpdateTime, nil
 	}
-	if len(updateTimes) > 0 {
-		batch.Put(updateTimeKey, encodeUpdateTime(batchUpdateTime))
+	if batchUpdateTime != nil {
+		batch.Put(updateTimeKey, encodeUpdateTime(*batchUpdateTime))
 	}
 
 	commitStarted := time.Now()
@@ -315,13 +314,13 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) ([]d
 	}
 	switch outcome {
 	case tarp.Committed:
-		if len(updateTimes) > 0 {
-			s.lastUpdateTime = batchUpdateTime
+		if batchUpdateTime != nil {
+			s.lastUpdateTime = *batchUpdateTime
 		}
 		if pendingErr != nil {
 			s.pendingIndex.err = pendingErr
 		}
-		return updateTimes, nil
+		return batchUpdateTime, nil
 	case tarp.Unknown:
 		return nil, document.ErrUnknownCommit
 	default:

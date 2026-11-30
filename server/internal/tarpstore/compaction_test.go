@@ -43,23 +43,23 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	})
 	t.Cleanup(stop)
 	client := flashlightv1connect.NewDocumentServiceClient(server.Client(), server.URL)
-	apply := func(operations ...*flashlightv1.Operation) []*timestamppb.Timestamp {
+	apply := func(operations ...*flashlightv1.Operation) *timestamppb.Timestamp {
 		t.Helper()
-		response, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: operations}))
+		response, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Batch: operations}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return response.Msg.GetUpdateTimes()
+		return response.Msg.GetUpdateTime()
 	}
 
 	const stableBody = ` {"number":9007199254740993,"state":"ready"} `
 	stableKey := &flashlightv1.DocumentKey{Collection: "records", Id: "stable"}
 	initial := store.Stats()
-	stableUpdateTime := apply(putAbsent(stableKey, stableBody))[0]
+	stableUpdateTime := apply(putAbsent(stableKey, stableBody))
 	largeBody := `{"expires_at":"2026-12-01T00:00:00Z","state":"pending","payload":"` + strings.Repeat("p", 240<<10) + `"}`
 	const perBatch = 8
 	keys := make([]*flashlightv1.DocumentKey, 32)
-	seedUpdateTimes := make([]*timestamppb.Timestamp, 0, len(keys))
+	seedUpdateTimes := make([]*timestamppb.Timestamp, 0, len(keys)/perBatch)
 	for start := 0; start < len(keys); start += perBatch {
 		operations := make([]*flashlightv1.Operation, perBatch)
 		for j := range operations {
@@ -67,7 +67,7 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 			keys[i] = &flashlightv1.DocumentKey{Collection: "jobs", Id: fmt.Sprintf("job-%02d", i)}
 			operations[j] = putAbsent(keys[i], largeBody)
 		}
-		seedUpdateTimes = append(seedUpdateTimes, apply(operations...)...)
+		seedUpdateTimes = append(seedUpdateTimes, apply(operations...))
 	}
 	firstSegment := store.Stats()
 	if firstSegment.SelectedSegments != initial.SelectedSegments {
@@ -91,28 +91,27 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	}
 
 	const replacedBody = ` {"state":"completed","expires_at":"2026-12-01T00:00:00Z"} `
-	updatedUpdateTimes := make([]*timestamppb.Timestamp, 0, len(keys)/2)
+	updatedUpdateTimes := make([]*timestamppb.Timestamp, 0, len(keys)/perBatch)
 	for start := 0; start < len(keys); start += perBatch {
 		operations := make([]*flashlightv1.Operation, perBatch)
 		for j := range operations {
 			i := start + j
 			if i%2 == 0 {
-				operations[j] = putIfUpdateTime(keys[i], replacedBody, seedUpdateTimes[i])
+				operations[j] = putIfUpdateTime(keys[i], replacedBody, seedUpdateTimes[i/perBatch])
 			} else {
 				operations[j] = &flashlightv1.Operation{
-					Key: keys[i],
-					Change: &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{
-						CurrentDocument: rpcUpdateTimeCondition(seedUpdateTimes[i]),
-					}},
+					Key:             keys[i],
+					CurrentDocument: rpcUpdateTimeCondition(seedUpdateTimes[i/perBatch]),
+					Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
 				}
 			}
 		}
-		updatedUpdateTimes = append(updatedUpdateTimes, apply(operations...)...)
+		updatedUpdateTimes = append(updatedUpdateTimes, apply(operations...))
 		checkCompactionDocument(t, ctx, client, stableKey, stableBody, stableUpdateTime)
 	}
 	waitForCleaner(t, ctx, store, func(stats tarp.Stats, activity tarp.AutoCompactionStatus) bool {
 		checkCompactionDocument(t, ctx, client, stableKey, stableBody, stableUpdateTime)
-		_, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Operations: []*flashlightv1.Operation{
+		_, err := client.Apply(ctx, connect.NewRequest(&flashlightv1.ApplyRequest{Batch: []*flashlightv1.Operation{
 			putIfUpdateTime(keys[0], replacedBody, seedUpdateTimes[0]),
 		}}))
 		if connect.CodeOf(err) != connect.CodeAborted {
@@ -137,14 +136,14 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	}
 	for i := range keys {
 		if i%2 == 0 {
-			checkCompactionDocument(t, ctx, client, keys[i], replacedBody, updatedUpdateTimes[i/2])
+			checkCompactionDocument(t, ctx, client, keys[i], replacedBody, updatedUpdateTimes[i/perBatch])
 		} else if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: keys[i]})); connect.CodeOf(err) != connect.CodeNotFound {
 			t.Fatalf("Get deleted job after reclamation = %v, want not found", err)
 		}
 	}
 	// The update time copied by the cleaner must still admit a matching Put.
 	const finalBody = `{"kind":"closed"}`
-	finalUpdateTime := apply(putIfUpdateTime(stableKey, finalBody, stableUpdateTime))[0]
+	finalUpdateTime := apply(putIfUpdateTime(stableKey, finalBody, stableUpdateTime))
 	stop()
 
 	reopened, err := options.OpenExistingWithObserver(ctx, dir, nil)
@@ -162,7 +161,7 @@ func TestAutomaticCompactionWithConnectChurn(t *testing.T) {
 	checkCompactionDocument(t, ctx, client, stableKey, finalBody, finalUpdateTime)
 	for i := range keys {
 		if i%2 == 0 {
-			checkCompactionDocument(t, ctx, client, keys[i], replacedBody, updatedUpdateTimes[i/2])
+			checkCompactionDocument(t, ctx, client, keys[i], replacedBody, updatedUpdateTimes[i/perBatch])
 		} else if _, err := client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: keys[i]})); connect.CodeOf(err) != connect.CodeNotFound {
 			t.Fatalf("Get deleted job after reopen = %v, want not found", err)
 		}
@@ -186,11 +185,9 @@ func compactionMetric(t *testing.T, scrape, name string) float64 {
 
 func putIfUpdateTime(key *flashlightv1.DocumentKey, body string, updateTime *timestamppb.Timestamp) *flashlightv1.Operation {
 	return &flashlightv1.Operation{
-		Key: key,
-		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
-			CurrentDocument: rpcUpdateTimeCondition(updateTime),
-			Body:            documenttest.Object(body),
-		}},
+		Key:             key,
+		CurrentDocument: rpcUpdateTimeCondition(updateTime),
+		Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: documenttest.Object(body)}},
 	}
 }
 
