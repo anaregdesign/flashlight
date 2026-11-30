@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   pull_request:
     branches: [main]
   push:
@@ -11,6 +12,7 @@ permissions:
 
 env:
   GOTOOLCHAIN: local
+  GOWORK: 'off'
 
 jobs:
   verify:
@@ -27,7 +29,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            pb/go.sum
 
       - name: Set up Buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
@@ -46,9 +50,17 @@ jobs:
             exit 1
           fi
 
-      - name: Check Go module and code
+      - name: Check server module
         run: |
           go mod tidy -diff
           go vet ./...
           go test -race ./...
+          go build ./...
+
+      - name: Check standalone Protobuf module
+        working-directory: pb
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          go test ./...
           go build ./...
