@@ -6,9 +6,9 @@ import (
 	"net/http"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/flashlight/internal/document"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
 type handler struct {

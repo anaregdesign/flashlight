@@ -80,7 +80,7 @@ Use the Go standard library for application logic and operations. The direct run
 | Document model and application use cases | Express keys, documents, revisions, and conditional write semantics in Go. Define the storage interface where the use cases consume it. |
 | ConnectRPC adapter | Convert between Protobuf and Go types, enforce transport limits, and map application errors to Connect status codes. |
 | Tarp adapter | Encode storage keys, read committed snapshots, and validate and commit writes while holding the write lock. |
-| `cmd/flashlight` | Assemble dependencies, parse configuration, and run the service and offline maintenance commands. |
+| `server/cmd/flashlight` | Assemble dependencies, parse configuration, and run the service and offline maintenance commands. |
 
 Keep dependency direction toward the application core. The application types and storage interface use Go types independent of generated Protobuf types and Tarp.
 

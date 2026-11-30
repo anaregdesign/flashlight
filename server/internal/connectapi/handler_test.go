@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/flashlight/internal/connectapi"
-	"github.com/anaregdesign/flashlight/internal/document"
-	"github.com/anaregdesign/flashlight/internal/tarpstore"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/server/internal/connectapi"
+	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
 func TestConditionalWriteAndReopen(t *testing.T) {

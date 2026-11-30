@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anaregdesign/flashlight/internal/connectapi"
-	"github.com/anaregdesign/flashlight/internal/document"
-	"github.com/anaregdesign/flashlight/internal/tarpstore"
+	"github.com/anaregdesign/flashlight/server/internal/connectapi"
+	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
 func main() {

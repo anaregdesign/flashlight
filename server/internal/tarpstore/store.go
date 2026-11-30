@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/anaregdesign/flashlight/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/tarp"
 )
 
