@@ -1,6 +1,6 @@
-# Flashlight workload measurements, 2026-12-01
+# Historical workload measurements, 2026-12-01 (Tarp)
 
-[Benchmark implementation and findings tracker](https://github.com/anaregdesign/flashlight/issues/60) · [Runner instructions](../../benchmarks/README.md)
+These measurements used an instrumented Tarp build, not a Hitch baseline. [Benchmark implementation and findings tracker](https://github.com/anaregdesign/flashlight/issues/60) · [Current Hitch runner](../../benchmarks/README.md)
 
 ## Environment and method
 
@@ -31,7 +31,9 @@ The two point-mixed runs had the same request mix, including single-document pat
 
 The Query response shapes returned 25 documents per page, read 25 documents per page, and examined 26 index entries per page. The indexed updates submitted 3.69–3.75 records per successful patch, including document, secondary-index, and update-time records. The List workload decoded 1.02 candidates per returned row. The mean HTTP-to-handler time difference was 3.11 ms for the original full Query profile and 5.94 ms for List. Changing gzip negotiation for full Query responses reduced that difference to 0.66 ms while holding the returned shape and per-page index work constant. The control used local transport and these payloads. Compressed bytes and latency on constrained network links were outside these runs.
 
-## Reproduction
+## Historical workload arguments
+
+The commands below record the inputs for the instrumented working tree, not a clean revision by themselves. The [subsequently committed runner](https://github.com/anaregdesign/flashlight/blob/82c520342022794c8fe32c0f529ee2d8ccefbffa/benchmarks/workloads.sh) is a reference for that methodology; a run with it is a new measurement.
 
 Run the cases sequentially with the same Server image and default runner limits. Each command below uses `-duration 24s -warmup 4s`.
 

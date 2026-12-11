@@ -8,7 +8,7 @@ To import an unreleased SDK from a separate Go module, add its module and the Fl
 go work init /path/to/consumer /path/to/flashlight/pb /path/to/flashlight/sdk
 ```
 
-## Start the Server and build the expiry index
+## Start the Server with an expiry index
 
 To test a source checkout, build and tag its image locally.
 
@@ -17,46 +17,43 @@ image=flashlight:local
 docker build --tag "$image" .
 ```
 
-For a fresh database, initialize the volume and start the Server with Admin RPCs enabled. Create the index over Admin RPC while the Server is running. Store `expiry_ms` as an `integer_value` in Unix milliseconds. [Secondary index semantics](query.md#create-and-maintain-an-index)
+Provision a [Hitch cluster](configuration.md#hitch-connection) with advertised origins reachable from the Docker network you will use (`hitch-network` below). Reserve a fresh, empty Keyspace. Write the following to `hitch.env`, replacing the Keyspace and seed origins with the deployment's values:
+
+```dotenv
+FLASHLIGHT_HITCH_KEYSPACE=authrecords
+FLASHLIGHT_HITCH_SEEDS=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
+FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
+FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/coordinator.pem
+FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/coordinator-key.pem
+```
+
+Mount the coordinator certificate, key, and Store CA from `./hitch-tls`. Declare the expiry index when initializing. Store `expiry_ms` as an `integer_value` in Unix milliseconds. See [secondary index semantics](query.md#declare-indexes-at-initialization).
 
 ```sh
-docker volume create flashlight-data
-
 docker run --rm --entrypoint /usr/local/bin/flashlight-init \
-  --mount type=volume,source=flashlight-data,target=/data \
+  --network hitch-network --env-file hitch.env \
+  --mount "type=bind,source=$(pwd)/hitch-tls,target=/hitch-tls,readonly" \
+  --env 'FLASHLIGHT_INDEXES=[{"collection":"auth_records","name":"by_expiry","fields":[{"path":["expiry_ms"],"type":"int64"}]}]' \
   "$image"
 ```
 
-Place the server certificate, server key, and client CA bundle in `./tls`. The server certificate must cover `localhost` for the example endpoint. Issue separate client certificates and keys for the configured service and Admin operator URIs. Give container UID `65532` read access to its mounted TLS files. Use the mTLS HTTP client from the Go SDK example for `https://localhost:8080`. [Mutual TLS setup](mutual-tls.md#go-sdk)
+Place the server certificate, server key, and client CA bundle in `./tls`. The server certificate must cover `localhost` for the example endpoint. Issue a Document certificate for the service URI, private to the application. Give container UID `65532` read access to the mounted files. Use the [mTLS HTTP client](mutual-tls.md#go-sdk) for `https://localhost:8080`.
 
 ```sh
 docker run -d --name flashlight \
+  --network hitch-network --env-file hitch.env \
   --publish 127.0.0.1:8080:8080 \
-  --mount type=volume,source=flashlight-data,target=/data \
-  --mount type=volume,source=flashlight-admin,target=/admin \
+  --mount "type=bind,source=$(pwd)/hitch-tls,target=/hitch-tls,readonly" \
   --mount "type=bind,source=$(pwd)/tls,target=/tls,readonly" \
   --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
   --env FLASHLIGHT_TLS_CERT_FILE=/tls/server.pem \
   --env FLASHLIGHT_TLS_KEY_FILE=/tls/server-key.pem \
   --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/client-ca.pem \
   --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://example.internal/services/auth"]' \
-  --env 'FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS=["spiffe://example.internal/admin/operator"]' \
-  --env FLASHLIGHT_ADMIN_DIR=/admin \
   "$image"
 ```
 
-From a shell with the `admin_rpc` function and operator credentials, start the index job and wait for `GetOperation` to report `OPERATION_STATE_SUCCEEDED`. Use an independent archive mount for production backup. [Admin RPC examples](admin.md#inspect-the-service-and-run-maintenance)
-
-```sh
-response=$(admin_rpc StartIndexCreation '{
-  "requestId":"create-auth-expiry-v1",
-  "index":{"collection":"auth_records","name":"by_expiry","fields":[
-    {"path":{"segments":["expiry_ms"]},"type":"INDEX_FIELD_TYPE_INT64"}
-  ]}
-}')
-operation_id=$(printf '%s\n' "$response" | jq -er '.operation.id')
-admin_rpc GetOperation "$(jq -nc --arg id "$operation_id" '{operationId: $id}')"
-```
+The Server opens the existing manifest and index. No local data volume or separate index build is needed.
 
 ## Write and patch with JSON
 
@@ -83,7 +80,7 @@ The SDK converts integer literals to signed 64-bit values when they fit, then to
 
 ## Query and apply update-time checks
 
-Read one bounded page of records with `expiry_ms` strictly below the supplied cutoff. For additional pages, use `NextPageToken` with the same index and cutoff. The application enforces expiration and uses each result's `UpdateTime` when deleting a record. [Query ranges and pagination](query.md#run-a-query)
+Read one bounded page of records with `expiry_ms` strictly below the supplied cutoff. For additional pages, use `NextPageToken` with the same index and cutoff until the token is empty, even when a page is short. The application enforces expiration and uses each result's `UpdateTime` when deleting a record. [Query ranges and pagination](query.md#run-a-query)
 
 ```go
 package example
@@ -107,7 +104,7 @@ func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64
 }
 ```
 
-Use `client.BatchGet` to read the account, OAuth client, and grant from one snapshot. A result with a nil `Document` represents a missing key. After validating their state, guard the account and client while consuming the grant and inserting the new token record. Supply distinct keys and a JSON object string for the token body.
+Use `client.BatchGet` to read the account, OAuth client, and grant; the observations need not come from one snapshot. A result with a nil `Document` represents a missing key. After validating their state, guard all three observations while consuming the grant and inserting the new token record. A successful guarded Apply validates the observations together. Supply distinct keys and a JSON object string for the token body.
 
 ```go
 package example
@@ -138,9 +135,9 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 
 ## Run an optimistic transaction
 
-Use `client.RunTransaction` when writes depend on the current state of up to 32 distinct, known keys. Each attempt reads those keys from one snapshot, and the encoded read must fit the 4 MiB response limit. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle errors from the first two before returning their operations. The SDK guards every key in the same atomic `Apply`, including keys the callback only reads. A callback that returns no writes completes using the snapshot alone.
+Use `client.RunTransaction` when a decision depends on the state of up to 32 distinct, known keys. The initial `BatchGet` can read different committed cuts, and the encoded reply must fit the 4 MiB response limit. The callback receives the results in key order and can return one write per declared key. Build writes using `PutOperation`, `PatchOperation`, or `DeleteOperation`, and handle errors from the first two. The SDK validates every observation together in one atomic `Apply`. This also applies when the callback returns no writes: checks are submitted for all keys. For missing keys, the check validates current absence, not that no intervening create and delete occurred. Transactions do not support range reads or prevent phantoms.
 
-The callback can run up to five times if another writer changes a guarded key. Keep it free of external side effects. A callback error or an uncertain commit result ends the transaction. The returned update time is shared by every Put, and the return value is `nil` if no Put was committed.
+The callback can run up to five times after definite stale observations. Keep it free of external side effects, and do not treat unvalidated observations or a callback error as a successful read-only transaction. An uncertain commit ends the transaction; reconcile before resubmitting. The [Hitch transaction budget](database-design.md#storage-engine-boundary) also applies. The returned update time is shared by every Put, and the return value is `nil` if no Put committed on success.
 
 For a known group of contended keys, create a shared limiter with `sdk.NewTransactionLimiter(client, maxConcurrent)` and call its `RunTransaction` method from goroutines that target the group. Each transaction holds a slot until completion, and the original context deadline includes the wait for a slot and any retries. Allocate separate limiters for unrelated key groups. Each limiter coordinates transactions that use its instance in the same process. Keep the callback independent of other transactions through the same limiter.
 

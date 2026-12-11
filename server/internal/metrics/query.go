@@ -12,15 +12,15 @@ func newQueryMetrics(registry prometheus.Registerer) queryMetrics {
 	m := queryMetrics{
 		entries: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "flashlight_query_index_entries_examined_total",
-			Help: "Secondary index entries examined by Query, including lookahead.",
+			Help: "Covering index rows returned by Hitch for a Query page.",
 		}),
 		documents: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "flashlight_query_documents_read_total",
-			Help: "Document read attempts during Query.",
+			Help: "Covering Document rows decoded during Query.",
 		}),
 		bytes: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "flashlight_query_document_bytes_read_total",
-			Help: "Encoded document bytes delivered by Tarp to the Query document codec before decoding or projection.",
+			Help: "Encoded covering Document bytes decoded during Query before projection.",
 		}),
 	}
 	registry.MustRegister(m.entries, m.documents, m.bytes)

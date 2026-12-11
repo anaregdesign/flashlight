@@ -13,9 +13,7 @@ WORKDIR /src/server
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=/src/go.work
-RUN mkdir -p /rootfs/data /rootfs/admin /rootfs/usr/local/bin \
-    && chmod 0700 /rootfs/data /rootfs/admin \
-    && chown 65532:65532 /rootfs/data /rootfs/admin \
+RUN mkdir -p /rootfs/usr/local/bin \
     && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/ ./cmd/...
 
 # Include notices for Go and the modules linked into the shipped binaries.
@@ -36,9 +34,9 @@ RUN set -eu; \
 
 FROM scratch
 COPY --from=build /rootfs/ /
+LABEL io.github.anaregdesign.flashlight.backend="hitch-sdk"
 
-ENV FLASHLIGHT_DATA_DIR=/data/db \
-    FLASHLIGHT_LISTEN_ADDR=127.0.0.1:8080 \
+ENV FLASHLIGHT_LISTEN_ADDR=127.0.0.1:8080 \
     FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT=5s \
     FLASHLIGHT_HTTP_READ_TIMEOUT=15s \
     FLASHLIGHT_HTTP_WRITE_TIMEOUT=30s \
@@ -47,10 +45,7 @@ ENV FLASHLIGHT_DATA_DIR=/data/db \
     FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT=10s \
     FLASHLIGHT_HTTP_MAX_IN_FLIGHT=32 \
     FLASHLIGHT_HTTP_MAX_HEADER_BYTES=1048576 \
-    FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES=134217728 \
-    FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES=134217728 \
-    FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES=268435456 \
-    FLASHLIGHT_TARP_READ_FILE_HANDLES=256
+    FLASHLIGHT_HITCH_OPERATION_TIMEOUT=10s
 
 USER 65532:65532
 EXPOSE 8080

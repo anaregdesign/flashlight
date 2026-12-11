@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,14 +12,15 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
-func testServerHandler(t *testing.T, store *tarpstore.Store, telemetry *metrics.Metrics) http.Handler {
+func testServerHandler(t *testing.T, store *hitchstore.Store, telemetry *metrics.Metrics) http.Handler {
 	t.Helper()
-	settings, err := config.LoadServer(dbTestEnv("unused"))
+	settings, err := config.LoadServer(testEnv(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,19 +32,20 @@ func testServerHandler(t *testing.T, store *tarpstore.Store, telemetry *metrics.
 	return server.Handler(serverRoutes(store, telemetry))
 }
 
-func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
+func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	telemetry := metrics.New()
-	dir := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, dir)
-	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, telemetry)
+	space := hitchtest.New()
+	if err := hitchstore.Initialize(t.Context(), space, []document.IndexDefinition{{
+		Collection: "private-collection",
+		Name:       "by_status",
+		Fields:     []document.IndexField{{Path: []string{"status"}, Type: document.StringField}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := hitchstore.Open(t.Context(), space, telemetry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	mux := testServerHandler(t, store, telemetry)
 
 	request := func(method, path, body string, status int) string {
@@ -96,24 +97,12 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 			`flashlight_batch_get_keys_total{kind="duplicate"} 2`,
 			`flashlight_batch_get_keys_total{kind="found"} 2`,
 			`flashlight_batch_get_keys_total{kind="missing"} 2`,
-			`flashlight_storage_read_work_total{operation="BatchGet"} 2`,
 			"flashlight_apply_batch_operations_sum 2",
 			"flashlight_list_documents_returned_sum 1",
-			"flashlight_storage_apply_lock_wait_seconds_count 2",
 			"flashlight_storage_commit_duration_seconds_count 1",
-			"flashlight_storage_commit_requests_sum 1",
-			`flashlight_storage_apply_group_stops_total{reason="queue_empty"} 2`,
-			`flashlight_storage_phase_duration_seconds_count{operation="Apply",phase="previous_document_read"} 2`,
-			`flashlight_storage_phase_duration_seconds_count{operation="Apply",phase="index_changes"} 2`,
-			`flashlight_storage_phase_duration_seconds_count{operation="Apply",phase="record_encode"} 2`,
-			`flashlight_storage_phase_duration_seconds_count{operation="Apply",phase="pack_commit"} 1`,
 			`flashlight_storage_commit_outcomes_total{outcome="committed"} 1`,
 			`flashlight_storage_commit_outcomes_total{outcome="unknown"} 0`,
-			"tarp_live_keys 2",
-			"tarp_apply_commits_total 1",
-			`tarp_commit_phase_duration_seconds_count{outcome="committed",path="append",phase="data_sync"} 1`,
-			"tarp_applied_records_total 2",
-			"tarp_compaction_last_error 0",
+			"flashlight_hitch_keyspace_ready 1",
 		} {
 			if !slices.Contains(lines, want) {
 				t.Errorf("scrape missing %q", want)
@@ -121,20 +110,10 @@ func TestMetricsExposeRPCAndTarpActivity(t *testing.T) {
 		}
 	}
 
-	if err := store.CreateIndex(t.Context(), document.IndexDefinition{
-		Collection: "private-collection",
-		Name:       "by_status",
-		Fields:     []document.IndexField{{Path: []string{"status"}, Type: document.StringField}},
-	}); err != nil {
-		t.Fatal(err)
-	}
 	request(http.MethodPost, flashlightv1connect.DocumentServiceQueryProcedure, `{"collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
 	scrape := strings.Split(request(http.MethodGet, "/metrics", "", http.StatusOK), "\n")
 	for _, want := range []string{
 		"flashlight_query_documents_returned_sum 1",
-		`flashlight_storage_phase_duration_seconds_count{operation="Query",phase="value_fetch"} 1`,
-		`flashlight_storage_phase_duration_seconds_count{operation="Query",phase="document_decode"} 1`,
-		`flashlight_storage_phase_duration_seconds_count{operation="Query",phase="document_validate"} 1`,
 	} {
 		if !slices.Contains(scrape, want) {
 			t.Errorf("scrape missing %q", want)

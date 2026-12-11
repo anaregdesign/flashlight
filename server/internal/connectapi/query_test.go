@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,8 +18,17 @@ import (
 
 func TestCompoundQueryContract(t *testing.T) {
 	const collection = "orders"
-	dir := filepath.Join(t.TempDir(), "db")
-	store := initializeTestStore(t, dir)
+	stringField, int64Field := document.StringField, document.Int64Field
+	store := newTestStore(t,
+		document.IndexDefinition{Collection: collection, Name: "compound", Fields: []document.IndexField{
+			{Path: []string{"status"}, Type: stringField},
+			{Path: []string{"opened"}, Type: int64Field},
+			{Path: []string{"reference"}, Type: stringField},
+		}},
+		document.IndexDefinition{Collection: collection, Name: "opened", Fields: []document.IndexField{{Path: []string{"opened"}, Type: int64Field}}},
+		document.IndexDefinition{Collection: collection, Name: "nested", Fields: []document.IndexField{{Path: []string{"customer", "country"}, Type: stringField}}},
+		document.IndexDefinition{Collection: collection, Name: "dotted", Fields: []document.IndexField{{Path: []string{"customer.country"}, Type: stringField}}},
+	)
 	client := testClient(store)
 	items := []struct{ id, body string }{
 		{"a", `{"status":"active","opened":9007199254740992,"reference":"a","customer":{"country":"FR"},"customer.country":"DE"}`},
@@ -42,21 +50,6 @@ func TestCompoundQueryContract(t *testing.T) {
 		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: item.id}, item.body))
 	}
 	apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: "other", Id: "outside"}, items[0].body))
-	stringField, int64Field := document.StringField, document.Int64Field
-	for _, index := range []document.IndexDefinition{
-		{Collection: collection, Name: "compound", Fields: []document.IndexField{
-			{Path: []string{"status"}, Type: stringField},
-			{Path: []string{"opened"}, Type: int64Field},
-			{Path: []string{"reference"}, Type: stringField},
-		}},
-		{Collection: collection, Name: "opened", Fields: []document.IndexField{{Path: []string{"opened"}, Type: int64Field}}},
-		{Collection: collection, Name: "nested", Fields: []document.IndexField{{Path: []string{"customer", "country"}, Type: stringField}}},
-		{Collection: collection, Name: "dotted", Fields: []document.IndexField{{Path: []string{"customer.country"}, Type: stringField}}},
-	} {
-		if err := store.CreateIndex(t.Context(), index); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, wire := range []struct {
 		name    string
 		options []connect.ClientOption
@@ -162,21 +155,14 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	if err != nil || len(body) != document.MaxBodyBytes {
 		t.Fatalf("fixture length %d, err %v", len(body), err)
 	}
-	dir := filepath.Join(t.TempDir(), "db")
-	store := initializeTestStore(t, dir)
-	id := func(i int) string { return fmt.Sprintf("%02d%s", i, strings.Repeat("d", document.MaxIDBytes-2)) }
-	client := testClient(store)
-	for i := range 2 {
-		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: id(i)}, string(body)))
-	}
 	fields := make([]document.IndexField, 0, 4)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		fields = append(fields, document.IndexField{Path: []string{name}, Type: document.StringField})
 	}
-	if err := store.CreateIndex(t.Context(), document.IndexDefinition{Collection: collection, Name: index, Fields: fields}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 2; i < count; i++ {
+	store := newTestStore(t, document.IndexDefinition{Collection: collection, Name: index, Fields: fields})
+	id := func(i int) string { return fmt.Sprintf("%02d%s", i, strings.Repeat("d", document.MaxIDBytes-2)) }
+	client := testClient(store)
+	for i := range count {
 		apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: collection, Id: id(i)}, string(body)))
 	}
 	for _, wire := range []struct {

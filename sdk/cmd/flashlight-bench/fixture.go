@@ -6,14 +6,9 @@ import (
 	"io"
 	"math/rand/v2"
 	"strconv"
-	"time"
 
-	"connectrpc.com/connect"
-	adminv1 "github.com/anaregdesign/flashlight/pb/flashlight/admin/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/admin/v1/adminv1connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -39,9 +34,16 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Client, stderr i
 		return fmt.Errorf("fixture collection %s already contains documents; use a fresh collection or -skip-setup for a matching fixture", c.collection)
 	}
 	if c.indexed() {
-		fmt.Fprintf(stderr, "preparing index %s on %s\n", queryIndex, c.collection)
-		if err := ensureIndex(ctx, c); err != nil {
-			return fmt.Errorf("prepare index %s: %w", queryIndex, err)
+		_, err := client.Query(ctx, sdk.Query{
+			Collection: sdk.Collection(c.collection), Index: queryIndex,
+			EqualPrefix: []*flashlightv1.Scalar{{Value: &flashlightv1.Scalar_StringValue{StringValue: tenant(0)}}},
+			NextRange: &flashlightv1.Range{Lower: &flashlightv1.Scalar{
+				Value: &flashlightv1.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch}},
+			}},
+			PageSize: 1,
+		})
+		if err != nil {
+			return fmt.Errorf("check bootstrap index %s: %w", queryIndex, err)
 		}
 	}
 	fmt.Fprintf(stderr, "seeding %d documents in %s\n", c.documents, c.collection)
@@ -70,64 +72,6 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Client, stderr i
 		offset = end
 	}
 	return nil
-}
-
-func ensureIndex(ctx context.Context, c options) error {
-	httpClient, err := newHTTPClient(c, c.adminCert, c.adminKey)
-	if err != nil {
-		return err
-	}
-	defer httpClient.CloseIdleConnections()
-	admin := adminv1connect.NewAdminServiceClient(httpClient, c.endpoint)
-	definition := &adminv1.IndexDefinition{
-		Collection: c.collection,
-		Name:       queryIndex,
-		Fields: []*adminv1.IndexField{
-			{Path: &flashlightv1.FieldPath{Segments: []string{"tenant"}}, Type: adminv1.IndexFieldType_INDEX_FIELD_TYPE_STRING},
-			{Path: &flashlightv1.FieldPath{Segments: []string{"updated_at"}}, Type: adminv1.IndexFieldType_INDEX_FIELD_TYPE_TIMESTAMP},
-		},
-	}
-	indexes, err := admin.ListIndexes(ctx, connect.NewRequest(&adminv1.ListIndexesRequest{Collection: c.collection, PageSize: 100}))
-	if err != nil {
-		return err
-	}
-	for _, index := range indexes.Msg.GetIndexes() {
-		if index.GetName() == queryIndex {
-			if !proto.Equal(index, definition) {
-				return fmt.Errorf("existing index %s has a different definition", queryIndex)
-			}
-			return nil
-		}
-	}
-	started, err := admin.StartIndexCreation(ctx, connect.NewRequest(&adminv1.StartIndexCreationRequest{
-		RequestId: "bench-create-" + strconv.FormatInt(time.Now().UnixNano(), 36),
-		Index:     definition,
-	}))
-	if err != nil {
-		return err
-	}
-	operation := started.Msg.GetOperation()
-	poll := time.NewTicker(100 * time.Millisecond)
-	defer poll.Stop()
-	for {
-		switch operation.GetState() {
-		case adminv1.OperationState_OPERATION_STATE_SUCCEEDED:
-			return nil
-		case adminv1.OperationState_OPERATION_STATE_RUNNING:
-		default:
-			return fmt.Errorf("index operation %q ended in %s (%s)", operation.GetId(), operation.GetState(), operation.GetErrorCode())
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-poll.C:
-		}
-		next, err := admin.GetOperation(ctx, connect.NewRequest(&adminv1.GetOperationRequest{OperationId: operation.GetId()}))
-		if err != nil {
-			return err
-		}
-		operation = next.Msg.GetOperation()
-	}
 }
 
 func (c options) documentKey(number int) sdk.Key {

@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 )
 
 func main() {
@@ -15,9 +17,17 @@ func main() {
 }
 
 func run(ctx context.Context, lookup config.Lookup) error {
-	database, err := config.LoadDatabase(lookup)
+	database, indexes, err := config.LoadInitializer(lookup)
 	if err != nil {
 		return err
 	}
-	return database.Options.Initialize(ctx, database.DataDir)
+	client, space, err := command.OpenHitch(database)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	if err := hitchstore.Initialize(ctx, space, indexes); err != nil {
+		return fmt.Errorf("initialize Flashlight keyspace: %w", err)
+	}
+	return nil
 }

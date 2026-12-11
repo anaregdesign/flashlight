@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 func lookup(values map[string]string) Lookup {
@@ -17,21 +17,32 @@ func lookup(values map[string]string) Lookup {
 	}
 }
 
+func databaseEnv() map[string]string {
+	return map[string]string{
+		"FLASHLIGHT_HITCH_KEYSPACE":  "flashlight",
+		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
+		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
+		"FLASHLIGHT_HITCH_CERT_FILE": "/hitch/client.pem",
+		"FLASHLIGHT_HITCH_KEY_FILE":  "/hitch/client.key",
+	}
+}
+
+func testDatabase(timeout time.Duration) Database {
+	return Database{
+		Keyspace: "flashlight", OperationTimeout: timeout,
+		CAFile: "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
+		Seeds: []hitch.SeedStore{{StoreID: 1, Origin: "https://one:8443"}, {StoreID: 2, Origin: "https://two:8443"},
+			{StoreID: 3, Origin: "https://[::1]:8443"}},
+	}
+}
+
 func TestLoadServerDefaults(t *testing.T) {
-	got, err := LoadServer(lookup(map[string]string{"FLASHLIGHT_DATA_DIR": "/srv/db"}))
+	got, err := LoadServer(lookup(databaseEnv()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Server{
-		Database: Database{
-			DataDir: "/srv/db",
-			Options: tarpstore.Options{
-				BTreeMemoryBudgetBytes: 128 << 20,
-				ValueCacheBudgetBytes:  128 << 20,
-				TargetSegmentBytes:     256 << 20,
-				ReadFileHandles:        256,
-			},
-		},
+		Database: testDatabase(10 * time.Second),
 		HTTP: httpserver.Config{
 			Address: "127.0.0.1:8080", ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
@@ -45,42 +56,33 @@ func TestLoadServerDefaults(t *testing.T) {
 }
 
 func TestLoadServerOverrides(t *testing.T) {
-	values := map[string]string{
-		"FLASHLIGHT_DATA_DIR":                       "/srv/db with spaces",
-		"FLASHLIGHT_LISTEN_ADDR":                    "[::1]:9876",
-		"FLASHLIGHT_TLS_CERT_FILE":                  "/tls/cert.pem",
-		"FLASHLIGHT_TLS_KEY_FILE":                   "/tls/key.pem",
-		"FLASHLIGHT_TLS_CLIENT_CA_FILE":             "/tls/ca.pem",
-		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS":       `["spiffe://apps/api,primary","spiffe://apps/worker"]`,
-		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":        `[]`,
-		"FLASHLIGHT_TLS_PROBE_CLIENT_URIS":          `["spiffe://apps/probe"]`,
-		"FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT":       "750ms",
-		"FLASHLIGHT_HTTP_READ_TIMEOUT":              "2s",
-		"FLASHLIGHT_HTTP_WRITE_TIMEOUT":             "3s",
-		"FLASHLIGHT_HTTP_IDLE_TIMEOUT":              "4s",
-		"FLASHLIGHT_HTTP_REQUEST_TIMEOUT":           "5s",
-		"FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT":          "6s",
-		"FLASHLIGHT_HTTP_MAX_IN_FLIGHT":             "08",
-		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES":          "8192",
-		"FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES": "1048576",
-		"FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES":  "2097152",
-		"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES":      "16777216",
-		"FLASHLIGHT_TARP_READ_FILE_HANDLES":         "12",
+	values := databaseEnv()
+	for name, value := range map[string]string{
+		"FLASHLIGHT_LISTEN_ADDR":              "[::1]:9876",
+		"FLASHLIGHT_TLS_CERT_FILE":            "/tls/cert.pem",
+		"FLASHLIGHT_TLS_KEY_FILE":             "/tls/key.pem",
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       "/tls/ca.pem",
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["spiffe://apps/api,primary","spiffe://apps/worker"]`,
+		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":  `[]`,
+		"FLASHLIGHT_TLS_PROBE_CLIENT_URIS":    `["spiffe://apps/probe"]`,
+		"FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT": "750ms",
+		"FLASHLIGHT_HTTP_READ_TIMEOUT":        "2s",
+		"FLASHLIGHT_HTTP_WRITE_TIMEOUT":       "3s",
+		"FLASHLIGHT_HTTP_IDLE_TIMEOUT":        "4s",
+		"FLASHLIGHT_HTTP_REQUEST_TIMEOUT":     "5s",
+		"FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT":    "6s",
+		"FLASHLIGHT_HTTP_MAX_IN_FLIGHT":       "08",
+		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES":    "8192",
+		"FLASHLIGHT_HITCH_OPERATION_TIMEOUT":  "8s",
+	} {
+		values[name] = value
 	}
 	got, err := LoadServer(lookup(values))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Server{
-		Database: Database{
-			DataDir: "/srv/db with spaces",
-			Options: tarpstore.Options{
-				BTreeMemoryBudgetBytes: 1 << 20,
-				ValueCacheBudgetBytes:  2 << 20,
-				TargetSegmentBytes:     16 << 20,
-				ReadFileHandles:        12,
-			},
-		},
+		Database: testDatabase(8 * time.Second),
 		HTTP: httpserver.Config{
 			Address: "[::1]:9876", TLSCertFile: "/tls/cert.pem", TLSKeyFile: "/tls/key.pem", ClientCAFile: "/tls/ca.pem",
 			DocumentClientURIs: []string{"spiffe://apps/api,primary", "spiffe://apps/worker"}, MetricsClientURIs: []string{},
@@ -95,22 +97,35 @@ func TestLoadServerOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadServerRejectsTargetSegmentBelowMinimum(t *testing.T) {
-	_, err := LoadServer(lookup(map[string]string{
-		"FLASHLIGHT_DATA_DIR":                  "/srv/db",
-		"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES": "16777215",
-	}))
-	if err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES:") || !strings.Contains(err.Error(), "16777216") {
-		t.Fatalf("target segment below minimum: %v", err)
+func TestLoadInitializer(t *testing.T) {
+	values := databaseEnv()
+	values["FLASHLIGHT_INDEXES"] = `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]`
+	_, got, err := LoadInitializer(lookup(values))
+	if err != nil || len(got) != 1 || got[0].Name != "by_status" {
+		t.Fatalf("initializer catalog = %+v, %v", got, err)
+	}
+	values["FLASHLIGHT_INDEXES"] = `null`
+	if _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_INDEXES") {
+		t.Fatalf("initializer accepted a non-array catalog: %v", err)
 	}
 }
 
 func TestLoadServerRejectsInvalidSettings(t *testing.T) {
-	if _, err := LoadServer(lookup(nil)); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_DATA_DIR is required") {
-		t.Fatalf("missing database directory = %v", err)
+	for name := range databaseEnv() {
+		values := databaseEnv()
+		delete(values, name)
+		if _, err := LoadServer(lookup(values)); err == nil || !strings.Contains(err.Error(), name+" is required") {
+			t.Fatalf("missing %s: %v", name, err)
+		}
 	}
 	for _, tc := range []struct{ name, input string }{
-		{"FLASHLIGHT_DATA_DIR", " "},
+		{"FLASHLIGHT_HITCH_KEYSPACE", " "},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://two:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=http://one:8443,2=https://two:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,1=https://two:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://one:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://name:secret@one:8443,2=https://two:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_OPERATION_TIMEOUT", "0s"},
 		{"FLASHLIGHT_TLS_CLIENT_CA_FILE", ""},
 		{"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS", "null"},
 		{"FLASHLIGHT_TLS_METRICS_CLIENT_URIS", `["spiffe://apps/metric"] []`},
@@ -119,16 +134,12 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 		{"FLASHLIGHT_HTTP_WRITE_TIMEOUT", "999999999999999h"},
 		{"FLASHLIGHT_HTTP_MAX_IN_FLIGHT", "+5"},
 		{"FLASHLIGHT_HTTP_MAX_HEADER_BYTES", "2147483648"},
-		{"FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES", "1MiB"},
-		{"FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES", "1048575"},
-		{"FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES", "9223372036854775808"},
-		{"FLASHLIGHT_TARP_READ_FILE_HANDLES", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			values := map[string]string{"FLASHLIGHT_DATA_DIR": "/srv/db"}
+			values := databaseEnv()
 			values[tc.name] = tc.input
 			_, err := LoadServer(lookup(values))
-			if err == nil || !strings.HasPrefix(err.Error(), tc.name+": ") {
+			if err == nil || !strings.HasPrefix(err.Error(), tc.name+": ") || strings.Contains(err.Error(), "secret") {
 				t.Fatalf("invalid input error = %v", err)
 			}
 		})

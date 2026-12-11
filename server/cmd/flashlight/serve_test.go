@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,48 +25,44 @@ import (
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
+	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
-func TestServeReleasesDirectoryOnBindFailure(t *testing.T) {
+func TestServeClosesStorageOnBindFailure(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
 
-	dir := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, dir)
-	lookup := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": dir, "FLASHLIGHT_LISTEN_ADDR": listener.Addr().String()})
-	if err := serve(t.Context(), lookup, net.Listen); !errors.Is(err, syscall.EADDRINUSE) {
+	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": listener.Addr().String()})
+	closed := false
+	if err := serve(t.Context(), lookup, net.Listen, testOpener(t, func() { closed = true })); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("serve with occupied listener = %v, want address in use", err)
 	}
-	assertDirectoryReleased(t, dir)
+	if !closed {
+		t.Fatal("storage client was not closed on bind failure")
+	}
 }
 
 func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "db")
-	lookup := testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": dir, "FLASHLIGHT_LISTEN_ADDR": "0.0.0.0:0"})
+	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": "0.0.0.0:0"})
 	err := serve(t.Context(), lookup, func(string, string) (net.Listener, error) {
 		t.Error("serve tried to bind a plaintext listener outside loopback")
 		return nil, errors.New("unexpected listen call")
-	})
+	}, failOnDatabaseOpen(t))
 	if err == nil || !strings.Contains(err.Error(), "outside loopback requires TLS") {
 		t.Fatalf("serve with a plaintext listener outside loopback returned %v", err)
-	}
-	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("stat database after rejected configuration returned %v, want not exist", err)
 	}
 }
 
 func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	root := t.TempDir()
-	dir := filepath.Join(root, "db")
-	initTestDatabase(t, dir)
 	certFile := filepath.Join(root, "missing-cert.pem")
 	keyFile := filepath.Join(root, "missing-key.pem")
 	lookup := testEnv(map[string]string{
-		"FLASHLIGHT_DATA_DIR":      dir,
 		"FLASHLIGHT_LISTEN_ADDR":   "127.0.0.1:0",
 		"FLASHLIGHT_TLS_CERT_FILE": certFile,
 		"FLASHLIGHT_TLS_KEY_FILE":  keyFile,
@@ -77,12 +72,11 @@ func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	err := serve(ctx, lookup, func(string, string) (net.Listener, error) {
 		t.Error("server attempted to listen before loading its certificate")
 		return nil, errors.New("unexpected listen call")
-	})
+	}, failOnDatabaseOpen(t))
 	var pathErr *os.PathError
 	if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Path != certFile {
 		t.Fatalf("serve with a missing certificate returned %v, want missing %s", err, certFile)
 	}
-	assertDirectoryReleased(t, dir)
 }
 
 func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
@@ -102,13 +96,9 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	defer listener.Close()
 	address := listener.Addr().String()
 
-	dir := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, dir)
 	values := map[string]string{
-		"FLASHLIGHT_DATA_DIR":                      dir,
-		"FLASHLIGHT_LISTEN_ADDR":                   address,
-		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES":         "1024",
-		"FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES": "3145728",
+		"FLASHLIGHT_LISTEN_ADDR":           address,
+		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES": "1024",
 	}
 	httpClient := &http.Client{Timeout: 500 * time.Millisecond}
 	if scheme == "https" {
@@ -124,10 +114,12 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
+	closed := false
+	open := testOpener(t, func() { closed = true })
 	go func() {
 		done <- serve(ctx, testEnv(values), func(string, string) (net.Listener, error) {
 			return listener, nil
-		})
+		}, open)
 	}()
 	stop := sync.OnceValue(func() error {
 		cancel()
@@ -191,13 +183,8 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `flashlight_storage_fenced 0`) {
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `flashlight_hitch_keyspace_ready 1`) {
 		t.Fatalf("assembled metrics endpoint returned HTTP %d without healthy storage gauge", response.StatusCode)
-	}
-	_, cacheSample, _ := strings.Cut(string(body), "\ntarp_cache_limit_bytes ")
-	cacheValue, _, _ := strings.Cut(cacheSample, "\n")
-	if budget, err := strconv.ParseFloat(cacheValue, 64); err != nil || budget != 3<<20 {
-		t.Fatalf("cache budget sample = %q, want %d bytes", cacheValue, 3<<20)
 	}
 	if scheme == "https" && response.ProtoMajor != 2 {
 		t.Fatalf("TLS connection used %s, want HTTP/2", response.Proto)
@@ -222,7 +209,9 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	if err := stop(); err != nil {
 		t.Fatal(err)
 	}
-	assertDirectoryReleased(t, dir)
+	if !closed {
+		t.Fatal("storage client was not closed after HTTP shutdown")
+	}
 }
 
 func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *x509.CertPool) {
@@ -266,52 +255,52 @@ func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *
 	return certFile, keyFile, rootCAs
 }
 
-func assertDirectoryReleased(t *testing.T, dir string) {
+func testOpener(t *testing.T, closeStore func()) func(context.Context, config.Database, *metrics.Metrics) (database, func(), error) {
 	t.Helper()
-	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, nil)
-	if err != nil {
-		t.Fatalf("reopen directory after server shutdown: %v", err)
+	space := hitchtest.New()
+	if err := hitchstore.Initialize(t.Context(), space, nil); err != nil {
+		t.Fatalf("initialize keyspace: %v", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
+	return func(ctx context.Context, _ config.Database, observer *metrics.Metrics) (database, func(), error) {
+		store, err := hitchstore.Open(ctx, space, observer)
+		return store, closeStore, err
 	}
 }
 
-func initTestDatabase(t *testing.T, dir string) {
+func failOnDatabaseOpen(t *testing.T) func(context.Context, config.Database, *metrics.Metrics) (database, func(), error) {
 	t.Helper()
-	if err := (tarpstore.Options{}).Initialize(t.Context(), dir); err != nil {
-		t.Fatalf("initialize database: %v", err)
+	return func(context.Context, config.Database, *metrics.Metrics) (database, func(), error) {
+		t.Error("attempted to open database with invalid listener configuration")
+		return nil, nil, errors.New("unexpected database open")
 	}
 }
 
 func testEnv(values map[string]string) config.Lookup {
+	defaults := map[string]string{
+		"FLASHLIGHT_HITCH_KEYSPACE":  "test",
+		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://three:8443",
+		"FLASHLIGHT_HITCH_CA_FILE":   "/unused/ca.pem",
+		"FLASHLIGHT_HITCH_CERT_FILE": "/unused/coordinator.pem",
+		"FLASHLIGHT_HITCH_KEY_FILE":  "/unused/coordinator.key",
+	}
 	return func(name string) (string, bool) {
 		value, ok := values[name]
+		if !ok {
+			value, ok = defaults[name]
+		}
 		return value, ok
 	}
 }
 
-func dbTestEnv(dir string) config.Lookup {
-	return testEnv(map[string]string{"FLASHLIGHT_DATA_DIR": dir})
-}
-
 func TestServeRejectsUninitializedDatabase(t *testing.T) {
-	for _, empty := range []bool{false, true} {
-		dir := filepath.Join(t.TempDir(), "db")
-		if empty {
-			if err := os.Mkdir(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		err := serve(t.Context(), dbTestEnv(dir), func(string, string) (net.Listener, error) {
-			t.Error("server attempted to listen on an uninitialized database")
-			return nil, errors.New("unexpected listen call")
-		})
-		if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("open uninitialized database, empty=%v: %v", empty, err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "LOCK")); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("stat LOCK after refusal, empty=%v: %v", empty, err)
-		}
+	err := serve(t.Context(), testEnv(nil), func(string, string) (net.Listener, error) {
+		t.Error("server attempted to listen on an uninitialized keyspace")
+		return nil, errors.New("unexpected listen call")
+	}, func(ctx context.Context, _ config.Database, observer *metrics.Metrics) (database, func(), error) {
+		store, err := hitchstore.Open(ctx, hitchtest.New(), observer)
+		return store, nil, err
+	})
+	if !errors.Is(err, hitchstore.ErrUninitialized) {
+		t.Fatalf("open uninitialized database: %v", err)
 	}
 }

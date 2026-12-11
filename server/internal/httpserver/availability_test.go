@@ -162,18 +162,17 @@ func TestHTTP1OverloadReturnsWithoutWaitingForAnUnreadBody(t *testing.T) {
 	}
 }
 
-func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
+func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	var draining, storageFenced atomic.Bool
-	fence := make(chan struct{})
+	var draining, storageUnready atomic.Bool
 	entered, release, shuttingDown := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	ready := readiness(storageFenced.Load, &draining)
+	ready := readiness(storageUnready.Load, &draining)
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", ready)
 	mux.HandleFunc("POST /apply", func(w http.ResponseWriter, request *http.Request) {
@@ -186,20 +185,25 @@ func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
 	server.RegisterOnShutdown(func() { close(shuttingDown) })
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+	stopping, stop := context.WithCancel(ctx)
+	defer stop()
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- runHTTP(ctx, server, func() error { return server.Serve(listener) }, &draining, fence, time.Second)
+		stopped <- runHTTP(stopping, server, func() error { return server.Serve(listener) }, &draining, time.Second)
 	}()
 	client := &http.Client{Timeout: 2 * time.Second}
 	defer client.CloseIdleConnections()
 	url := "http://" + listener.Addr().String()
-	response, err := client.Get(url + "/readyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("initial readiness = %d", response.StatusCode)
+	for _, status := range []int{204, 503, 204} {
+		storageUnready.Store(status == 503)
+		response, err := client.Get(url + "/readyz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != status {
+			t.Fatalf("readiness = %d, want %d", response.StatusCode, status)
+		}
 	}
 	result := make(chan error, 1)
 	go func() {
@@ -217,12 +221,11 @@ func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("request never reached the Server")
 	}
-	storageFenced.Store(true)
-	close(fence)
+	stop()
 	select {
 	case <-shuttingDown:
 	case <-ctx.Done():
-		t.Fatal("terminal fence did not trigger Server shutdown")
+		t.Fatal("cancellation did not trigger Server shutdown")
 	}
 	recorder := httptest.NewRecorder()
 	ready.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
@@ -240,7 +243,7 @@ func TestFenceDrainsAdmittedRequestBeforeRestart(t *testing.T) {
 	}
 	select {
 	case err := <-stopped:
-		if !errors.Is(err, ErrStorageFenced) {
+		if err != nil {
 			t.Fatalf("supervisor exit = %v", err)
 		}
 	case <-ctx.Done():

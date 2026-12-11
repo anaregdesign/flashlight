@@ -27,23 +27,19 @@ func TestDocumentMasksAndBatchGet(t *testing.T) {
 		{name: "ProtoJSON", opts: []connect.ClientOption{connect.WithProtoJSON()}},
 	} {
 		t.Run(wire.name, func(t *testing.T) {
-			store := newTestStore(t)
+			long := strings.Repeat("!", document.MaxFieldPathBytes)
+			store := newTestStore(t, document.IndexDefinition{
+				Collection: "orders", Name: "by_long",
+				Fields: []document.IndexField{{Path: []string{long}, Type: document.StringField}},
+			})
 			client := testClient(store, wire.opts...)
 			ctx := t.Context()
 			key := &pb.DocumentKey{Collection: "orders", Id: "a"}
 			missing := &pb.DocumentKey{Collection: "orders", Id: "missing"}
-			long := strings.Repeat("!", document.MaxFieldPathBytes)
 			body := fmt.Sprintf(`{"status":"ready","contact":{"city":"Osaka","zip":"123"},"literal.key":true,"__name__":"literal",%q:"long"}`, long)
 			created := apply(t, client, putIfAbsent(key, body))
 			wantedFields := fmt.Sprintf(`{"contact":{"city":"Osaka"},"literal.key":true,"__name__":"literal",%q:"long"}`, long)
 			mask := fieldMask([]string{"contact", "city"}, []string{"literal.key"}, []string{"__name__"}, []string{long})
-			if err := store.CreateIndex(ctx, document.IndexDefinition{
-				Collection: "orders", Name: "by_long",
-				Fields: []document.IndexField{{Path: []string{long}, Type: document.StringField}},
-			}); err != nil {
-				t.Fatal(err)
-			}
-
 			for _, read := range []struct {
 				name     string
 				document func(*pb.DocumentMask) *pb.Document

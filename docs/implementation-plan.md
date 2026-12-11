@@ -1,14 +1,13 @@
-# Flashlight Single-Node Plan
+# Implementation and verification
 
-The [database specification](database-design.md) defines the contract. Track the work and its acceptance criteria in GitHub Issues.
+Flashlight owns the public document API, immutable index catalog, and construction of guarded mutations. Hitch owns the ordered replicated Keyspace and transaction execution. The [database specification](database-design.md) defines the implemented contract. The previous embedded database plan is [historical](https://github.com/anaregdesign/flashlight/blob/d1a33cab2274818f10c3373005e9687fa648fb77/docs/implementation-plan.md), not a maintenance runbook for Hitch deployments.
 
-**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Verify the current API, SDK, and storage design against the acceptance criteria for that release.
+| Area | Verification |
+| --- | --- |
+| API and typed values | Go tests cover field masks, conditional batches, typed values, authorization, contention, and error mapping. Buf lint, format, and regeneration protect the wire schema and bindings. |
+| Atomicity, budget, index rows, and time | The [Lean model](database-design.md#5-formal-model-and-verification) proves invariants at the storage boundary. Go regressions exercise exact encoding limits, mixed reads, covering updates, and uncertain commits. |
+| Live storage | `scripts/check-hitch.sh` uses the shipped commands and three pinned Hitch Stores. It exercises cross-shard operations, short pages, refusal to initialize a populated namespace, readiness recovery, and durable reopen. CI runs it on pull requests; the release workflow runs it against the published image. |
+| Recovery procedure | Follow the [restore drill](operations.md#restore-drill-and-cutover) in an isolated environment before depending on a new deployment for recovery. A process restart test does not certify backup, restore, or disaster recovery. |
+| Performance | Use [paired workload captures](../benchmarks/README.md#paired-runs) for regressions and report actual measurements with provenance. The [historical reports](benchmarks/) characterize Tarp, not Hitch. |
 
-| Order | Issue | Verification |
-| --- | --- | --- |
-| 1 | [Document API and SDK](https://github.com/anaregdesign/flashlight/issues/8) | Verify typed reads, JSON `Put` and `Patch` in the SDK, and atomic `Apply` over Connect. |
-| 2 | [Uncertain commits and restart](https://github.com/anaregdesign/flashlight/issues/9) | Verify that an unhealthy handle is fenced and acknowledged batches survive process termination. |
-| 3 | [Backup, verification, and restore](https://github.com/anaregdesign/flashlight/issues/10) | Restore a verified backup into a new directory and verify the recovered state. |
-| 4 | [Automatic compaction](https://github.com/anaregdesign/flashlight/issues/11) | Verify automatic reclamation under churn and data survival through full compaction. |
-| 5 | [Constructor injection](https://github.com/anaregdesign/flashlight/issues/15) | Exercise the assembled service over Connect and verify it releases storage on startup errors and shutdown. |
-| 6 | [Online maintenance and recovery commands](https://github.com/anaregdesign/flashlight/issues/38) | Verify Admin jobs against a serving database and exercise the dedicated tools from the released image. |
+Track changes and limitations in [Flashlight Issues](https://github.com/anaregdesign/flashlight/issues). Keep source-level verification with the changed contract. For an engine capability or performance gap, follow the [storage boundary](database-design.md#storage-engine-boundary).

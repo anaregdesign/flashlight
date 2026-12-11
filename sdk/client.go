@@ -34,8 +34,8 @@ func (c *Client) Get(ctx context.Context, key Key, masks ...DocumentMask) (Docum
 	return fromProtoDocument(response.Msg.GetDocument())
 }
 
-// BatchGet reads documents from one snapshot in request order. Missing keys
-// have a result with a nil Document. An optional mask applies to all results.
+// BatchGet reads documents in request order, with no common snapshot across
+// all results. Missing keys have a nil Document. A mask applies to all results.
 func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask) ([]BatchGetResult, error) {
 	mask, err := readMask(masks)
 	if err != nil {
@@ -67,7 +67,8 @@ func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask
 	return results, nil
 }
 
-// List returns a page of documents in ID order. A zero page size uses the server default.
+// List returns a page of documents in ID order. Follow NextPageToken even on
+// short pages; successive pages do not share a snapshot. Zero uses the default page size.
 // An optional mask applies to every document in the page.
 func (c *Client) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
 	mask, err := readMask(masks)
@@ -95,6 +96,7 @@ func readMask(masks []DocumentMask) (*flashlightv1.DocumentMask, error) {
 }
 
 // Query reads one page of documents matching the named index predicate.
+// Follow NextPageToken even on short pages; successive pages do not share a snapshot.
 func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
 	request, err := query.toProto()
 	if err != nil {

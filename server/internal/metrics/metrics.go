@@ -9,7 +9,6 @@ import (
 	"connectrpc.com/connect"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
-	"github.com/anaregdesign/tarp"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -32,14 +31,11 @@ type Metrics struct {
 	applyBatch     prometheus.Histogram
 	listSize       prometheus.Histogram
 	querySize      prometheus.Histogram
-	applyWait      prometheus.Histogram
 	commitDuration prometheus.Histogram
-	commitRequests prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
+	hitchReady     prometheus.Gauge
 	admission      *prometheus.CounterVec
-	storageWrite   storageWriteMetrics
 	query          queryMetrics
-	storage        storageMetrics
 }
 
 func New() *Metrics {
@@ -73,40 +69,32 @@ func New() *Metrics {
 			Help:    "Number of documents in each successful Query response.",
 			Buckets: pageDocumentsBuckets,
 		}),
-		applyWait: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:    "flashlight_storage_apply_lock_wait_seconds",
-			Help:    "Time spent acquiring the store lock for Apply, in seconds.",
-			Buckets: latencyBuckets,
-		}),
 		commitDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "flashlight_storage_commit_duration_seconds",
-			Help:    "Time spent applying a batch to Tarp, in seconds.",
+			Help:    "Time spent applying a conditional transaction through the Hitch SDK, in seconds.",
 			Buckets: latencyBuckets,
-		}),
-		commitRequests: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:    "flashlight_storage_commit_requests",
-			Help:    "Number of logical Apply requests submitted in each Tarp commit attempt.",
-			Buckets: []float64{1, 2, 3, 4, 5, 6, 7, 8},
 		}),
 		commitOutcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_storage_commit_outcomes_total",
-			Help: "Tarp batch apply attempts by commit outcome.",
+			Help: "Hitch SDK Apply attempts by commit outcome.",
 		}, []string{"outcome"}),
+		hitchReady: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "flashlight_hitch_keyspace_ready",
+			Help: "Whether the last authenticated read of the Hitch keyspace manifest succeeded.",
+		}),
 		admission: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_rpc_admission_rejections_total",
 			Help: "Document requests rejected before decoding by reason.",
 		}, []string{"reason"}),
 	}
-	m.storageWrite = newStorageWriteMetrics(m.registry)
 	m.batchGet = newBatchGetMetrics(m.registry)
 	m.query = newQueryMetrics(m.registry)
-	m.storage = newStorageMetrics(m.registry)
 	m.transport = newTransportMetrics(m.registry)
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize, m.querySize,
-		m.applyWait, m.commitDuration, m.commitRequests, m.commitOutcomes, m.admission,
+		m.commitDuration, m.commitOutcomes, m.hitchReady, m.admission,
 	)
 	for _, procedure := range documentProcedures {
 		method := methodName(procedure)
@@ -114,8 +102,8 @@ func New() *Metrics {
 		m.duration.WithLabelValues(method)
 		m.inFlight.WithLabelValues(method)
 	}
-	for _, outcome := range []tarp.Outcome{tarp.Committed, tarp.NotApplied, tarp.Unknown} {
-		m.commitOutcomes.WithLabelValues(commitOutcome(outcome))
+	for _, outcome := range []string{"committed", "not_applied", "unknown"} {
+		m.commitOutcomes.WithLabelValues(outcome)
 	}
 	for _, reason := range []string{"overloaded", "draining", "body_limit"} {
 		m.admission.WithLabelValues(reason)
@@ -163,28 +151,20 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 	})
 }
 
-func (m *Metrics) ObserveApplyWait(wait time.Duration) {
-	m.applyWait.Observe(wait.Seconds())
-}
-
 func (m *Metrics) ObserveAdmissionRejection(reason string) {
 	m.admission.WithLabelValues(reason).Inc()
 }
 
-func (m *Metrics) ObserveCommit(duration time.Duration, outcome tarp.Outcome, requests int) {
+func (m *Metrics) ObserveHitchCommit(duration time.Duration, outcome string) {
 	m.commitDuration.Observe(duration.Seconds())
-	m.commitRequests.Observe(float64(requests))
-	m.commitOutcomes.WithLabelValues(commitOutcome(outcome)).Inc()
+	m.commitOutcomes.WithLabelValues(outcome).Inc()
 }
 
-func commitOutcome(outcome tarp.Outcome) string {
-	switch outcome {
-	case tarp.Committed:
-		return "committed"
-	case tarp.NotApplied:
-		return "not_applied"
-	default:
-		return "unknown"
+func (m *Metrics) ObserveHitchReady(ready bool) {
+	if ready {
+		m.hitchReady.Set(1)
+	} else {
+		m.hitchReady.Set(0)
 	}
 }
 

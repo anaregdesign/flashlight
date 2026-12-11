@@ -78,7 +78,8 @@ message BatchGetRequest {
 }
 
 message BatchGetResponse {
-  // Results appear in request order, including missing keys.
+  // Results appear in request order, including duplicate and missing keys.
+  // Results may come from different committed reads, not a common snapshot.
   repeated BatchGetResult results = 1;
 }
 
@@ -108,6 +109,7 @@ message ListRequest {
 message ListResponse {
   // Documents appear in ascending byte order by ID.
   repeated Document documents = 1;
+  // Continue if nonempty, even on a short page. Pages do not share a snapshot.
   string next_page_token = 2;
 }
 
@@ -152,6 +154,7 @@ message Range {
 message QueryResponse {
   // Documents appear in ascending index tuple order, with IDs breaking ties.
   repeated Document documents = 1;
+  // Continue if nonempty, even on a short page. Pages do not share a snapshot.
   string next_page_token = 2;
 }
 
@@ -161,6 +164,7 @@ message ApplyRequest {
 
   // Checks and mutations are evaluated against the same committed state.
   // All operations succeed or none are applied. Each key may appear once.
+  // Batches that cannot fit one Hitch transaction are rejected before submission.
   repeated Operation batch = 2;
 }
 

@@ -1,0 +1,6 @@
+name = "flashlight"
+defaultTargets = ["Flashlight"]
+
+[[lean_lib]]
+name = "Flashlight"
+leanOptions = { warningAsError = true }

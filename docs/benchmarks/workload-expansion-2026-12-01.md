@@ -1,4 +1,6 @@
-# Flashlight workload expansion, December 1, 2026
+# Historical workload expansion, December 1, 2026 (Tarp)
+
+These are Tarp measurements, not a Hitch baseline. Use the [current runner](../../benchmarks/README.md) for new Hitch captures.
 
 The benchmark suite adds BatchGet enrichment with stale and repeated references, bounded indexed exports with a nested field mask, and rolling retention with an atomic create and delete. Collection scans use one-row and 25-row pages. The controls also cover unique BatchGet keys, serial retention, full indexed export, and overlapping inventory transactions.
 
@@ -6,7 +8,7 @@ The benchmark suite adds BatchGet enrichment with stale and repeated references,
 
 Docker Desktop ran Linux arm64 containers with four Server CPUs and two SDK CPUs. Each run used a fresh database, an HTTP admission limit of 32, a 128 MiB Tarp value cache, and a 256 MiB DATA segment target. The Server images used Tarp `v0.17.1-0.20261130154712-89a7fc326201`. The comparison used the same Linux SDK executable, three seconds of warmup, and ten seconds of measured load per run. Run durations include the drain of requests already in progress.
 
-The initial instrumented baseline was `b37d955`. The matched comparison used that baseline and Server candidate `41f3d2a`. The uninstrumented `70490e8` pilot identified the List lookahead. The runner records image IDs, the SDK SHA-256, each profile's arguments, scrape health, and the before and after samples. [Reproduction commands](../../benchmarks/README.md#paired-runs)
+The matched comparison used instrumented baseline [`b37d955`](https://github.com/anaregdesign/flashlight/tree/b37d955f789cae2bd1af652f7137525ba569e7c6) and Server candidate [`41f3d2a`](https://github.com/anaregdesign/flashlight/tree/41f3d2a2397949b8cbdfec5bb56788f1d7ef8ba1). The uninstrumented `70490e8` pilot identified the List lookahead. The [original matrix runner](https://github.com/anaregdesign/flashlight/blob/41f3d2a2397949b8cbdfec5bb56788f1d7ef8ba1/benchmarks/workload_matrix.py) records image IDs, the SDK SHA-256, each profile's arguments, scrape health, and the before and after samples.
 
 ## What the metrics measure
 
