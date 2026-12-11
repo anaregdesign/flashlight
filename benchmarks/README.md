@@ -51,7 +51,7 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 
 ## Paired runs
 
-Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially with one SDK binary built from the runner checkout and initializes a fresh database for every run. It pins Server images by ID and records the run order in `matrix.json`.
+Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially and initializes a fresh database for every run. SDK builds use the same runner checkout and Go build cache; pair validation checks that the resulting executable hashes agree. It pins Server images by ID and records the run order in `matrix.json`.
 
 Build images from clean Hitch-backed checkouts and label each with the full source SHA. The Dockerfile supplies `io.github.anaregdesign.flashlight.backend=hitch-sdk`; the label alone does not make an older image comparable. Run the matrix from a clean checkout, using explicit paths to the intended baseline and candidate checkouts. This example compares both images on repeated and unique BatchGet references.
 
@@ -77,7 +77,7 @@ python3 benchmarks/workload_matrix.py "$output" \
 python3 benchmarks/summarize_workloads.py "$output" > "$output/summary.md"
 ```
 
-Omit `--candidate` to measure one image. Without `--profile`, the matrix runs all named profiles. The defaults are one repetition, 16 seconds of measured load, and four seconds of warmup. With two images, the matrix alternates their order across profiles and repetitions. Use `--client` to supply a prebuilt SDK benchmark executable. CPU, admission, storage, and Prometheus environment overrides apply to every run in the matrix.
+Omit `--candidate` to measure one image. Without `--profile`, the matrix runs all named profiles. The defaults are one repetition, 16 seconds of measured load, and four seconds of warmup. With two images, the matrix alternates their order across profiles and repetitions. Use `--client` to supply a prebuilt SDK executable with clean Go VCS metadata. Runner-managed builds record their Git state directly, including in linked worktrees where Go does not embed VCS stamps. CPU, admission, storage, and Prometheus environment overrides apply to every run in the matrix.
 
 Compare the same profile across images to assess a code change. Compare matched profiles on one image to isolate the workload setting. The matched controls cover duplicate versus unique enrichment keys, one versus 25 rows per collection-scan page, projected versus full indexed export, and one versus eight retention workers.
 

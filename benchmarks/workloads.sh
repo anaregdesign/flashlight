@@ -127,19 +127,32 @@ mkdir -m 755 "$work/bin" "$work/gate"
     printf 'hitch_image_ref=%s\nhitch_store_cpus=%s\nhitch_seeds=%s\nhitch_splits=%s\nhitch_keyspace=%s\nhitch_operation_timeout=%s\nindexes=%s\n' \
         "$fixture_hitch_image" "$fixture_store_cpus" "$fixture_seeds" "$fixture_splits" "$fixture_keyspace" "$fixture_timeout" "$indexes"
     python3 -c 'import json, sys; print("workload_arguments=" + json.dumps(sys.argv[1:]))' "$scenario" "$@"
+    built_client="$work/bin/flashlight-bench"
     if [[ -n $client_binary ]]; then
-        cp -- "$client_binary" "$work/bin/flashlight-bench"
+        cp -- "$client_binary" "$built_client"
     else
-        CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=true \
-            -o "$work/bin/flashlight-bench" ./sdk/cmd/flashlight-bench
+        GOFLAGS= GOWORK="$repo/go.work" CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+            go build -mod=readonly -trimpath -buildvcs=true -o "$built_client" ./sdk/cmd/flashlight-bench
     fi
-    go version -m "$work/bin/flashlight-bench" > "$output/client-build.txt"
-    awk 'BEGIN { rev = "unknown"; modified = "unknown" }
-        $1 == "build" && $2 ~ /^vcs\.revision=/ { rev = substr($2, 14) }
-        $1 == "build" && $2 ~ /^vcs\.modified=/ { modified = substr($2, 14) }
-        END { print "client_revision=" rev; print "client_modified=" modified }' "$output/client-build.txt"
-    python3 -c 'import hashlib, pathlib, sys; print("client_sha256=" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' \
-        "$work/bin/flashlight-bench"
+    go version -m "$built_client" > "$output/client-build.txt"
+    if [[ -n $client_binary ]]; then
+        awk 'BEGIN { rev = "unknown"; modified = "unknown" }
+            $1 == "build" && $2 ~ /^vcs\.revision=/ { rev = substr($2, 14) }
+            $1 == "build" && $2 ~ /^vcs\.modified=/ { modified = substr($2, 14) }
+            END { print "client_revision=" rev; print "client_modified=" modified }' "$output/client-build.txt"
+    else
+        # Go omits VCS stamps in linked worktrees even with -buildvcs=true.
+        if [[ $(git rev-parse HEAD) != "$revision" || $(git status --porcelain) != "$status" ]]; then
+            echo 'The checkout changed while building the SDK benchmark.' >&2
+            exit 1
+        fi
+        modified=false
+        if [[ $tree = dirty ]]; then
+            modified=true
+        fi
+        printf 'client_revision=%s\nclient_modified=%s\n' "$revision" "$modified"
+    fi
+    python3 -c 'import hashlib, pathlib, sys; print("client_sha256=" + hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$built_client"
 ) > "$output/environment.txt"
 chmod 755 "$work/bin/flashlight-bench"
 

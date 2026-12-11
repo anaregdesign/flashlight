@@ -36,19 +36,6 @@ def command_output(*args):
     return subprocess.check_output(args, cwd=REPO, text=True).strip()
 
 
-def prepare_client(output, existing):
-    if existing is not None:
-        return existing.resolve(strict=True)
-    binary = output / "flashlight-bench"
-    arch = command_output("docker", "version", "--format", "{{.Server.Arch}}")
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=arch)
-    subprocess.run(
-        ["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=true", "-o", str(binary),
-         "./sdk/cmd/flashlight-bench"], cwd=REPO, env=env, check=True,
-    )
-    return binary
-
-
 def image_identity(image):
     template = ('{{.Id}} {{with .Config.Labels}}{{index . "io.github.anaregdesign.flashlight.backend"}} '
                 '{{index . "org.opencontainers.image.revision"}}{{end}}')
@@ -86,14 +73,13 @@ def run(args, profiles):
     if output.is_relative_to(REPO) or command_output("git", "status", "--porcelain"):
         raise ValueError("use a clean benchmark checkout and an output directory outside it")
     output.mkdir(parents=True)
-    client = prepare_client(output, args.client)
+    env = os.environ.copy()
+    env["BENCH_CLIENT_BINARY"] = str(args.client.resolve(strict=True)) if args.client else ""
     cases = list(matrix_plan(images, profiles, args))
     (output / "matrix.json").write_text(json.dumps(cases, indent=2) + "\n", encoding="utf-8")
     for case in cases:
-        env = dict(os.environ, BENCH_SERVER_IMAGE=case["image"], BENCH_CLIENT_BINARY=str(client),
-                   BENCH_OUTPUT_DIR=str(output / case["directory"]))
-        subprocess.run([str(REPO / "benchmarks/workloads.sh"), *case["arguments"]],
-                       cwd=REPO, env=env, check=True)
+        settings = dict(env, BENCH_SERVER_IMAGE=case["image"], BENCH_OUTPUT_DIR=str(output / case["directory"]))
+        subprocess.run([str(REPO / "benchmarks/workloads.sh"), *case["arguments"]], cwd=REPO, env=settings, check=True)
 
 
 def main():

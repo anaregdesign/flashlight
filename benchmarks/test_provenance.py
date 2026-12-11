@@ -36,6 +36,7 @@ class CaptureProvenanceTest(unittest.TestCase):
             ("server_revision", "c" * 40, "different Server revision"),
             ("workload_arguments", '["point-mixed", "-workers", "1"]', "different workload arguments"),
             ("client_modified", "true", "requires clean"),
+            ("client_revision", "unknown", "requires clean"),
         ):
             with self.subTest(key=key):
                 original = self.settings[key]
