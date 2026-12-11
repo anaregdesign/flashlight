@@ -3,7 +3,9 @@ package httpserver
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,7 +20,7 @@ type ProbeConfig struct {
 	KeyFile  string
 }
 
-// ProbeReadiness performs one verified mTLS request against the readiness endpoint.
+// ProbeReadiness requires a verified HTTPS handshake that uses the probe's client certificate.
 func ProbeReadiness(ctx context.Context, config ProbeConfig) error {
 	caPEM, err := os.ReadFile(config.CAFile)
 	if err != nil {
@@ -37,11 +39,29 @@ func ProbeReadiness(ctx context.Context, config ProbeConfig) error {
 		return err
 	}
 	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			RootCAs:      roots.pool(),
-			Certificates: []tls.Certificate{certificate},
-		},
+		TLSClientConfig:   &tls.Config{RootCAs: roots.pool()},
 		ForceAttemptHTTP2: true,
+	}
+	transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		// Track selection per handshake, not across transport retries.
+		tlsConfig := transport.TLSClientConfig.Clone()
+		presented := false
+		tlsConfig.GetClientCertificate = func(request *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			if err := request.SupportsCertificate(&certificate); err != nil {
+				return nil, fmt.Errorf("server cannot use the configured probe certificate: %w", err)
+			}
+			presented = true
+			return &certificate, nil
+		}
+		conn, err := (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		if !presented {
+			_ = conn.Close()
+			return nil, errors.New("TLS server did not request a client certificate")
+		}
+		return conn, nil
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{

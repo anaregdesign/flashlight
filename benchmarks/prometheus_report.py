@@ -17,6 +17,7 @@ SUCCESSFUL_SCRAPE = f'timestamp(up{JOB}) and (up{JOB} == 1)'
 OPENER = build_opener(ProxyHandler({}))
 IN_FLIGHT = {"flashlight_http_document_in_flight", "flashlight_rpc_in_flight"}
 ONE_MILLISECOND = Decimal("0.001")
+PROCESS_START = "process_start_time_seconds"
 
 
 def query(url, expression, at=None):
@@ -116,28 +117,64 @@ def histogram_report(url, before, after, start, end):
     return list(report.values()), queries
 
 
+def observed_discontinuities(timeline, start, end):
+    events = []
+    for item in timeline:
+        labels = item["metric"]
+        name = labels["__name__"]
+        is_start = name == PROCESS_START
+        if not is_start and not name.endswith("_total"):
+            continue
+        previous = None
+        for stamp, raw in item["values"]:
+            value = float(raw)
+            if not start <= stamp <= end or not math.isfinite(value):
+                continue
+            if previous is not None:
+                before = previous[1]
+                changed = value != before if is_start else value < before
+                if changed:
+                    events.append({
+                        "kind": "process_restart" if is_start else "counter_reset",
+                        "metric": name, "labels": {key: val for key, val in labels.items() if key != "__name__"},
+                        "before": previous, "after": (stamp, value),
+                    })
+            previous = stamp, value
+    return events
+
+
 def report(url, output):
     before = json.loads((output / "prometheus-before.json").read_text(encoding="utf-8"))
     after = json.loads((output / "prometheus-after.json").read_text(encoding="utf-8"))
     start, end = before["scrape_unix_seconds"], after["scrape_unix_seconds"]
     before, after = sample_values(before["data"]), sample_values(after["data"])
     start_eval, end_eval = evaluation_time(start), evaluation_time(end)
-    histograms, queries = histogram_report(url, before, after, start_eval, end_eval)
 
     # Range selectors omit their left endpoint. Include both boundary scrapes.
     interval_ms = int((Decimal(end) - Decimal(start)) / ONE_MILLISECOND) + 2
     patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_hitch_keyspace_ready|"
-                "flashlight_.*_total|go_goroutines|go_memstats_heap_alloc_bytes|"
-                "process_(cpu_seconds_total|resident_memory_bytes)")
-    timeline_query = '{job="flashlight",__name__=~"' + patterns + '",__name__!~".*_bucket"}' + f"[{interval_ms}ms]"
+                ".*_total|go_goroutines|go_memstats_heap_alloc_bytes|process_resident_memory_bytes|"
+                + PROCESS_START)
+    timeline_query = '{job="flashlight",__name__=~"' + patterns + '"}' + f"[{interval_ms}ms]"
     timeline = query(url, timeline_query, at=end_eval)
-    scrapes = next(item["values"] for item in timeline if item["metric"]["__name__"] == "up")
-    if Decimal(str(scrapes[0][0])) != Decimal(start) or Decimal(str(scrapes[-1][0])) != Decimal(end):
-        raise RuntimeError("Prometheus timeline is missing an expected boundary scrape")
+    discontinuities = observed_discontinuities(timeline, float(start), float(end))
+    scrapes = next((item["values"] for item in timeline if item["metric"]["__name__"] == "up"), [])
     gaps = [right[0] - left[0] for left, right in zip(scrapes, scrapes[1:])]
     failed = sum(value != "1" for _, value in scrapes)
     counters = changes(before, after, "_total")
     max_gap = max(gaps, default=0)
+
+    error = None
+    if not scrapes or Decimal(str(scrapes[0][0])) != Decimal(start) or Decimal(str(scrapes[-1][0])) != Decimal(end):
+        error = "Prometheus timeline is missing an expected boundary scrape"
+    elif failed or max_gap > 2.5 or len(scrapes) < 2:
+        error = "Prometheus missed Flashlight scrapes during the run"
+    elif any(event["kind"] == "process_restart" for event in discontinuities):
+        error = "The Flashlight process restarted during the run"
+    elif discontinuities or any(item["delta"] < 0 for item in counters):
+        error = "A Flashlight counter reset during the run"
+
+    histograms, queries = ([], {}) if error else histogram_report(url, before, after, start_eval, end_eval)
     write_json(output / "prometheus.json", {
         "before_scrape_unix_seconds": start,
         "after_scrape_unix_seconds": end,
@@ -147,11 +184,10 @@ def report(url, output):
         "histogram_queries": queries,
         "timeline_query": timeline_query,
         "timeline": timeline,
+        "discontinuities": discontinuities,
     })
-    if failed or max_gap > 2.5 or len(scrapes) < 2:
-        raise RuntimeError("Prometheus missed Flashlight scrapes during the run; see prometheus.json")
-    if any(item["delta"] < 0 for item in counters):
-        raise RuntimeError("A Flashlight counter reset during the run; see prometheus.json")
+    if error:
+        raise RuntimeError(f"{error}; see prometheus.json")
 
 
 def main():

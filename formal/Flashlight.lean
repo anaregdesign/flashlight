@@ -358,4 +358,98 @@ theorem four_index_budget_boundary :
 theorem covering_values_alone_can_exceed_wire_budget :
     indexedPutEntries 10 1 0 ≤ 128 ∧ 4 * 1024 * 1024 < 10 * 2 * (220 * 1024) := by decide
 
+inductive RangePlan where
+  | invalid
+  | empty
+  | scan
+  deriving DecidableEq
+
+-- Integers represent positions in the canonical scalar order. Validation of
+-- types, token syntax, and token scope is supplied by the caller.
+def inHalfOpenRange (lower upper position : Int) : Bool :=
+  decide (lower ≤ position ∧ position < upper)
+
+def planRange (valid : Bool) (lower upper : Int) (cursor : Option Int) : RangePlan :=
+  if valid && decide (lower ≤ upper) && (cursor.all (inHalfOpenRange lower upper)) then
+    if lower = upper then .empty else .scan
+  else .invalid
+
+theorem equal_range_matches_no_value (bound position : Int) :
+    inHalfOpenRange bound bound position = false := by
+  have impossible : ¬ (bound ≤ position ∧ position < bound) := by omega
+  simp [inHalfOpenRange, impossible]
+
+theorem equal_range_is_empty_without_cursor (bound : Int) :
+    planRange true bound bound none = .empty := by
+  simp [planRange]
+
+theorem equal_range_rejects_cursor (bound cursor : Int) :
+    planRange true bound bound (some cursor) = .invalid := by
+  simp [planRange, equal_range_matches_no_value]
+
+theorem forward_range_without_cursor_scans (lower upper : Int) (ordered : lower < upper) :
+    planRange true lower upper none = .scan := by
+  have valid : lower ≤ upper := by omega
+  have distinct : lower ≠ upper := by omega
+  simp [planRange, valid, distinct]
+
+theorem reversed_range_is_invalid (lower upper : Int) (cursor : Option Int)
+    (reversed : upper < lower) :
+    planRange true lower upper cursor = .invalid := by
+  have invalid : ¬ lower ≤ upper := by omega
+  simp [planRange, invalid]
+
+theorem invalid_range_input_is_not_empty (lower upper : Int) (cursor : Option Int) :
+    planRange false lower upper cursor = .invalid := by
+  simp [planRange]
+
+-- A series contains only observations within the measurement window, in time
+-- order. Compare only observed pairs; do not assume an initial value of zero.
+def samplesContinuous (step : Int → Int → Bool) : List Int → Bool
+  | [] | [_] => true
+  | first :: second :: rest => step first second && samplesContinuous step (second :: rest)
+
+theorem bad_observed_step_rejects_series (step : Int → Int → Bool)
+    (earlier later : List Int) (before after : Int) (bad : step before after = false) :
+    samplesContinuous step (earlier ++ before :: after :: later) = false := by
+  induction earlier with
+  | nil => simp [samplesContinuous, bad]
+  | cons first earlier ih =>
+    cases earlier with
+    | nil => simp [samplesContinuous, bad]
+    | cons second earlier =>
+      simp only [List.cons_append] at *
+      simp [samplesContinuous, ih]
+
+def captureContinuous (counters : List (List Int)) (processStarts : List Int) : Bool :=
+  (counters.all (samplesContinuous (fun before after => decide (before ≤ after)))) &&
+    samplesContinuous (fun before after => decide (before = after)) processStarts
+
+theorem observed_counter_decrease_rejects_capture (counters : List (List Int))
+    (processStarts earlier later : List Int) (before after : Int)
+    (member : earlier ++ before :: after :: later ∈ counters) (decrease : after < before) :
+    captureContinuous counters processStarts = false := by
+  have invalid : ¬ before ≤ after := by omega
+  have rejected := bad_observed_step_rejects_series
+    (fun previous next => decide (previous ≤ next)) earlier later before after (by simp [invalid])
+  cases h : captureContinuous counters processStarts with
+  | false => rfl
+  | true =>
+    simp [captureContinuous] at h
+    have continuous := h.1 _ member
+    rw [rejected] at continuous
+    contradiction
+
+theorem observed_process_start_change_rejects_capture (counters : List (List Int))
+    (earlier later : List Int) (before after : Int) (changed : before ≠ after) :
+    captureContinuous counters (earlier ++ before :: after :: later) = false := by
+  have rejected := bad_observed_step_rejects_series
+    (fun previous next => decide (previous = next)) earlier later before after (by simp [changed])
+  simp [captureContinuous, rejected]
+
+theorem first_observation_of_new_counter_is_not_a_reset (counters : List (List Int))
+    (processStarts : List Int) (first : Int) :
+    captureContinuous ([first] :: counters) processStarts = captureContinuous counters processStarts := by
+  simp [captureContinuous, samplesContinuous]
+
 end Flashlight

@@ -194,7 +194,7 @@ jobs:
             if [[ "$TAG" == server/* ]]; then
               docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
               printf '\nMatching Server image for Linux amd64 and arm64.\n\n```sh\ndocker pull %s\n```\n' "$IMAGE"
-              printf '\n[Docker setup](%s/README.md#quick-start-with-docker) · [mTLS setup](%s/docs/mutual-tls.md) · [Index setup](%s/docs/query.md#create-and-maintain-an-index)\n' "$docs" "$docs" "$docs"
+              printf '\n[Docker setup](%s/README.md#try-it-with-docker) · [mTLS setup](%s/docs/mutual-tls.md) · [Index setup](%s/docs/query.md#declare-indexes-at-initialization)\n' "$docs" "$docs" "$docs"
             fi
           } | gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$TAG" "$latest" --notes-file -

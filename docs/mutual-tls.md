@@ -99,7 +99,7 @@ readinessProbe:
   timeoutSeconds: 5
 ```
 
-Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. The startup probe checks only the listener; authenticated readiness is the traffic gate. The built-in Kubernetes HTTPS probe has no client certificate setting and skips server certificate verification. Do not use the Hitch-dependent readiness check as a liveness restart trigger. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
+Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. The startup probe checks only the listener; authenticated readiness is the traffic gate. `flashlight-probe` verifies the Flashlight server and requires that it request the probe's client certificate, that the probe present it in that handshake, and that `/readyz` return HTTP 204. A 204 over server-only TLS fails the probe. A listener that requests a certificate without requiring or verifying it can still pass; enforce client authentication with the listener configuration, not the probe result. The built-in Kubernetes HTTPS probe has no client certificate setting and skips server certificate verification. Do not use the Hitch-dependent readiness check as a liveness restart trigger. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
 
 ## Rotate credentials
 
