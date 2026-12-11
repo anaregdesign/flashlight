@@ -21,7 +21,7 @@ A Hitch v0.5.0 cut is cluster-wide, not a backup of one Flashlight Keyspace. Coo
 
 1. Check headroom. Disable and drain automatic split admission, stop new topology work, and withdraw Direct SDK and Gateway ingress. Stop or drain Flashlight and any other coordinators, including existing connections.
 2. Restart all source Stores with the same unique `HITCH_STORE_BACKUP_CUT_ID`, retaining their original identities and directories. Wait for in-flight topology work, unresolved intents and replication lag to drain. Gracefully stop all Stores while fenced so they seal the cut.
-3. Run `hitch-cluster-backup` on the stopped directories, writing to a new destination. Keep the previous completed cut until capture and verification succeed. A destination without `manifest.json` is not a completed cut. Copy the completed cut to access-controlled, off-cluster storage and retain it immutably.
+3. Run `hitch-cluster-backup` on the stopped directories, writing to a new destination. The command must acquire the Store directory leases, so do not mount those directories read-only. Keep the previous completed cut until capture and verification succeed. A destination without `manifest.json` is not a completed cut. Copy the completed cut to access-controlled, off-cluster storage and retain it immutably.
 4. Record the cut ID, manifest digest, Store/SDK and Flashlight versions, Keyspace, and last acknowledged source write time. Resume the source by removing the cut setting as described by Hitch. Schedule backups and retention against your recovery objectives and measure actual restore time; a capture alone is not a live restore verification.
 
 ## Restore drill and cutover
