@@ -141,12 +141,14 @@ Run `flashlight-init` against a new, empty Keyspace. The Server opens that manif
 
 ## 5. Formal model and verification
 
-[`formal/Flashlight.lean`](../formal/Flashlight.lean) models the logical image, guarded admission, and publication. CI runs `lake build` with the pinned toolchain and treats proof warnings as errors.
+[`formal/Flashlight.lean`](../formal/Flashlight.lean) models storage invariants and the boundary rules for Query and benchmark acceptance. CI runs `lake build` with the pinned toolchain and treats proof warnings as errors.
 
 | Model result | Implementation and regression |
 | --- | --- |
 | Matching revisions (including absence) imply that observed values agree at the validation cut. Separate reads can otherwise mix cuts. | `prepare` guards all touched keys and the clock on Put; `TestCheckOnlyRejectsMixedReadCuts` interleaves a writer between observations. |
 | Stale or over-budget plans cannot publish. An unknown outcome can leave either the old or the complete new image; not a partial one. | `validateBatch`, one SDK `Apply`, and no replay after `ErrUnknownCommit`. Go regressions cover entry and byte limits and a lost acknowledgment; the live check crosses the logical split and checks the 128-entry boundary. |
 | Publication preserves covering rows, including bodies and timestamps. Puts share a fresh timestamp; batches without Puts leave the clock unchanged. | `updateIndexes` and guarded clock planning; focused tests exercise unchanged tuples, moves, deletion, and clock rollback across reopen. |
+| Equal ordered bounds form an empty half-open range, while reversed bounds or invalid continuations are errors. | Query validates typed operands and the cursor before choosing whether to scan. The model assumes that validated operands are already mapped to their canonical order keys. |
+| An observed counter decrease or process start change invalidates a benchmark, regardless of later observations. A new counter series is not rejected for its first value. | The reporter validates each series' observations before marking the capture complete. The model assumes ordered, per-series samples from the measurement interval; it does not detect unobserved events. |
 
 The model assumes Hitch implements atomic guarded Apply in one Keyspace and that a live revision identifies the same value at its key within a cluster incarnation. It assumes exclusive Flashlight ownership of the namespace, a consistent starting image, distinct operation keys, and already-validated bodies (including merged patches). Request sizes are supplied by the actual encoder; Lean does not model Protobuf byte encoding, scalar ordering, network failures, Hitch replication, backup integrity, or the Go implementation itself. Unit and live integration tests check the implementation boundary, not the absence of all bugs.

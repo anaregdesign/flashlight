@@ -31,6 +31,8 @@ Every qualifying row contains the full typed Document. Updates refresh rows even
 
 Specify equality operands in the order of the leading index fields. Supply an optional range for the next field, using an inclusive lower bound, an exclusive upper bound, or both. A query needs at least one equality operand or a range. A range on the first field uses an empty equality prefix. The following example queries `pending` orders with a timestamp in the specified interval. Use an authorized Document API certificate and key. In Connect JSON, timestamps use RFC 3339 strings and signed or unsigned 64-bit integer operands use decimal strings.
 
+When both bounds are present, compare them using the declared field's scalar ordering, not their wire representations. For example, decimal `1.0` and `1e0` are equal. A valid half-open interval with equal bounds returns no documents and no continuation without scanning Hitch. A lower bound greater than the upper bound returns `INVALID_ARGUMENT`. Normal input and type validation still applies; an empty interval has no valid nonempty page token.
+
 ```sh
 curl --fail-with-body -sS --cacert ./server-ca.pem \
   --cert ./orders.pem --key ./orders-key.pem \

@@ -52,8 +52,8 @@ func (idx readyIndex) bounds(prefix []byte, request document.Query) (queryBounds
 				return queryBounds{}, err
 			}
 		}
-		if bytes.Compare(lower, upper) >= 0 {
-			return queryBounds{}, fmt.Errorf("range lower bound must precede the upper bound: %w", document.ErrInvalidArgument)
+		if bytes.Compare(lower, upper) > 0 {
+			return queryBounds{}, fmt.Errorf("range lower bound must not exceed the upper bound: %w", document.ErrInvalidArgument)
 		}
 	}
 	return queryBounds{lower: lower, upper: upper}, nil
@@ -144,6 +144,9 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	lower, err := bounds.resume(idx, prefix, request.PageToken)
 	if err != nil {
 		return err
+	}
+	if bytes.Equal(bounds.lower, bounds.upper) {
+		return nil
 	}
 	response, err := s.firstScanPage(ctx, lower, bounds.upper, page.Size())
 	if err != nil {

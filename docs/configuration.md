@@ -34,7 +34,7 @@ Use mTLS and private network access for deployments. Keep the three allowlists d
 
 ## HTTPS readiness probe
 
-Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` inside the image. All four settings are required. The probe makes a verified mTLS request with a two-second timeout and succeeds only on HTTP 204.
+Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` inside the image. All four settings are required. Within its two-second timeout, the probe must verify the server's certificate and endpoint identity, present the configured client certificate in response to that handshake's certificate request, and receive HTTP 204 from `/readyz`. A server-only TLS listener can serve `/readyz` but cannot pass this probe. Success does not establish that the server requires certificates from other clients or verifies their issuing CA.
 
 | Variable | Meaning |
 | --- | --- |
