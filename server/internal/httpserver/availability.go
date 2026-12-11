@@ -56,10 +56,10 @@ func closeEarlyHTTP1(response http.ResponseWriter, request *http.Request) {
 	}
 }
 
-func readiness(fenced func() bool, draining *atomic.Bool) http.Handler {
+func readiness(unready func() bool, draining *atomic.Bool) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")
-		if draining.Load() || (fenced != nil && fenced()) {
+		if draining.Load() || (unready != nil && unready()) {
 			http.Error(response, "database is not ready", http.StatusServiceUnavailable)
 			return
 		}

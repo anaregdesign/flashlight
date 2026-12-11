@@ -13,18 +13,15 @@ import (
 )
 
 func TestTypedDateAndTimestampQuery(t *testing.T) {
-	store := newTestStore(t)
-	ctx := t.Context()
-	if err := store.CreateIndex(ctx, document.IndexDefinition{
+	store := newTestStore(t, document.IndexDefinition{
 		Collection: "events",
 		Name:       "schedule",
 		Fields: []document.IndexField{
 			{Path: []string{"schedule", "date"}, Type: document.DateField},
 			{Path: []string{"schedule", "time"}, Type: document.TimestampField},
 		},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
+	ctx := t.Context()
 
 	eventDate := &date.Date{Year: 2024, Month: 2, Day: 29}
 	start := time.Date(2024, 2, 29, 12, 0, 0, 500, time.UTC)

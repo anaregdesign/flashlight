@@ -1,26 +1,39 @@
 package config
 
 import (
-	"errors"
 	"math"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
-const mebibyte = 1 << 20
-
 // The schema declares the environment variables read by the Flashlight commands.
-// Docker supplies its own data directory and mirrors the native runtime defaults.
+// Docker mirrors the native HTTP defaults; it does not provision Hitch.
 var (
-	dataDir = variable[string]{
-		name: "FLASHLIGHT_DATA_DIR", meaning: "database directory", parse: nonempty, required: true,
+	hitchKeyspace = variable[string]{
+		name: "FLASHLIGHT_HITCH_KEYSPACE", meaning: "dedicated Hitch keyspace", parse: keyspaceName, required: true,
 	}
-	backupDir = variable[string]{
-		name: "FLASHLIGHT_BACKUP_DIR", meaning: "backup image directory", parse: nonempty, required: true,
+	hitchSeeds = variable[[]hitch.SeedStore]{
+		name: "FLASHLIGHT_HITCH_SEEDS", meaning: "three comma-separated id=https://host:port Catalog voters", parse: seedStores, required: true,
+	}
+	hitchCA = variable[string]{
+		name: "FLASHLIGHT_HITCH_CA_FILE", meaning: "Hitch Store CA bundle PEM path", parse: nonempty, required: true,
+	}
+	hitchCert = variable[string]{
+		name: "FLASHLIGHT_HITCH_CERT_FILE", meaning: "Hitch coordinator certificate chain PEM path", parse: nonempty, required: true,
+	}
+	hitchKey = variable[string]{
+		name: "FLASHLIGHT_HITCH_KEY_FILE", meaning: "Hitch coordinator private key PEM path", parse: nonempty, required: true,
+	}
+	hitchTimeout = variable[time.Duration]{
+		name: "FLASHLIGHT_HITCH_OPERATION_TIMEOUT", meaning: "timeout of each Hitch SDK operation", parse: duration, fallback: 10 * time.Second,
+	}
+	indexes = variable[[]document.IndexDefinition]{
+		name: "FLASHLIGHT_INDEXES", meaning: "index definitions installed at keyspace initialization", parse: jsonArray[document.IndexDefinition],
 	}
 	listenAddr = variable[string]{
 		name: "FLASHLIGHT_LISTEN_ADDR", meaning: "numeric loopback or TLS listener host and port", parse: nonempty, fallback: "127.0.0.1:8080",
@@ -42,15 +55,6 @@ var (
 	}
 	tlsProbeURIs = variable[[]string]{
 		name: "FLASHLIGHT_TLS_PROBE_CLIENT_URIS", meaning: "exact certificate URI SANs authorized only for health probes", parse: jsonArray[string],
-	}
-	tlsAdminReaderURIs = variable[[]string]{
-		name: "FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS", meaning: "exact certificate URI SANs authorized to inspect the Admin API", parse: jsonArray[string],
-	}
-	tlsAdminOperatorURIs = variable[[]string]{
-		name: "FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS", meaning: "exact certificate URI SANs authorized to inspect and operate the Admin API", parse: jsonArray[string],
-	}
-	adminDir = variable[string]{
-		name: "FLASHLIGHT_ADMIN_DIR", meaning: "dedicated persistent directory for Admin API job records and backup generations", parse: nonempty,
 	}
 	readHeaderTimeout = variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT", meaning: "time to read request headers, capped by the read timeout", parse: duration, fallback: 5 * time.Second,
@@ -76,18 +80,6 @@ var (
 	maxHeaderBytes = variable[int]{
 		name: "FLASHLIGHT_HTTP_MAX_HEADER_BYTES", meaning: "HTTP request headers and request line limit in bytes", parse: count(math.MaxInt32), fallback: http.DefaultMaxHeaderBytes,
 	}
-	btreeMemoryBudget = variable[int64]{
-		name: "FLASHLIGHT_TARP_BTREE_MEMORY_BUDGET_BYTES", meaning: "Tarp B+tree working memory budget in bytes", parse: decimal(mebibyte, math.MaxInt64), fallback: 128 * mebibyte,
-	}
-	valueCacheBudget = variable[int64]{
-		name: "FLASHLIGHT_TARP_VALUE_CACHE_BUDGET_BYTES", meaning: "Tarp value cache budget in bytes", parse: decimal(mebibyte, math.MaxInt64), fallback: 128 * mebibyte,
-	}
-	targetSegmentBytes = variable[int64]{
-		name: "FLASHLIGHT_TARP_TARGET_SEGMENT_BYTES", meaning: "Tarp DATA segment rotation target in bytes", parse: decimal(tarpstore.MinTargetSegmentBytes, math.MaxInt64), fallback: 256 * mebibyte,
-	}
-	readFileHandles = variable[int]{
-		name: "FLASHLIGHT_TARP_READ_FILE_HANDLES", meaning: "Tarp reusable DATA read handles", parse: count(math.MaxInt), fallback: 256,
-	}
 	probeURL = variable[*url.URL]{
 		name: "FLASHLIGHT_PROBE_URL", meaning: "HTTPS readiness URL ending in /readyz", parse: readinessURL, required: true,
 	}
@@ -103,26 +95,24 @@ var (
 )
 
 type Database struct {
-	DataDir string
-	Options tarpstore.Options
+	Keyspace         string
+	Seeds            []hitch.SeedStore
+	CAFile           string
+	CertificateFile  string
+	KeyFile          string
+	OperationTimeout time.Duration
 }
 
 func (env *environment) database() Database {
 	return Database{
-		DataDir: read(env, dataDir),
-		Options: tarpstore.Options{
-			BTreeMemoryBudgetBytes: read(env, btreeMemoryBudget),
-			ValueCacheBudgetBytes:  read(env, valueCacheBudget),
-			TargetSegmentBytes:     read(env, targetSegmentBytes),
-			ReadFileHandles:        read(env, readFileHandles),
-		},
+		Keyspace: read(env, hitchKeyspace), Seeds: read(env, hitchSeeds), CAFile: read(env, hitchCA),
+		CertificateFile: read(env, hitchCert), KeyFile: read(env, hitchKey), OperationTimeout: read(env, hitchTimeout),
 	}
 }
 
 type Server struct {
 	Database Database
 	HTTP     httpserver.Config
-	AdminDir string
 }
 
 func LoadServer(lookup Lookup) (Server, error) {
@@ -130,61 +120,34 @@ func LoadServer(lookup Lookup) (Server, error) {
 	settings := Server{
 		Database: env.database(),
 		HTTP: httpserver.Config{
-			Address:                 read(&env, listenAddr),
-			TLSCertFile:             read(&env, tlsCertFile),
-			TLSKeyFile:              read(&env, tlsKeyFile),
-			ClientCAFile:            read(&env, tlsClientCAFile),
-			DocumentClientURIs:      read(&env, tlsDocumentURIs),
-			MetricsClientURIs:       read(&env, tlsMetricsURIs),
-			ProbeClientURIs:         read(&env, tlsProbeURIs),
-			AdminReaderClientURIs:   read(&env, tlsAdminReaderURIs),
-			AdminOperatorClientURIs: read(&env, tlsAdminOperatorURIs),
-			ReadHeaderTimeout:       read(&env, readHeaderTimeout),
-			ReadTimeout:             read(&env, readTimeout),
-			WriteTimeout:            read(&env, writeTimeout),
-			IdleTimeout:             read(&env, idleTimeout),
-			RequestTimeout:          read(&env, requestTimeout),
-			ShutdownTimeout:         read(&env, shutdownTimeout),
-			MaxInFlight:             read(&env, maxInFlight),
-			MaxHeaderBytes:          read(&env, maxHeaderBytes),
+			Address:            read(&env, listenAddr),
+			TLSCertFile:        read(&env, tlsCertFile),
+			TLSKeyFile:         read(&env, tlsKeyFile),
+			ClientCAFile:       read(&env, tlsClientCAFile),
+			DocumentClientURIs: read(&env, tlsDocumentURIs),
+			MetricsClientURIs:  read(&env, tlsMetricsURIs),
+			ProbeClientURIs:    read(&env, tlsProbeURIs),
+			ReadHeaderTimeout:  read(&env, readHeaderTimeout),
+			ReadTimeout:        read(&env, readTimeout),
+			WriteTimeout:       read(&env, writeTimeout),
+			IdleTimeout:        read(&env, idleTimeout),
+			RequestTimeout:     read(&env, requestTimeout),
+			ShutdownTimeout:    read(&env, shutdownTimeout),
+			MaxInFlight:        read(&env, maxInFlight),
+			MaxHeaderBytes:     read(&env, maxHeaderBytes),
 		},
-		AdminDir: read(&env, adminDir),
 	}
 	if env.err != nil {
 		return Server{}, env.err
 	}
-	hasAdminClients := len(settings.HTTP.AdminReaderClientURIs)+len(settings.HTTP.AdminOperatorClientURIs) != 0
-	if (settings.AdminDir != "") != hasAdminClients {
-		return Server{}, errors.New("configure FLASHLIGHT_ADMIN_DIR together with at least one Admin API client URI")
-	}
 	return settings, nil
 }
 
-// LoadDatabase reads only the settings needed to open or initialize a database.
-func LoadDatabase(lookup Lookup) (Database, error) {
+func LoadInitializer(lookup Lookup) (Database, []document.IndexDefinition, error) {
 	env := environment{lookup: lookup}
 	settings := env.database()
-	return settings, env.err
-}
-
-func LoadBackupDir(lookup Lookup) (string, error) {
-	env := environment{lookup: lookup}
-	path := read(&env, backupDir)
-	return path, env.err
-}
-
-type Restore struct {
-	Database  Database
-	BackupDir string
-}
-
-func LoadRestore(lookup Lookup) (Restore, error) {
-	env := environment{lookup: lookup}
-	settings := Restore{
-		Database:  env.database(),
-		BackupDir: read(&env, backupDir),
-	}
-	return settings, env.err
+	definitions := read(&env, indexes)
+	return settings, definitions, env.err
 }
 
 // LoadProbe reads the settings needed to check Server readiness with mTLS.

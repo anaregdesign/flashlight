@@ -661,7 +661,8 @@ func (x *BatchGetRequest) GetMask() *DocumentMask {
 
 type BatchGetResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Results appear in request order, including missing keys.
+	// Results appear in request order, including duplicate and missing keys.
+	// Results may come from different committed reads, not a common snapshot.
 	Results       []*BatchGetResult `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -904,8 +905,9 @@ func (x *ListRequest) GetMask() *DocumentMask {
 type ListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Documents appear in ascending byte order by ID.
-	Documents     []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
-	NextPageToken string      `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	Documents []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
+	// Continue if nonempty, even on a short page. Pages do not share a snapshot.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1302,8 +1304,9 @@ func (x *Range) GetUpper() *Scalar {
 type QueryResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Documents appear in ascending index tuple order, with IDs breaking ties.
-	Documents     []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
-	NextPageToken string      `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	Documents []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
+	// Continue if nonempty, even on a short page. Pages do not share a snapshot.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1356,6 +1359,7 @@ type ApplyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Checks and mutations are evaluated against the same committed state.
 	// All operations succeed or none are applied. Each key may appear once.
+	// Batches that cannot fit one Hitch transaction are rejected before submission.
 	Batch         []*Operation `protobuf:"bytes,2,rep,name=batch,proto3" json:"batch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

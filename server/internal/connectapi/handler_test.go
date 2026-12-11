@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +16,8 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/documenttest"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	"google.golang.org/genproto/googleapis/type/date"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -25,8 +25,11 @@ import (
 )
 
 func TestConditionalApplyAndReopen(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "db")
-	store := initializeTestStore(t, dir)
+	space := hitchtest.New()
+	if err := hitchstore.Initialize(t.Context(), space, nil); err != nil {
+		t.Fatal(err)
+	}
+	store := openTestStore(t, space)
 	client := testClient(store)
 	ctx := t.Context()
 	body := " { \"number\": 90071992547409931234567890 } "
@@ -77,10 +80,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 		t.Fatalf("got %d successful writes, want 1", winners)
 	}
 
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	client = testClient(openTestStore(t, dir))
+	client = testClient(openTestStore(t, space))
 	accountDoc, err = client.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: account}))
 	if err != nil || !proto.Equal(updateTime, accountDoc.Msg.Document.GetUpdateTime()) {
 		t.Fatalf("acknowledged batch did not survive reopen: %v, %v", accountDoc, err)
@@ -413,7 +413,7 @@ func TestApplyAndListLimits(t *testing.T) {
 }
 
 func TestApplyEncodedRequestLimit(t *testing.T) {
-	store := newTestStore(t)
+	store := &applyCounter{}
 	client := testClient(store)
 	body := largeFixtureBody(0)
 	request := &flashlightv1.ApplyRequest{}
@@ -436,6 +436,19 @@ func TestApplyEncodedRequestLimit(t *testing.T) {
 	gzipClient := testClient(store, connect.WithSendGzip())
 	_, err = gzipClient.Apply(t.Context(), connect.NewRequest(request))
 	requireCode(t, err, connect.CodeResourceExhausted)
+	if store.calls != 1 {
+		t.Fatalf("transport passed %d requests to storage, want one", store.calls)
+	}
+}
+
+type applyCounter struct {
+	document.Store
+	calls int
+}
+
+func (s *applyCounter) Apply(context.Context, []document.Operation) (*document.UpdateTime, error) {
+	s.calls++
+	return nil, nil
 }
 
 func largeFixtureBody(extra int) string {
@@ -468,30 +481,21 @@ func (unknownCommitStore) Apply(context.Context, []document.Operation) (*documen
 	return nil, document.ErrUnknownCommit
 }
 
-func newTestStore(t *testing.T) *tarpstore.Store {
+func newTestStore(t *testing.T, indexes ...document.IndexDefinition) *hitchstore.Store {
 	t.Helper()
-	return initializeTestStore(t, filepath.Join(t.TempDir(), "db"))
-}
-
-func initializeTestStore(t *testing.T, dir string) *tarpstore.Store {
-	t.Helper()
-	if err := (tarpstore.Options{}).Initialize(t.Context(), dir); err != nil {
+	space := hitchtest.New()
+	if err := hitchstore.Initialize(t.Context(), space, indexes); err != nil {
 		t.Fatal(err)
 	}
-	return openTestStore(t, dir)
+	return openTestStore(t, space)
 }
 
-func openTestStore(t *testing.T, dir string) *tarpstore.Store {
+func openTestStore(t *testing.T, space *hitchtest.Space) *hitchstore.Store {
 	t.Helper()
-	store, err := (tarpstore.Options{}).OpenExistingWithObserver(t.Context(), dir, nil)
+	store, err := hitchstore.Open(t.Context(), space, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	return store
 }
 

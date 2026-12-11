@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -42,10 +43,22 @@ def prepare_client(output, existing):
     arch = command_output("docker", "version", "--format", "{{.Server.Arch}}")
     env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=arch)
     subprocess.run(
-        ["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-o", str(binary),
+        ["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=true", "-o", str(binary),
          "./sdk/cmd/flashlight-bench"], cwd=REPO, env=env, check=True,
     )
     return binary
+
+
+def image_identity(image):
+    template = ('{{.Id}} {{with .Config.Labels}}{{index . "io.github.anaregdesign.flashlight.backend"}} '
+                '{{index . "org.opencontainers.image.revision"}}{{end}}')
+    fields = command_output("docker", "image", "inspect", "--format",
+                            template, image).split()
+    if len(fields) < 2 or fields[1] != "hitch-sdk":
+        raise ValueError(f"{image} is not a Hitch-backed Flashlight image")
+    if len(fields) != 3 or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", fields[2]):
+        raise ValueError(f"{image} needs a full org.opencontainers.image.revision label from a clean checkout")
+    return fields[0], fields[2]
 
 
 def matrix_plan(images, profiles, args):
@@ -54,13 +67,13 @@ def matrix_plan(images, profiles, args):
             # Reverse the image order on every other profile and repetition.
             position = index + repeat
             order = images if position % 2 else list(reversed(images))
-            for variant, image in order:
+            for variant, (image, revision) in order:
                 flags = shlex.split(PROFILES[profile])
                 flags += ["-duration", args.duration, "-warmup", args.warmup]
                 yield {
                     "directory": f"{profile}-{repeat}-{variant}",
                     "profile": profile, "repeat": repeat, "variant": variant,
-                    "image": image, "arguments": flags,
+                    "image": image, "revision": revision, "arguments": flags,
                 }
 
 
@@ -68,9 +81,10 @@ def run(args, profiles):
     images = [("baseline", args.baseline)]
     if args.candidate is not None:
         images.append(("candidate", args.candidate))
-    images = [(variant, command_output("docker", "image", "inspect", "--format", "{{.Id}}", image))
-              for variant, image in images]
+    images = [(variant, image_identity(image)) for variant, image in images]
     output = args.output.resolve()
+    if output.is_relative_to(REPO) or command_output("git", "status", "--porcelain"):
+        raise ValueError("use a clean benchmark checkout and an output directory outside it")
     output.mkdir(parents=True)
     client = prepare_client(output, args.client)
     cases = list(matrix_plan(images, profiles, args))

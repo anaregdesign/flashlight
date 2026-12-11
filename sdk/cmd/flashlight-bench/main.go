@@ -27,8 +27,6 @@ type options struct {
 	ca                string
 	cert              string
 	key               string
-	adminCert         string
-	adminKey          string
 	scenario          string
 	collection        string
 	workers           int
@@ -63,8 +61,6 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&c.ca, "ca", "", "TLS server CA PEM file (default system roots)")
 	flags.StringVar(&c.cert, "cert", "", "Document API client certificate PEM file")
 	flags.StringVar(&c.key, "key", "", "Document API client private key PEM file")
-	flags.StringVar(&c.adminCert, "admin-cert", "", "Admin operator client certificate PEM file for indexed fixture setup")
-	flags.StringVar(&c.adminKey, "admin-key", "", "Admin operator client private key PEM file for indexed fixture setup")
 	flags.StringVar(&c.scenario, "scenario", "point-mixed", "point-mixed, indexed-query, indexed-query-projected, indexed-export, batch-enrichment, hot-transaction, batch-ingest, rolling-retention, or collection-scan")
 	flags.StringVar(&c.collection, "collection", "", "benchmark collection (default bench-<scenario>)")
 	flags.IntVar(&c.workers, "workers", 16, "number of concurrent closed-loop workers")
@@ -110,13 +106,10 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		endpoint.Scheme != "http" && endpoint.Scheme != "https" {
 		return c, errors.New("url must be an HTTP or HTTPS base URL without credentials, path, query or fragment")
 	}
-	if (c.cert == "") != (c.key == "") || (c.adminCert == "") != (c.adminKey == "") {
+	if (c.cert == "") != (c.key == "") {
 		return c, errors.New("client certificates and private keys must be supplied in pairs")
 	}
-	if c.indexed() && !c.skipSetup && c.adminCert == "" {
-		return c, errors.New("indexed fixture setup requires -admin-cert and -admin-key")
-	}
-	if endpoint.Scheme != "https" && (c.ca != "" || c.cert != "" || c.adminCert != "") {
+	if endpoint.Scheme != "https" && (c.ca != "" || c.cert != "") {
 		return c, errors.New("TLS options require an HTTPS URL")
 	}
 	if c.setupOnly && (c.skipSetup || c.startGate != "") {

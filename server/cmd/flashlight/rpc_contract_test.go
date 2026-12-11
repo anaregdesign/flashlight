@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
-	adminv1 "github.com/anaregdesign/flashlight/pb/flashlight/admin/v1"
 	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -21,26 +19,17 @@ import (
 type rpcExpectation struct {
 	status int
 	code   string
-	reader bool
 }
 
 func TestRPCContractMutualTLS(t *testing.T) {
-	const readerURI = "spiffe://flashlight.test/admin/reader"
-	const operatorURI = "spiffe://flashlight.test/admin/operator"
-	database := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, database)
 	cert, key, roots := writeLoopbackCertificate(t)
 	ca := newTestClientCA(t, "spiffe://flashlight.test/issuers/contract-clients")
 	baseURL, _ := startMTLSServer(t, map[string]string{
-		"FLASHLIGHT_DATA_DIR":                       database,
-		"FLASHLIGHT_TLS_CERT_FILE":                  cert,
-		"FLASHLIGHT_TLS_KEY_FILE":                   key,
-		"FLASHLIGHT_TLS_CLIENT_CA_FILE":             writeClientCAFile(t, ca.pem),
-		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS":       fmt.Sprintf(`[%q]`, testDocumentClientURI),
-		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":        fmt.Sprintf(`[%q]`, testMetricsClientURI),
-		"FLASHLIGHT_ADMIN_DIR":                      t.TempDir(),
-		"FLASHLIGHT_TLS_ADMIN_READER_CLIENT_URIS":   fmt.Sprintf(`[%q]`, readerURI),
-		"FLASHLIGHT_TLS_ADMIN_OPERATOR_CLIENT_URIS": fmt.Sprintf(`[%q]`, operatorURI),
+		"FLASHLIGHT_TLS_CERT_FILE":            cert,
+		"FLASHLIGHT_TLS_KEY_FILE":             key,
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       writeClientCAFile(t, ca.pem),
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": fmt.Sprintf(`[%q]`, testDocumentClientURI),
+		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":  fmt.Sprintf(`[%q]`, testMetricsClientURI),
 	})
 	now := time.Now()
 	clientFor := func(uri string) *http.Client {
@@ -54,41 +43,14 @@ func TestRPCContractMutualTLS(t *testing.T) {
 	}{
 		{name: "document", client: document},
 		{name: "metrics", client: clientFor(testMetricsClientURI)},
-		{name: "reader", client: clientFor(readerURI)},
-		{name: "operator", client: clientFor(operatorURI)},
 	}
-	services := []struct {
-		descriptor protoreflect.ServiceDescriptor
-		document   bool
-		methods    map[protoreflect.Name]rpcExpectation
-	}{
-		{
-			descriptor: flashlightv1.File_flashlight_v1_document_proto.Services().ByName("DocumentService"),
-			document:   true,
-			methods: map[protoreflect.Name]rpcExpectation{
-				"Get":      {status: http.StatusBadRequest, code: "invalid_argument"},
-				"BatchGet": {status: http.StatusOK},
-				"List":     {status: http.StatusBadRequest, code: "invalid_argument"},
-				"Query":    {status: http.StatusBadRequest, code: "invalid_argument"},
-				"Apply":    {status: http.StatusBadRequest, code: "invalid_argument"},
-			},
-		},
-		{
-			descriptor: adminv1.File_flashlight_admin_v1_admin_proto.Services().ByName("AdminService"),
-			methods: map[protoreflect.Name]rpcExpectation{
-				"GetServerStatus":         {status: http.StatusOK, reader: true},
-				"ListIndexes":             {status: http.StatusOK, reader: true},
-				"StartIndexCreation":      {status: http.StatusBadRequest, code: "invalid_argument"},
-				"StartIndexRebuild":       {status: http.StatusBadRequest, code: "invalid_argument"},
-				"StartIndexDrop":          {status: http.StatusBadRequest, code: "invalid_argument"},
-				"StartBackup":             {status: http.StatusBadRequest, code: "invalid_argument"},
-				"StartBackupVerification": {status: http.StatusBadRequest, code: "invalid_argument"},
-				"ListBackups":             {status: http.StatusOK, reader: true},
-				"StartCompaction":         {status: http.StatusBadRequest, code: "invalid_argument"},
-				"GetOperation":            {status: http.StatusBadRequest, code: "invalid_argument", reader: true},
-				"ListOperations":          {status: http.StatusOK, reader: true},
-			},
-		},
+	descriptor := flashlightv1.File_flashlight_v1_document_proto.Services().ByName("DocumentService")
+	expectations := map[protoreflect.Name]rpcExpectation{
+		"Get":      {status: http.StatusBadRequest, code: "invalid_argument"},
+		"BatchGet": {status: http.StatusOK},
+		"List":     {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Query":    {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Apply":    {status: http.StatusBadRequest, code: "invalid_argument"},
 	}
 	wires := []struct {
 		name        string
@@ -99,39 +61,35 @@ func TestRPCContractMutualTLS(t *testing.T) {
 		{name: "binary", contentType: "application/proto", marshal: proto.Marshal, unmarshal: proto.Unmarshal},
 		{name: "json", contentType: "application/json", marshal: protojson.Marshal, unmarshal: protojson.Unmarshal},
 	}
-	for _, service := range services {
-		methods := service.descriptor.Methods()
-		if methods.Len() != len(service.methods) {
-			t.Fatalf("%s has %d methods but %d contract cases", service.descriptor.FullName(), methods.Len(), len(service.methods))
+	methods := descriptor.Methods()
+	if methods.Len() != len(expectations) {
+		t.Fatalf("%s has %d methods but %d contract cases", descriptor.FullName(), methods.Len(), len(expectations))
+	}
+	for i := range methods.Len() {
+		method := methods.Get(i)
+		expectation, exists := expectations[method.Name()]
+		if !exists {
+			t.Fatalf("missing contract case for %s", method.FullName())
 		}
-		for i := range methods.Len() {
-			method := methods.Get(i)
-			expectation, exists := service.methods[method.Name()]
-			if !exists {
-				t.Fatalf("missing contract case for %s", method.FullName())
+		endpoint := baseURL + "/" + string(descriptor.FullName()) + "/" + string(method.Name())
+		for _, wire := range wires {
+			payload, err := wire.marshal(dynamicpb.NewMessage(method.Input()))
+			if err != nil {
+				t.Fatal(err)
 			}
-			endpoint := baseURL + "/" + string(service.descriptor.FullName()) + "/" + string(method.Name())
-			for _, wire := range wires {
-				payload, err := wire.marshal(dynamicpb.NewMessage(method.Input()))
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, role := range roles {
-					t.Run(string(method.Name())+"/"+wire.name+"/"+role.name, func(t *testing.T) {
-						allowed := service.document && role.name == "document" ||
-							!service.document && (role.name == "operator" || role.name == "reader" && expectation.reader)
-						want := expectation
-						if !allowed {
-							want = rpcExpectation{status: http.StatusForbidden, code: "permission_denied"}
+			for _, role := range roles {
+				t.Run(string(method.Name())+"/"+wire.name+"/"+role.name, func(t *testing.T) {
+					want := expectation
+					if role.name != "document" {
+						want = rpcExpectation{status: http.StatusForbidden, code: "permission_denied"}
+					}
+					body := assertRPCResponse(t, role.client, endpoint, wire.contentType, payload, want)
+					if want.code == "" {
+						if err := wire.unmarshal(body, dynamicpb.NewMessage(method.Output())); err != nil {
+							t.Fatalf("decode successful response: %v", err)
 						}
-						body := assertRPCResponse(t, role.client, endpoint, wire.contentType, payload, want)
-						if want.code == "" {
-							if err := wire.unmarshal(body, dynamicpb.NewMessage(method.Output())); err != nil {
-								t.Fatalf("decode successful response: %v", err)
-							}
-						}
-					})
-				}
+					}
+				})
 			}
 		}
 	}

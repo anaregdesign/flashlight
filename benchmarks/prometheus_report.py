@@ -126,8 +126,8 @@ def report(url, output):
 
     # Range selectors omit their left endpoint. Include both boundary scrapes.
     interval_ms = int((Decimal(end) - Decimal(start)) / ONE_MILLISECOND) + 2
-    patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_storage_fenced|"
-                "flashlight_.*_total|tarp_.*|go_goroutines|go_memstats_heap_alloc_bytes|"
+    patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_hitch_keyspace_ready|"
+                "flashlight_.*_total|go_goroutines|go_memstats_heap_alloc_bytes|"
                 "process_(cpu_seconds_total|resident_memory_bytes)")
     timeline_query = '{job="flashlight",__name__=~"' + patterns + '",__name__!~".*_bucket"}' + f"[{interval_ms}ms]"
     timeline = query(url, timeline_query, at=end_eval)

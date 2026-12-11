@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,16 +10,14 @@ import (
 )
 
 type clientAuth struct {
-	document      map[string]struct{}
-	metrics       map[string]struct{}
-	probe         map[string]struct{}
-	adminReader   map[string]struct{}
-	adminOperator map[string]struct{}
+	document map[string]struct{}
+	metrics  map[string]struct{}
+	probe    map[string]struct{}
 }
 
 func loadClientAuth(config Config) (*clientAuth, error) {
 	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 &&
-		len(config.ProbeClientURIs) == 0 && len(config.AdminReaderClientURIs) == 0 && len(config.AdminOperatorClientURIs) == 0 {
+		len(config.ProbeClientURIs) == 0 {
 		return nil, nil
 	}
 	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
@@ -36,8 +33,6 @@ func loadClientAuth(config Config) (*clientAuth, error) {
 		{"document", config.DocumentClientURIs, &auth.document},
 		{"metrics", config.MetricsClientURIs, &auth.metrics},
 		{"probe", config.ProbeClientURIs, &auth.probe},
-		{"admin reader", config.AdminReaderClientURIs, &auth.adminReader},
-		{"admin operator", config.AdminOperatorClientURIs, &auth.adminOperator},
 	} {
 		identities, err := parseClientURIs(role.uris)
 		if err != nil {
@@ -76,31 +71,6 @@ func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
 			return
 		}
 		denyRPCClient(w, r, "client identity is not authorized for the Document API")
-	})
-}
-
-type adminActorKey struct{}
-
-// AdminActor returns the verified operator URI authorized at the HTTP boundary.
-func AdminActor(ctx context.Context) string {
-	actor, _ := ctx.Value(adminActorKey{}).(string)
-	return actor
-}
-
-func (a *clientAuth) protectAdmin(next http.Handler, readProcedure func(string) bool) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a != nil {
-			if identity := allowedClientIdentity(r, a.adminOperator); identity != "" {
-				ctx := context.WithValue(r.Context(), adminActorKey{}, identity)
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
-			if readProcedure != nil && readProcedure(r.URL.Path) && clientIdentityAllowed(r, a.adminReader) {
-				next.ServeHTTP(w, r)
-				return
-			}
-		}
-		denyRPCClient(w, r, "client identity is not authorized for this Admin API operation")
 	})
 }
 

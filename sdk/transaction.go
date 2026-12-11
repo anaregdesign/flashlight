@@ -18,14 +18,14 @@ const (
 	maxTransactionAttempts = 5
 )
 
-// RunTransaction reads 1 to 32 distinct keys in one snapshot and calls write
-// with the results in key order. The snapshot must fit in the server's
+// RunTransaction reads 1 to 32 distinct keys and calls write with the
+// observations in key order. The read must fit in the server's
 // BatchGet response limit. write may return up to one Put or Delete per declared
-// key. The commit guards every read key, including keys without writes. If write
-// returns no operations, the snapshot read completes the transaction.
+// key. The commit guards every read key, including keys without writes. A
+// callback returning no operations still validates all observations together.
 //
-// On a definite concurrent change, RunTransaction can call write again with a
-// fresh snapshot. The callback must tolerate repeated calls and should avoid
+// On a definite concurrent change, RunTransaction can call write again with
+// fresh reads. The callback must tolerate repeated calls and should avoid
 // external side effects. A successful commit returns the shared update time,
 // or nil when the transaction contains no Put.
 func (c *Client) RunTransaction(
@@ -52,7 +52,7 @@ func (c *Client) RunTransaction(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		snapshot, err := c.BatchGet(ctx, keys)
+		observed, err := c.BatchGet(ctx, keys)
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +60,7 @@ func (c *Client) RunTransaction(
 			return nil, err
 		}
 		guards := make(map[Key]*Precondition, len(keys))
-		for _, result := range snapshot {
+		for _, result := range observed {
 			if result.Document == nil {
 				guards[result.Key] = Exists(false)
 			} else {
@@ -68,15 +68,12 @@ func (c *Client) RunTransaction(
 			}
 		}
 
-		writes, err := write(ctx, snapshot)
+		writes, err := write(ctx, observed)
 		if err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if len(writes) == 0 {
-			return nil, nil
 		}
 		operations, err := guardedOperations(keys, guards, writes)
 		if err != nil {
@@ -150,7 +147,7 @@ func checkTransactionPrecondition(given, guard *flashlightv1.Precondition) error
 			return nil
 		}
 	}
-	return errors.New("precondition does not match the transaction snapshot")
+	return errors.New("precondition does not match the transaction observation")
 }
 
 func retryTransaction(err error) bool {

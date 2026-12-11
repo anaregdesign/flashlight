@@ -14,15 +14,13 @@ import (
 
 // Config defines the listener policy and the admitted RPC workload.
 type Config struct {
-	Address                 string
-	TLSCertFile             string
-	TLSKeyFile              string
-	ClientCAFile            string
-	DocumentClientURIs      []string
-	MetricsClientURIs       []string
-	ProbeClientURIs         []string
-	AdminReaderClientURIs   []string
-	AdminOperatorClientURIs []string
+	Address            string
+	TLSCertFile        string
+	TLSKeyFile         string
+	ClientCAFile       string
+	DocumentClientURIs []string
+	MetricsClientURIs  []string
+	ProbeClientURIs    []string
 
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
@@ -37,14 +35,11 @@ type Config struct {
 
 // Routes supplies the application's existing handlers and storage health signal.
 type Routes struct {
-	DocumentPath       string
-	DocumentHandler    http.Handler
-	MetricsHandler     http.Handler
-	Fenced             func() bool
-	ObserveRejection   func(string)
-	AdminPath          string
-	AdminHandler       http.Handler
-	AdminReadProcedure func(string) bool
+	DocumentPath     string
+	DocumentHandler  http.Handler
+	MetricsHandler   http.Handler
+	Unready          func() bool
+	ObserveRejection func(string)
 }
 
 // Server serves one instance of the Flashlight HTTP endpoint.
@@ -100,14 +95,10 @@ func (s *Server) Handler(routes Routes) http.Handler {
 	mux := http.NewServeMux()
 	document := limitRPCRequests(routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
 	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
-	if routes.AdminHandler != nil {
-		admin := limitRPCRequests(routes.AdminHandler, nil, s.config, &s.draining)
-		mux.Handle(routes.AdminPath, s.auth.protectAdmin(admin, routes.AdminReadProcedure))
-	}
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
 	}
-	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Fenced, &s.draining)))
+	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Unready, &s.draining)))
 	mux.Handle("GET /livez", s.auth.protectHealth(http.HandlerFunc(liveness)))
 	return mux
 }
@@ -117,9 +108,9 @@ func liveness(response http.ResponseWriter, request *http.Request) {
 	response.WriteHeader(http.StatusNoContent)
 }
 
-// Serve uses the supplied listener until it fails, ctx ends, or storage fences.
+// Serve uses the supplied listener until it fails or ctx ends.
 // Construct a new Server for each serving lifecycle.
-func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes, fenced <-chan struct{}) error {
+func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes) error {
 	server := &http.Server{
 		Addr:              s.config.Address,
 		Handler:           s.Handler(routes),
@@ -140,20 +131,16 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 			return server.ServeTLS(listener, "", "")
 		}
 		return server.Serve(listener)
-	}, &s.draining, fenced, s.config.ShutdownTimeout)
+	}, &s.draining, s.config.ShutdownTimeout)
 }
 
-// ErrStorageFenced reports a terminal storage fence after HTTP drain.
-var ErrStorageFenced = errors.New("storage is fenced and requires restart")
-
-func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, fenced <-chan struct{}, shutdownTimeout time.Duration) error {
+func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, shutdownTimeout time.Duration) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- start() }()
 	select {
 	case err := <-stopped:
 		return err
 	case <-ctx.Done():
-	case <-fenced:
 	}
 	draining.Store(true)
 	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -164,10 +151,5 @@ func runHTTP(ctx context.Context, server *http.Server, start func() error, drain
 	} else if err := <-stopped; !errors.Is(err, http.ErrServerClosed) {
 		shutdownErr = err
 	}
-	select {
-	case <-fenced:
-		return errors.Join(ErrStorageFenced, shutdownErr)
-	default:
-		return shutdownErr
-	}
+	return shutdownErr
 }

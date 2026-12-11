@@ -1,6 +1,6 @@
-# Document gzip response compression
+# Historical Document gzip response compression (Tarp)
 
-Flashlight uses the standard library gzip writer at level 3 for negotiated Document RPC responses. Connect pools the writers and negotiates compression with Connect, gRPC, and gRPC-Web clients. [Flashlight #63](https://github.com/anaregdesign/flashlight/issues/63)
+This report compares negotiated Document RPC gzip levels with the embedded Tarp backend. It is not a Hitch performance baseline. Connect pools the writers and negotiates compression with Connect, gRPC, and gRPC-Web clients. [Flashlight #63](https://github.com/anaregdesign/flashlight/issues/63)
 
 ## Codec comparison
 
@@ -47,7 +47,7 @@ Four companion runs used the default Query mix of reads and indexed updates. In 
 
 ## Reproduce the read-only pair
 
-Build two Server images from identical source and change only the Document compressor setting. Run this command sequentially for each image with a new output directory. The [workload runner](../../benchmarks/README.md) records the selected image, RPC bytes, and client CPU time.
+Build two Server images from `82c520342022794c8fe32c0f529ee2d8ccefbffa` and vary only the Document compressor level. Run the [original workload runner](https://github.com/anaregdesign/flashlight/blob/82c520342022794c8fe32c0f529ee2d8ccefbffa/benchmarks/workloads.sh) sequentially for each image with a new output directory. The [current runner](../../benchmarks/README.md) requires Hitch.
 
 ```sh
 BENCH_SERVER_IMAGE="$image" BENCH_OUTPUT_DIR="$output" \

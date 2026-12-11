@@ -74,8 +74,8 @@ func TestTransactionLimiterBoundsQueueAndHonorsDeadline(t *testing.T) {
 	if _, err := limiter.RunTransaction(t.Context(), []sdk.Key{key}, readOnly); err != nil {
 		t.Fatalf("transaction after slot release: %v", err)
 	}
-	if reads.Load() != 3 || applies.Load() != 1 {
-		t.Fatalf("reads=%d, applies=%d, want three reads and one Apply", reads.Load(), applies.Load())
+	if reads.Load() != 3 || applies.Load() != 3 {
+		t.Fatalf("reads=%d, applies=%d, want three guarded transactions", reads.Load(), applies.Load())
 	}
 }
 

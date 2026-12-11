@@ -37,8 +37,6 @@ const (
 )
 
 func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, dir)
 	serverCert, serverKey, serverRoots := writeLoopbackCertificate(t)
 	// The issuer also carries the application URI. It must not authorize a
 	// leaf with a different URI.
@@ -54,7 +52,6 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	denied := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI+"/extra"))
 	caFile := writeClientCAFile(t, clients.pem)
 	baseEnv := map[string]string{
-		"FLASHLIGHT_DATA_DIR":                 dir,
 		"FLASHLIGHT_TLS_CERT_FILE":            serverCert,
 		"FLASHLIGHT_TLS_KEY_FILE":             serverKey,
 		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       caFile,
@@ -221,9 +218,7 @@ func waitForTLSRevision(t *testing.T, applied func() bool) {
 	}
 }
 
-func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "db")
-	initTestDatabase(t, dir)
+func TestMutualTLSRejectsInvalidSettingsBeforeOpeningDatabase(t *testing.T) {
 	serverCert, serverKey, _ := writeLoopbackCertificate(t)
 	ca := newTestClientCA(t, testDocumentClientURI)
 	caFile := writeClientCAFile(t, ca.pem)
@@ -267,7 +262,7 @@ func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T)
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			values := map[string]string{"FLASHLIGHT_DATA_DIR": dir}
+			values := make(map[string]string)
 			if test.withTLS {
 				values["FLASHLIGHT_TLS_CERT_FILE"] = serverCert
 				values["FLASHLIGHT_TLS_KEY_FILE"] = serverKey
@@ -276,11 +271,10 @@ func TestMutualTLSRejectsInvalidSettingsAndLeavesDatabaseAvailable(t *testing.T)
 			err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
 				t.Error("server attempted to listen with invalid mTLS settings")
 				return nil, errors.New("unexpected listen")
-			})
+			}, failOnDatabaseOpen(t))
 			if err == nil || !strings.Contains(err.Error(), test.message) {
 				t.Fatalf("startup error = %v, want %q", err, test.message)
 			}
-			assertDirectoryReleased(t, dir)
 		})
 	}
 }
@@ -385,8 +379,9 @@ func startMTLSServer(t *testing.T, values map[string]string) (string, func() err
 	values["FLASHLIGHT_LISTEN_ADDR"] = address
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
+	open := testOpener(t, func() {})
 	go func() {
-		done <- serve(ctx, testEnv(values), func(string, string) (net.Listener, error) { return listener, nil })
+		done <- serve(ctx, testEnv(values), func(string, string) (net.Listener, error) { return listener, nil }, open)
 	}()
 	stop := sync.OnceValue(func() error {
 		cancel()

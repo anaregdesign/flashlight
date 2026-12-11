@@ -1,6 +1,6 @@
 # Flashlight workload benchmarks
 
-Run `benchmarks/workloads.sh` with a local Docker engine, Bash, Git, a [supported Go toolchain](../README.md#development), Python 3.9 or later, curl, and OpenSSL 1.1.1 or later. It builds Flashlight from the current checkout, builds the Go SDK workload for the Docker host, and runs both with Prometheus. The containers use a private bridge, mutual TLS, and fresh Docker volumes for database and Admin state. Published readiness and query endpoints bind to host loopback. The runner removes its containers, volumes, network, and temporary credentials when it exits.
+Run `benchmarks/workloads.sh` with a local Docker engine, Bash, Git, a [supported Go toolchain](../README.md#development), Python 3.9 or later, curl, and OpenSSL 1.1.1 or later. It builds Flashlight from the checkout and the SDK workload for the Docker engine's architecture. It runs both with three pinned Hitch Stores and Prometheus on a private bridge. The initializer installs the scenario's index catalog in a new Keyspace. Stores use fresh volumes; Flashlight has no data volume. Published endpoints bind to host loopback and use mTLS. Resources and temporary credentials are removed when the runner exits.
 
 ```sh
 BENCH_OUTPUT_DIR=/tmp/flashlight-point-16 \
@@ -8,14 +8,14 @@ BENCH_OUTPUT_DIR=/tmp/flashlight-point-16 \
     -payload-bytes 1024 -warmup 5s -duration 30s
 ```
 
-Use a new output directory for each run. Omit `BENCH_OUTPUT_DIR` to have the runner allocate a directory and print its path. Run comparisons sequentially on the same host and vary one setting at a time.
+Use a new output directory outside the checkout for each run. Omit `BENCH_OUTPUT_DIR` to allocate and print a temporary directory. Run comparisons sequentially on the same otherwise idle host, with the same Docker resources, and vary one setting at a time.
 
 | Scenario | Workload |
 | --- | --- |
 | `point-mixed` | Activity traffic with 80% Get, 15% Patch, and 5% BatchGet. Reads and writes favor popular documents. |
 | `indexed-query` | Order feeds paginated by tenant and update time, with concurrent updates to indexed fields. |
 | `indexed-query-projected` | The same feed and updates, with a field mask on Query. |
-| `indexed-export` | Read-only exports of bounded tenant time ranges through a ready compound index. Each worker follows continuation tokens until the range is complete. |
+| `indexed-export` | Read-only exports of bounded tenant time ranges through a declared compound index. Each worker follows continuation tokens until the range is complete. |
 | `batch-enrichment` | BatchGet lookups for a feed of document references that can include missing and repeated IDs. |
 | `hot-transaction` | Optimistic two-document inventory transfers, concentrated on a configurable set of hot IDs. |
 | `batch-ingest` | Create-only event batches against an initially empty collection. |
@@ -32,7 +32,7 @@ For `batch-enrichment`, use `-batch-size` to set the number of references per Ba
 
 For `hot-transaction`, use `-transaction-concurrency` to bound SDK concurrency for transactions drawn from the hot set while keeping `-workers` fixed. The transaction latency includes time spent waiting for a limiter slot. Transactions drawn from the full key range continue through the ordinary SDK path.
 
-For `rolling-retention`, keep `-documents` at least as large as `-workers`. The client counts the new event in `documents_written` for each successful replacement. Each of those replacements also deletes one event. Use a longer run or a smaller DATA segment target when measuring compaction, and check the selected DATA and unlink metrics for evidence that reclamation occurred.
+For `rolling-retention`, keep `-documents` at least as large as `-workers`. The client counts the new event in `documents_written` for each successful replacement. Each replacement also deletes one event. This measures foreground work under TTL-like churn, not proof of Hitch space reclamation.
 
 The workload accepts gzip responses by default. Compare an otherwise identical run with `-response-gzip=false` when investigating the cost of response compression.
 
@@ -44,41 +44,54 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 | `BENCH_SERVER_CPUS` | `4` | Server container CPU quota. |
 | `BENCH_CLIENT_CPUS` | `2` | Workload container CPU quota. |
 | `BENCH_MAX_IN_FLIGHT` | `32` | Flashlight HTTP admission limit. |
-| `BENCH_TARP_VALUE_CACHE_BYTES` | `134217728` | Tarp value-cache budget. |
-| `BENCH_TARP_TARGET_SEGMENT_BYTES` | `268435456` | Tarp DATA segment rotation target. |
-| `BENCH_PROMETHEUS_IMAGE` | Pinned `prom/prometheus:v3.5.0` | Prometheus image. |
+| `HITCH_FIXTURE_STORE_CPUS` | `2` | CPU quota for each of the three Store containers. |
+| `BENCH_PROMETHEUS_IMAGE` | Digest-pinned `prom/prometheus:v3.5.0` | Prometheus image. |
+
+[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store `v0.5.0` image digest and fixture topology. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
 
 ## Paired runs
 
-Use `python3 benchmarks/workload_matrix.py --list` to see the named profiles and their exact workload flags. The matrix runs profiles sequentially, reuses one SDK binary, and initializes a fresh database for every run. It pins local Server images by ID and records the run order in `matrix.json`.
+Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially with one SDK binary built from the runner checkout and initializes a fresh database for every run. It pins Server images by ID and records the run order in `matrix.json`.
 
-Build a local image for each revision you are comparing. The following example measures BatchGet with repeated and unique references on both images twice. Choose a new output directory for each matrix.
+Build images from clean Hitch-backed checkouts and label each with the full source SHA. The Dockerfile supplies `io.github.anaregdesign.flashlight.backend=hitch-sdk`; the label alone does not make an older image comparable. Run the matrix from a clean checkout, using explicit paths to the intended baseline and candidate checkouts. This example compares both images on repeated and unique BatchGet references.
 
 ```sh
-baseline=$(docker image inspect --format '{{.Id}}' flashlight:baseline)
-candidate=$(docker image inspect --format '{{.Id}}' flashlight:candidate)
-output=/tmp/flashlight-batch-pairs
+baseline_checkout=/path/to/baseline-checkout
+candidate_checkout=/path/to/candidate-checkout
+for variant in baseline candidate; do
+  case "$variant" in
+    baseline) source_dir=$baseline_checkout ;;
+    candidate) source_dir=$candidate_checkout ;;
+  esac
+  test -z "$(git -C "$source_dir" status --porcelain)" || exit 1
+  revision=$(git -C "$source_dir" rev-parse HEAD)
+  docker build --label "org.opencontainers.image.revision=$revision" \
+    --tag "flashlight:$variant" "$source_dir" || exit 1
+done
 
+output=/tmp/flashlight-batch-pairs
 python3 benchmarks/workload_matrix.py "$output" \
-  --baseline "$baseline" --candidate "$candidate" \
+  --baseline flashlight:baseline --candidate flashlight:candidate \
   --profile batch-enrichment-duplicates --profile batch-enrichment-unique \
-  --repeat 2 --duration 24s --warmup 4s
-python3 benchmarks/summarize_workloads.py --phases "$output" > "$output/summary.md"
+  --repeat 3 --duration 24s --warmup 4s
+python3 benchmarks/summarize_workloads.py "$output" > "$output/summary.md"
 ```
 
 Omit `--candidate` to measure one image. Without `--profile`, the matrix runs all named profiles. The defaults are one repetition, 16 seconds of measured load, and four seconds of warmup. With two images, the matrix alternates their order across profiles and repetitions. Use `--client` to supply a prebuilt SDK benchmark executable. CPU, admission, storage, and Prometheus environment overrides apply to every run in the matrix.
 
 Compare the same profile across images to assess a code change. Compare matched profiles on one image to isolate the workload setting. The matched controls cover duplicate versus unique enrichment keys, one versus 25 rows per collection-scan page, projected versus full indexed export, and one versus eight retention workers.
 
-## Output
+## Captures and retention
 
 - `workload.json` has the measurement timestamps, client latency, throughput, and errors. `response_body_bytes` records the HTTP payload consumed by the client by RPC after transport framing and before Connect decompression. `client_process_cpu_seconds` records user and system CPU time on Linux and macOS. Fixture creation and warmup complete before the measured workload starts.
 - `prometheus-before.json` and `prometheus-after.json` contain the actual samples from the last quiet scrape before starting the workload and a fresh scrape after all requests drain.
 - `prometheus.json` contains scrape health, counter changes, histogram and summary deltas, classic histogram quantiles, and a timeline of selected resource metrics. Histogram sums, means, and percentiles use the metric's native unit. The file includes the PromQL expressions used to derive the percentiles and fetch the timeline. Percentiles use Prometheus histogram interpolation. The workload report has client-side latency percentiles.
-- `environment.txt` records the checkout state, toolchain, runtime, image IDs, SDK executable SHA-256, workload arguments, and settings. Log files capture the setup and container outputs.
+- `environment.txt` (capture schema 2) and `client-build.txt` record runner, Server, and SDK revisions and build state, binary hash, host and Docker resources, Store and Server image identities, topology, CPU quotas, catalog, and workload arguments. Log files capture setup and container outputs.
 
-The Markdown analyzer accepts individual run directories or a matrix directory. It shows client goodput and errors, SDK versus Server RPC counts, transaction amplification, Apply queue and commit statistics, read work, and process resources. `--phases` includes observation counts and duration sums for the Flashlight and Tarp phases. Paired comparisons check image IDs against the plan and require identical SDK executable hashes, workload flags, and runtime settings.
+The Markdown analyzer shows client goodput and errors, SDK-to-Server RPC counts, transaction amplification, Hitch Apply attempts and outcomes, covering row work, and process resources. Paired comparisons require a clean runner and SDK build, match Server revisions and IDs against the plan, and require matching workload arguments, SDK hashes, topology, image identities for dependencies, and runtime settings. A dirty standalone capture can help diagnose a problem but is not a baseline.
 
-The runner reports a failed run if Prometheus misses a scrape in the measurement interval or detects a counter reset. Use the preserved files to diagnose the failure. Client percentiles include failed attempts, so compare them with successful throughput and error counts. One SDK transaction can issue multiple RPCs, and client delivery and Server completion can diverge around timeouts. Peak RSS is the highest value sampled at the one-second scrape cadence. Treat each pair as a measurement of its host, CPU quotas, storage, and dataset. Repeat pairs to assess run-to-run variation.
+The runner fails on missed scrapes or counter resets. Preserve those captures for diagnosis, not performance conclusions. Client percentiles include failed attempts: compare latency with successful throughput, error counts, and Hitch outcomes. One SDK transaction can issue multiple RPCs, and client delivery and Server completion can diverge around timeouts. Peak RSS is sampled at one-second intervals. Report individual paired deltas and their variation, then summarize only representative measured results. Do not compare legacy Tarp results with Hitch runs as a code regression.
 
-See the measured profiles and follow-up Issues in the [expanded workload comparison](../docs/benchmarks/workload-expansion-2026-12-01.md) and the [initial workload results](../docs/benchmarks/workloads-2026-12-01.md).
+The manual [Benchmarks workflow](../.github/workflows/benchmarks.yml) takes a full baseline SHA and a profile; its selected ref is the candidate. It alternates three pairs and uploads the matrix, measurements, and diagnostics for **30 days**. Keep significant raw captures and their `matrix.json` together in an approved artifact store if they must outlive workflow retention. Publish a concise measured report or Issue with both SHAs, profile, topology, run count, variation, and a link to the raw artifacts. Do not commit transient outputs or executables.
+
+The [historical reports](../docs/benchmarks/) retain Tarp-era measurements and their original runner references. They are not Hitch baselines.

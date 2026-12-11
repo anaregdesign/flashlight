@@ -147,18 +147,27 @@ func TestRunTransactionRetryDecisions(t *testing.T) {
 	}
 }
 
-func TestRunTransactionNeverAppliesAfterReadOnlyOrCallbackError(t *testing.T) {
+func TestRunTransactionValidatesReadOnlyObservations(t *testing.T) {
 	key := sdk.Key{Collection: "items", ID: "a"}
 	callbackError := connect.NewError(connect.CodeAborted, errors.New("application decision"))
 	var reads, applies atomic.Int32
 	client := newTransactionTestClient(t, transactionTestServer{
 		read: func(req *pb.BatchGetRequest) (*pb.BatchGetResponse, error) {
-			reads.Add(1)
-			return transactionSnapshot(req, 0), nil
+			return transactionSnapshot(req, int(reads.Add(1))), nil
 		},
-		write: func(*pb.ApplyRequest) (*pb.ApplyResponse, error) {
-			applies.Add(1)
-			return nil, errors.New("unexpected Apply")
+		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
+			attempt := int(applies.Add(1))
+			want := &pb.ApplyRequest{Batch: []*pb.Operation{{
+				Key: wireKey(key), CurrentDocument: wireUpdatedAt(testTime(attempt)),
+				Change: &pb.Operation_Check{Check: &pb.Check{}},
+			}}}
+			if !proto.Equal(req, want) {
+				t.Errorf("read-only Apply = %v, want %v", req, want)
+			}
+			if attempt == 1 {
+				return nil, connect.NewError(connect.CodeAborted, errors.New("observation changed"))
+			}
+			return &pb.ApplyResponse{}, nil
 		},
 	})
 	for _, want := range []error{nil, callbackError} {
@@ -169,8 +178,8 @@ func TestRunTransactionNeverAppliesAfterReadOnlyOrCallbackError(t *testing.T) {
 			t.Fatalf("read-only transaction = %v, %v, want %v", updated, err, want)
 		}
 	}
-	if reads.Load() != 2 || applies.Load() != 0 {
-		t.Fatalf("expected just the two snapshot reads, got reads=%d, Apply=%d", reads.Load(), applies.Load())
+	if reads.Load() != 3 || applies.Load() != 2 {
+		t.Fatalf("expected a re-read after conflict and no Apply after a callback error, got reads=%d, Apply=%d", reads.Load(), applies.Load())
 	}
 }
 

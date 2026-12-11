@@ -2,29 +2,46 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"os"
 
-	"github.com/anaregdesign/flashlight/server/internal/admin"
-	"github.com/anaregdesign/flashlight/server/internal/adminapi"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
-	"github.com/anaregdesign/flashlight/server/internal/tarpstore"
 )
 
 func main() {
 	command.Main(func(ctx context.Context) error {
-		return serve(ctx, os.LookupEnv, net.Listen)
+		return serve(ctx, os.LookupEnv, net.Listen, openDatabase)
 	})
 }
 
-func serve(ctx context.Context, lookup config.Lookup, listen func(string, string) (net.Listener, error)) (err error) {
+type database interface {
+	document.Store
+	WatchHealth(context.Context) func()
+	Unready() bool
+}
+
+func openDatabase(ctx context.Context, settings config.Database, observer *metrics.Metrics) (database, func(), error) {
+	client, space, err := command.OpenHitch(settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := hitchstore.Open(ctx, space, observer)
+	if err != nil {
+		client.Close()
+		return nil, nil, err
+	}
+	return store, client.Close, nil
+}
+
+func serve(ctx context.Context, lookup config.Lookup, listen func(string, string) (net.Listener, error),
+	open func(context.Context, config.Database, *metrics.Metrics) (database, func(), error)) error {
 	settings, err := config.LoadServer(lookup)
 	if err != nil {
 		return err
@@ -34,30 +51,12 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 	if err != nil {
 		return err
 	}
-	var adminDir string
-	if settings.AdminDir != "" {
-		adminDir, err = resolveAdminDirectory(settings.AdminDir, settings.Database.DataDir)
-		if err != nil {
-			return err
-		}
-	}
-
 	telemetry := metrics.New()
-	store, err := settings.Database.Options.OpenExistingWithObserver(ctx, settings.Database.DataDir, telemetry)
+	store, closeStore, err := open(ctx, settings.Database, telemetry)
 	if err != nil {
 		return fmt.Errorf("open existing database: %w", err)
 	}
-	defer func() { err = errors.Join(err, store.Close()) }()
-	routes := serverRoutes(store, telemetry)
-	if adminDir != "" {
-		manager, openErr := admin.Open(adminDir, store)
-		if openErr != nil {
-			return fmt.Errorf("open Admin API state: %w", openErr)
-		}
-		defer func() { err = errors.Join(err, manager.Close()) }()
-		routes.AdminPath, routes.AdminHandler = adminapi.NewHandler(manager, store, httpserver.AdminActor)
-		routes.AdminReadProcedure = adminapi.IsReadProcedure
-	}
+	defer closeStore()
 
 	listener, err := listen("tcp", settings.HTTP.Address)
 	if err != nil {
@@ -66,18 +65,17 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 	defer listener.Close()
 	stopHealthWatch := store.WatchHealth(ctx)
 	defer stopHealthWatch()
-	return server.Serve(ctx, listener, routes, store.FenceSignal())
+	return server.Serve(ctx, listener, serverRoutes(store, telemetry))
 }
 
-func serverRoutes(store *tarpstore.Store, telemetry *metrics.Metrics) httpserver.Routes {
-	telemetry.RegisterTarp(store)
+func serverRoutes(store database, telemetry *metrics.Metrics) httpserver.Routes {
 	service := document.NewService(store)
 	path, handler := connectapi.NewHandler(service, telemetry.Interceptor())
 	return httpserver.Routes{
 		DocumentPath:     path,
 		DocumentHandler:  telemetry.ObserveDocumentHTTP(handler),
 		MetricsHandler:   telemetry.Handler(),
-		Fenced:           store.Fenced,
+		Unready:          store.Unready,
 		ObserveRejection: telemetry.ObserveAdmissionRejection,
 	}
 }

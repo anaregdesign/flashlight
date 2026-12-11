@@ -36,6 +36,9 @@ func (p *Page) Full() bool {
 	return len(p.Documents) >= int(p.limit)
 }
 
+// Size returns the requested maximum number of documents.
+func (p *Page) Size() uint32 { return p.limit }
+
 // Add appends the document if both budgets allow it. If even the first result
 // does not fit, it returns an error because a continuation could not advance.
 func (p *Page) Add(doc *Document) (bool, error) {

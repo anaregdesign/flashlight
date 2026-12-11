@@ -13,7 +13,7 @@ const (
 	MaxBatchGetKeys = 64
 )
 
-// Store reads committed snapshots and atomically applies validated operations.
+// Store reads committed records and atomically applies validated operations.
 type Store interface {
 	Get(context.Context, Key) (*Document, error)
 	BatchGet(context.Context, []Key) iter.Seq2[LookupResult, error]

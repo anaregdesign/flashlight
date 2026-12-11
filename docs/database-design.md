@@ -1,12 +1,12 @@
 # Flashlight Database Design
 
-Flashlight is a server-side document database written in Go. The single-node service runs one database process backed by Tarp. Applications connect to it through ConnectRPC using Protocol Buffers.
+Flashlight serves typed documents over ConnectRPC. Each Server uses the public Hitch Go SDK to access one dedicated Keyspace on a Hitch Store cluster. The Server does not open or own a local database.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** The application contract, Protobuf schema, storage encoding, and recovery artifacts can change in every release.
 
 ## 1. Document model
 
-One Flashlight instance serves one logical database. The pair `(collection, id)` identifies a document. Both components are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
+One Flashlight Keyspace is one logical database. The pair `(collection, id)` identifies a document. Both components are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
 
 `Document` carries its key, `create_time`, `update_time`, and a map of field names to typed `Value` messages. Each value selects one Protobuf `oneof` member. The server assigns both timestamps in UTC with microsecond precision.
 
@@ -30,9 +30,9 @@ On creation, the two timestamps are equal. An update preserves `create_time` and
 | Document fields | 256 KiB encoded as a Protobuf MapValue, with at most 32 levels of containers |
 | Operations per `Apply` | 1 to 32 |
 | Encoded request or response | 4 MiB |
-| List page size | 50 by default, up to 100 |
+| List and Query page size | 50 by default, up to 100 |
 
-The encoded message limit can cap a batch or page before its operation or document count reaches its limit.
+The encoded message limit can cap a batch or page before its operation or document count reaches its limit. A valid Flashlight request can also exceed the [Hitch transaction budget](#storage-engine-boundary) after expansion.
 
 ## 2. RPC contract
 
@@ -40,15 +40,15 @@ Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protob
 
 | RPC | Request | Result |
 | --- | --- | --- |
-| `Get` | Collection and ID, optional field mask | The document and its timestamps from a committed state, or `NOT_FOUND` |
-| `BatchGet` | Up to 64 keys and an optional field mask | Found documents or missing keys, in request order, from one snapshot |
-| `List` | Collection, optional page size, page token, and field mask | A page of documents in ascending byte order by ID, with a token when more results exist |
-| `Query` | Collection, named secondary index, leading equality values, optional next-field range, page settings, and field projection | A page of matching documents in index tuple and ID order, with a token when more results exist |
+| `Get` | Collection and ID, optional field mask | The document and its timestamps from one linearizable Hitch point read, or `NOT_FOUND` |
+| `BatchGet` | Up to 64 keys and an optional field mask | Found documents or missing keys, including duplicates in request order. The SDK can use different shard reads or split a large reply; no common snapshot is promised. |
+| `List` | Collection, optional page size, page token, and field mask | A page of documents in ascending byte order by ID, with a token if scanning can continue |
+| `Query` | Collection, named secondary index, leading equality values, optional next-field range, page settings, and field projection | A page of matching covering documents in tuple and ID order, with a token if scanning can continue |
 | `Apply` | An ordered `batch` of `Put`, `Delete`, and `Check` operations | One atomic result, with a shared update time when the batch contains a `Put` |
 
 ### Pagination
 
-Each `List` call reads one Tarp snapshot and releases it before responding. An unused collection returns an empty page. A page may contain fewer documents than requested to stay within the response size limit. The next page starts strictly after the last returned ID. Treat page tokens as opaque and bind them to the collection. A sequence of pages can reflect operations committed between calls. `Query` applies the same page budgets and binds its token to the index generation and predicate. See [Query and secondary indexes](query.md) for the search and maintenance contracts.
+Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty even if the page is short; a continuation may lead to an empty final page. The next call resumes strictly after the last returned ID or tuple and ID. `List` tokens are scoped to a collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
 
 ### Field masks
 
@@ -78,76 +78,75 @@ A `current_document` precondition on `Operation` accepts either `exists` or an e
 
 A nested assignment creates any maps it needs along the selected path. If a scalar or array occupies one of those ancestor paths, the new map replaces the entire value. For example, patching `{"settings":{"theme":"dark"}}` at `{"segments":["settings","theme"]}` replaces an existing scalar or array at `settings` with a map containing `theme`. Path segments always name map fields, including strings such as `"0"`.
 
-Every precondition is evaluated against the same committed state. If any precondition fails, the entire request fails without applying changes. A request can span collections, and each key can appear at most once per request. A successful batch with mutations becomes visible atomically, and Flashlight acknowledges it after durable commit. The response contains the shared `update_time` when the batch includes a Put. A batch with only Deletes or Checks omits that field. A check-only batch performs no storage write. Each read observes committed state at a point during the request and includes batches completed before the read began.
+Apply observes each touched key, including keys without mutations, then evaluates user conditions and computes changes. The single Hitch transaction guards the revision of every observed record, or its absence if missing. A concurrent change can invalidate preparation; Flashlight rereads and recomputes only after a definite conflict, up to three submissions. A successful batch therefore uses conditions and prior data that agree at the transaction's validation point, even when preparation used separate shard reads. Each key can appear at most once. Preconditions that fail or oversized transactions leave no partial writes. A successful batch contains a common `update_time` if it has a Put. Checks do not modify any user records, but a check-only batch still runs a guarded Hitch transaction.
 
 | Result code | Meaning |
 | --- | --- |
 | `INVALID_ARGUMENT` | Malformed key, document value, operation, update time, or page token, or a repeated key in an `Apply` batch |
-| `RESOURCE_EXHAUSTED` | A size, operation-count, or page-size limit was exceeded |
+| `RESOURCE_EXHAUSTED` | A request, response, transaction, or page limit was exceeded; for Apply, reduce the batch if the storage budget is the cause |
 | `ALREADY_EXISTS` | An `exists: false` precondition targets an existing key |
 | `NOT_FOUND` | A `Get` or a precondition requiring an existing document targets a missing key |
-| `ABORTED` | The expected update time differs from the current update time |
-| `FAILED_PRECONDITION` | The requested ready secondary index is unavailable |
-| `UNAVAILABLE` | The service is recovering or cannot confirm the outcome of a commit. Mark an unknown commit outcome explicitly when the service can report it. |
+| `ABORTED` | A stale update time or a definite conflict that did not resolve within the retry budget |
+| `FAILED_PRECONDITION` | The requested secondary index is not in the manifest |
+| `UNAVAILABLE` | The backing service is unavailable, or Apply reports the `CommitOutcomeUnknown` detail |
 
-A lost response or client deadline can leave the outcome unknown. The caller can use `Get` to reconcile the affected state before deciding whether to submit a new batch. After an update-time conflict, read the current state before recomputing an operation.
+A lost response or client deadline can leave the outcome unknown even without a detail. Do not retry an uncertain batch automatically. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer. After a definite conflict, reread and recompute.
 
 Applications can enforce uniqueness with a keyed reservation and `Put` with `exists: false` in the same batch as the corresponding document. Applications that manage expiry can use a range query on an indexed expiry field and timestamp-checked `Delete` for stale documents.
 
 ## 3. Go architecture and persistence
 
-Use the Go standard library for application logic and operations. Flashlight uses Tarp, ConnectRPC, the Go Protobuf runtime, and the Prometheus client.
+Use the Go standard library for application logic and operations. Flashlight uses the Hitch SDK, ConnectRPC, the Go Protobuf runtime, and the Prometheus client.
 
 | Component | Responsibility |
 | --- | --- |
 | Document model and application use cases | Express keys, documents, update timestamps, and conditional operation semantics in Go. Define the storage interface where the use cases consume it. |
 | `internal/connectapi` | Convert between Protobuf and Go types, apply wire message and response budgets, and map application errors to Connect status codes. |
 | `internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
-| `internal/tarpstore` | Initialize the database, encode storage keys, read committed snapshots, and validate and commit batches while holding the mutation lock. Apply online maintenance to the open handle and perform offline recovery. |
-| `internal/admin` and `internal/adminapi` | Admit, run, and record authorized Admin jobs. Translate between the job model and Protobuf. |
+| `internal/hitchstore` | Bootstrap the Keyspace, encode storage records, scan ranges, prepare revision-guarded transactions, and translate SDK outcomes. |
 | `internal/config` | Define the environment schema and read typed settings for each binary. |
-| `server/cmd/` | Assemble the serving process and the dedicated recovery tools. Own process signals, resource lifetimes, and output. |
+| `server/cmd/` | Assemble the Server, initializer, and readiness probe. Own signals, client lifetimes, and output. |
 
-Keep dependency direction toward the application core. The application owns its operations and indexing rules. Its typed fields use the generated Protobuf value model shared by Connect and Tarp. The command assembles the service with explicit constructor calls. It passes handlers and health callbacks to the HTTP server, and the Connect adapter supplies the response byte budget to the document service. This lets the application and storage layers apply pagination without depending on the wire encoding.
+Keep dependency direction toward the application core. The document layer owns semantics and defines the storage interface. The Connect adapter supplies a projection and byte budget so the storage adapter can paginate without transport-specific logic.
 
-One process owns a Tarp directory. Use a document key prefix and length-prefixed collection component followed by the ID bytes. This gives each collection a contiguous key range and preserves ID order within it. Bind a typed Tarp view whose values are `*flashlightv1.Document`. Its codec serializes and validates the complete Document, including its key and timestamps. Tarp performs its own storage checks at startup. Flashlight applies the current Document codec when accessing a record, so an older encoding can fail at that point. Initialize a fresh target database and transfer documents explicitly when crossing storage formats.
+| Logical key bytes | Value |
+| --- | --- |
+| `00 00` | Versioned JSON manifest containing the immutable index catalog |
+| `00 01` | Last assigned Unix microsecond, a signed 64-bit integer stored big-endian; absent before the first Put |
+| `01`, collection length and bytes, document ID bytes | Validated binary Protobuf `Document`, including key and both timestamps |
+| `03`, collection and index names prefixed with their lengths, ordered typed tuple, ID bytes | Complete covering `Document` from the same commit as the document record |
 
-Point reads and ordered collection scans use the typed view. A query walks index keys and reads the corresponding typed Documents from the same snapshot. Read projections select fields from those Documents and reduce the response size. Update-time preconditions compare the timestamp on the typed stored Document.
+Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires a valid manifest version and catalog. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
 
-For `Apply`, serialize condition evaluation and publication under one mutation lock. Read and check the affected keys before publishing a Tarp `WriteBatch` with one call to `Apply`. Encode Document mutations with the same codec used by the typed view. Put Document, index, and timestamp metadata mutations into that batch. Tarp publishes the batch atomically. The Flashlight mutation lock makes the earlier condition checks part of the same operation. The store assigns one timestamp to all successful Puts in a batch. It selects the greater of the current wall time and one microsecond after the last assigned timestamp. The first committed batch with a Put creates the high-water timestamp. Each later Put batch advances it atomically with the documents, so reopening or a clock rollback cannot make old conditions match a new version. Use Tarp's B+tree mode and a short-lived snapshot for each ordered list call.
+Put preserves a document's creation time or assigns it on creation. The next time is the greater of the current wall time in Unix microseconds and the previous high-water time plus one microsecond. The clock revision (or absence) is checked and the clock is written in the same transaction. This preserves freshness within the same database even after process restarts and wall-clock rollback. The clock is a shared write dependency. A process-local admission gate reduces contention; only Hitch revision checks protect against other processes.
 
-Treat a Tarp `Committed` outcome as committed even if the storage operation also reports an error. Fence the handle when a commit is unknown or Tarp reports `ErrUnhealthy`. An unknown commit returns `UNAVAILABLE` with `CommitOutcomeUnknown`. Newly started valid RPCs return `UNAVAILABLE` while fenced. Restart the process against the existing directory to recover before resuming service.
-
-See the [Tarp batch implementation](https://github.com/anaregdesign/tarp/blob/483b40e/write_batch.go), [Tarp durability model](https://github.com/anaregdesign/tarp/blob/483b40e/docs/durability.md), and [Connect protocol](https://connectrpc.com/docs/protocol/).
+Each index mutation removes the prior tuple if it changed or ceased to qualify and writes a new covering row if eligible. The row is refreshed even when the tuple is unchanged. Query verifies each row's key, document metadata, and tuple before projection. It uses no second document lookup and makes no promise that an independent `Get` would still return that version.
 
 ### Storage engine boundary
 
 | Owner | Responsibility |
 | --- | --- |
-| Flashlight | Own the document model, typed value and update time rules, RPC contracts, and the logical encoding of keys and values. Decide which keys to read, which ranges to scan, and which mutations must commit together. Evaluate document preconditions and translate storage outcomes into RPC results and service recovery behavior. Own maintenance operations and their policy, including when to stop the service and how to resume after restore. |
-| Tarp | Own the embedded ordered key-value engine and its physical files, exclusive directory lease, atomic durable batches and their outcomes, committed snapshots, and point and range reads over byte keys. Provide crash recovery, compaction and space reclamation, and backup, verification, and restore primitives. |
+| Flashlight | Own document semantics, logical record encodings, index membership and covering rows, optimistic guards, request budgets, RPCs, and application verification after restore. |
+| Hitch | Own ordered byte keys, shard reads, revisions, one- or two-phase transaction coordination and recovery, replication, reclamation, and cluster backup and restore. |
 
-For Query and secondary indexes, Flashlight owns field extraction, index definitions, key layout, build and publication, query bounds, and cursors. It groups document and index mutations into one Tarp batch and reads index keys and document values from the same Tarp snapshot. Tarp supplies the atomicity, ordering, and read consistency for those operations.
+Flashlight uses SDK `v0.4.0` and Hitch Protobuf `v0.6.0`, validated with Store `v0.5.0`. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace and guards, and at most 16 KiB per key and 512 KiB per value. It never splits a Flashlight Apply into independently committed batches. For example, 21 new documents that each qualify for four indexes use 128 entries: 21 document guards and writes, 84 covering writes, and the clock guard and write. Depending on the bytes, a smaller batch can be rejected.
 
-Backup verification from Tarp describes the stored key-value records. Flashlight owns document-level checks after restore and any document counts it reports. A Tarp live-key count can include index entries, index metadata, and the write-time high-water mark once a Put has committed.
-
-When Flashlight needs a missing storage-engine capability or finds a performance limitation attributable to Tarp, open or reuse an [upstream Tarp Issue](https://github.com/anaregdesign/tarp/issues) and link it from the originating Flashlight Issue. Capture the required behavior, the pinned Tarp version, and a reproducer or representative workload where available. For performance, distinguish time spent in Tarp from RPC handling, Flashlight lock wait, key encoding, and excess work caused by Flashlight's access pattern. Include the observed result and the target that the workload needs.
+Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.5.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 
 ## 4. Deployment and recovery
 
 The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
-Set `FLASHLIGHT_DATA_DIR` to the intended directory and run `flashlight-init` to initialize it. The Server opens an existing database and refuses an absent or empty directory. A terminal storage fence starts a drain and exits with an error for the supervisor to restart the process. See the [operations guide](operations.md) for readiness, request limits, backup verification, and restart procedures.
+Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and samples it to determine readiness; a transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch quiesced backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
 
-Use the Admin API to back up the running database. Restore a verified backup into a new directory with the dedicated offline tool and validate it before serving it. After restoration, clients discard pre-restore update timestamps, page tokens, and unresolved operations. Reconcile application state against the backup cutoff before opening traffic.
+## 5. Formal model and verification
 
-## 5. Acceptance criteria
+[`formal/Flashlight.lean`](../formal/Flashlight.lean) models the logical image, guarded admission, and publication. CI runs `lake build` with the pinned toolchain and treats proof warnings as errors.
 
-| Area | Scenarios |
+| Model result | Implementation and regression |
 | --- | --- |
-| Document API | Verify input limits, typed Document round trips, ordered pagination, cross-collection batch atomicity, and one winner among competing timestamp-checked operations. |
-| Secondary indexes | Verify compound query bounds, ordered cursors, atomic document and index updates, online generation builds, and recovery. |
-| Durability | Verify recovery after interruption before and after commit, including loss of the response. |
-| Maintenance | Verify online backup, offline verification and restore, capacity reclamation, and survival of live documents and update timestamps through compaction. |
+| Matching revisions (including absence) imply that observed values agree at the validation cut. Separate reads can otherwise mix cuts. | `prepare` guards all touched keys and the clock on Put; `TestCheckOnlyRejectsMixedReadCuts` interleaves a writer between observations. |
+| Stale or over-budget plans cannot publish. An unknown outcome can leave either the old or the complete new image; not a partial one. | `validateBatch`, one SDK `Apply`, and no replay after `ErrUnknownCommit`. Go regressions cover entry and byte limits and a lost acknowledgment; the live check crosses the logical split and checks the 128-entry boundary. |
+| Publication preserves covering rows, including bodies and timestamps. Puts share a fresh timestamp; batches without Puts leave the clock unchanged. | `updateIndexes` and guarded clock planning; focused tests exercise unchanged tuples, moves, deletion, and clock rollback across reopen. |
 
-Replication and automatic expiration are outside the single-node scope.
+The model assumes Hitch implements atomic guarded Apply in one Keyspace and that a live revision identifies the same value at its key within a cluster incarnation. It assumes exclusive Flashlight ownership of the namespace, a consistent starting image, distinct operation keys, and already-validated bodies (including merged patches). Request sizes are supplied by the actual encoder; Lean does not model Protobuf byte encoding, scalar ordering, network failures, Hitch replication, backup integrity, or the Go implementation itself. Unit and live integration tests check the implementation boundary, not the absence of all bugs.

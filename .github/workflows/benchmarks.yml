@@ -1,0 +1,85 @@
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Full Hitch-backed Flashlight baseline SHA (candidate is the selected ref)
+        required: true
+        type: string
+      profile:
+        description: Workload matrix profile
+        default: point-mixed
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  workload:
+    name: Paired workload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Validate baseline
+        env:
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          if [[ ! "$BASELINE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Supply a full lowercase Git commit SHA for the baseline.' >&2
+            exit 2
+          fi
+
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: candidate
+          persist-credentials: false
+
+      - name: Check out baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.baseline }}
+          path: baseline
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: candidate/server/go.mod
+          cache-dependency-path: |
+            candidate/server/go.sum
+            candidate/pb/go.sum
+            candidate/sdk/go.sum
+
+      - name: Build exact Server revisions
+        run: |
+          for variant in baseline candidate; do
+            revision=$(git -C "$variant" rev-parse HEAD)
+            docker build --label "org.opencontainers.image.revision=$revision" \
+              --tag "flashlight:$variant" "$variant"
+          done
+
+      - name: Capture and compare paired runs
+        working-directory: candidate
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          output="$RUNNER_TEMP/flashlight-benchmark"
+          python3 benchmarks/workload_matrix.py "$output" \
+            --baseline flashlight:baseline --candidate flashlight:candidate \
+            --profile "$PROFILE" --repeat 3 --duration 24s --warmup 4s
+          python3 benchmarks/summarize_workloads.py "$output" > "$output/summary.md"
+          cat "$output/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain raw captures and diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flashlight-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/flashlight-benchmark/
+            !${{ runner.temp }}/flashlight-benchmark/flashlight-bench
+          retention-days: 30
