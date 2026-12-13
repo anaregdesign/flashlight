@@ -47,7 +47,7 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 | `HITCH_FIXTURE_STORE_CPUS` | `2` | CPU quota for each of the three Store containers. |
 | `BENCH_PROMETHEUS_IMAGE` | Digest-pinned `prom/prometheus:v3.5.0` | Prometheus image. |
 
-[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store `v0.5.0` image digest and fixture topology. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
+[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store `v0.8.0` image digest and fixture topology. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
 
 ## Paired runs
 

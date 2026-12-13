@@ -4,7 +4,7 @@
 
 ## Hitch connection
 
-Provision a Hitch Store cluster first. Both `flashlight-init` and `flashlight` use the public Hitch Go SDK with authenticated connections to the Stores. The cluster's advertised origins must be reachable from both commands, not just from the host running Docker. The supported reference topology uses three seed Stores with the [Hitch v0.5.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.5.0/docs/configuration.md#store).
+Provision three seed Stores using the [Hitch v0.8.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.8.0/docs/configuration.md#store). Both `flashlight-init` and `flashlight` use the public Hitch Go SDK `v0.6.0` over mTLS. Make every advertised Store origin reachable from both commands, including from within their containers.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

@@ -21,7 +21,7 @@ One Flashlight Keyspace is one logical database. The pair `(collection, id)` ide
 
 The Go SDK accepts one JSON object as a string for document writes and converts it to typed values before sending the RPC. Malformed JSON, duplicate keys, and trailing values return `INVALID_ARGUMENT` locally. Integer literals use signed 64-bit when possible, then unsigned 64-bit. Other number literals become exact decimals. JSON strings remain strings. Use typed operations for fields that require an explicit Date, Timestamp, or numeric type. [Go SDK write methods](service-client-release.md#write-and-patch-with-json)
 
-On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time`.
+On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time` on a live document. Compare times only for the same key in one uninterrupted database history. Different keys can have equal times or advance in different orders. Do not use them as a change feed cursor, transaction identifier or database-wide ordering.
 
 | Limit | Initial value |
 | --- | --- |
@@ -48,7 +48,7 @@ Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protob
 
 ### Pagination
 
-Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty even if the page is short; a continuation may lead to an empty final page. The next call resumes strictly after the last returned ID or tuple and ID. `List` tokens are scoped to a collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
+Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty, even on an empty page. List examines at most the requested page size in physical document rows. It consumes deletion markers without returning documents, so its token can encode the ID of a deleted key. It resumes strictly after the last consumed ID, leaving any live row that exceeded the response budget for the next call. Query resumes after the last returned tuple and ID. `List` tokens are scoped to a collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
 
 ### Field masks
 
@@ -112,13 +112,29 @@ Keep dependency direction toward the application core. The document layer owns s
 | Logical key bytes | Value |
 | --- | --- |
 | `00 00` | Versioned JSON manifest containing the immutable index catalog |
-| `00 01` | Last assigned Unix microsecond, a signed 64-bit integer stored big-endian; absent before the first Put |
-| `01`, collection length and bytes, document ID bytes | Validated binary Protobuf `Document`, including key and both timestamps |
+| `01`, collection length and bytes, document ID bytes | Validated binary Protobuf `Document` or a deletion marker consisting of byte `00` and the last update time as eight signed big-endian Unix microsecond bytes |
 | `03`, collection and index names prefixed with their lengths, ordered typed tuple, ID bytes | Complete covering `Document` from the same commit as the document record |
 
-Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires a valid manifest version and catalog. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
+Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 2 and a valid catalog. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
 
-Put preserves a document's creation time or assigns it on creation. The next time is the greater of the current wall time in Unix microseconds and the previous high-water time plus one microsecond. The clock revision (or absence) is checked and the clock is written in the same transaction. This preserves freshness within the same database even after process restarts and wall-clock rollback. The clock is a shared write dependency. A process-local admission gate reduces contention; only Hitch revision checks protect against other processes.
+### Independent writes and document history
+
+For [#79](https://github.com/anaregdesign/flashlight/issues/79), the unit of coordination is one exact `(collection, id)`. Within the HTTP admission bound, a Server claims **all** keys of an Apply (including checks) together or waits with no claims. A short mutex protects the claim table. No mutex spans a read, write or wait. A conflicting waiter rechecks after an owner finishes and may exit on cancellation. Claims cover every attempt and are released on all exits. This policy permits independent submissions and makes no FIFO guarantee. Servers share no lock state. Correctness depends on the single guarded Hitch transaction.
+
+Each observed document key is in exactly one state.
+
+| Stored state | Public result | Prior time | Hitch guard |
+| --- | --- | --- | --- |
+| No row | Missing | `minTime - 1` | Absence |
+| Valid Document | Found | `update_time` | Row revision |
+| Valid deletion marker | Missing | Retained last update | Row revision |
+
+1. Verify each observation and evaluate all preconditions in operation order. An exact time never matches a missing document. An invalid key, revision or stored value aborts preparation. Marker prefix zero cannot start a valid Protobuf field. Reject malformed markers and markers in covering rows.
+2. With at least one Put, sample the UTC wall clock once per preparation and assign all Puts `max(wallMicros, 1 + max(prior[k] for k in PutKeys))`. Reject a wall year outside 1 through 9999 with `UNAVAILABLE`. Reject an exhausted Put target (`253402300799999999`) with `RESOURCE_EXHAUSTED`. Check and Delete targets never contribute. With no Put, skip the clock entirely and return no time.
+3. Preserve creation time on live updates. Creation and recreation set both timestamps to the assigned time. A patch on a missing key starts from empty fields. Replace a deleted live document with a marker **at its own key** and remove its index rows. Deleting a missing document makes no mutation. Never expire markers within a history. One key and nine value bytes plus storage overhead remain per deleted ID until recreation. Plan for this space and extra List pages on delete-heavy collections.
+4. Submit all guards and mutations together. On a definite condition failure or transaction conflict, discard the whole plan and read again under the same claims. At most three submissions are allowed. Cancellation before dispatch abandons that attempt. Once dispatched, respect the SDK verdict, including an unknown outcome. Never resubmit an unknown operation.
+
+A single unindexed Put now reads one key and sends one check and one mutation on the same key. It qualifies for Hitch 1PC under any stable routing. Indexed writes and multi-key batches can still require 2PC. For disjoint keys, covering keys are also disjoint because each includes the collection and the document ID. With fixed per-request clock samples, either commit order has identical effects. This reduces required coordination. Actual latency and throughput depend on workload and placement.
 
 Each index mutation removes the prior tuple if it changed or ceased to qualify and writes a new covering row if eligible. The row is refreshed even when the tuple is unchanged. Query verifies each row's key, document metadata, and tuple before projection. It uses no second document lookup and makes no promise that an independent `Get` would still return that version.
 
@@ -129,15 +145,15 @@ Each index mutation removes the prior tuple if it changed or ceased to qualify a
 | Flashlight | Own document semantics, logical record encodings, index membership and covering rows, optimistic guards, request budgets, RPCs, and application verification after restore. |
 | Hitch | Own ordered byte keys, shard reads, revisions, one- or two-phase transaction coordination and recovery, replication, reclamation, and cluster backup and restore. |
 
-Flashlight uses SDK `v0.4.0` and Hitch Protobuf `v0.6.0`, validated with Store `v0.5.0`. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace and guards, and at most 16 KiB per key and 512 KiB per value. It never splits a Flashlight Apply into independently committed batches. For example, 21 new documents that each qualify for four indexes use 128 entries: 21 document guards and writes, 84 covering writes, and the clock guard and write. Depending on the bytes, a smaller batch can be rejected.
+Flashlight uses SDK `v0.6.0` and Hitch Protobuf `v0.7.0`, validated with Store `v0.8.0`. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace and guards, and at most 16 KiB per key and 512 KiB per value. It never splits a Flashlight Apply into independently committed batches. For example, 21 new documents that each qualify for four indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
 
-Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.5.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
+Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.8.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 
 ## 4. Deployment and recovery
 
 The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
-Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and samples it to determine readiness; a transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch quiesced backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
+Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and samples it to determine readiness; a transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch online backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
 
 ## 5. Formal model and verification
 
@@ -145,10 +161,12 @@ Run `flashlight-init` against a new, empty Keyspace. The Server opens that manif
 
 | Model result | Implementation and regression |
 | --- | --- |
-| Matching revisions (including absence) imply that observed values agree at the validation cut. Separate reads can otherwise mix cuts. | `prepare` guards all touched keys and the clock on Put; `TestCheckOnlyRejectsMixedReadCuts` interleaves a writer between observations. |
+| Matching revisions (including absence) imply that observed values agree at the validation cut. Separate reads can otherwise mix cuts. | `prepare` guards every touched key, including missing keys with markers. `TestCheckOnlyRejectsMixedReadCuts` interleaves a writer between observations. |
 | Stale or over-budget plans cannot publish. An unknown outcome can leave either the old or the complete new image; not a partial one. | `validateBatch`, one SDK `Apply`, and no replay after `ErrUnknownCommit`. Go regressions cover entry and byte limits and a lost acknowledgment; the live check crosses the logical split and checks the 128-entry boundary. |
-| Publication preserves covering rows, including bodies and timestamps. Puts share a fresh timestamp; batches without Puts leave the clock unchanged. | `updateIndexes` and guarded clock planning; focused tests exercise unchanged tuples, moves, deletion, and clock rollback across reopen. |
+| Publication preserves covering rows, including bodies and timestamps. Puts advance beyond their own prior times, including after deletion. Disjoint requests commute for fixed wall samples. | `updateIndexes` and guarded document preparation. Tests exercise parallel submissions, unchanged tuples, moves, deletion and recreation during clock rollback across reopen. |
 | Equal ordered bounds form an empty half-open range, while reversed bounds or invalid continuations are errors. | Query validates typed operands and the cursor before choosing whether to scan. The model assumes that validated operands are already mapped to their canonical order keys. |
 | An observed counter decrease or process start change invalidates a benchmark, regardless of later observations. A new counter series is not rejected for its first value. | The reporter validates each series' observations before marking the capture complete. The model assumes ordered, per-series samples from the measurement interval; it does not detect unobserved events. |
+
+The `disjoint_physical_accesses` and `unindexed_put_one_key` proofs bound shared key dependencies. The `disjoint_apply_commutes` proof holds for fixed clock samples. These claims concern the logical read and write sets. Measure wall time separately using a fixed topology and workload.
 
 The model assumes Hitch implements atomic guarded Apply in one Keyspace and that a live revision identifies the same value at its key within a cluster incarnation. It assumes exclusive Flashlight ownership of the namespace, a consistent starting image, distinct operation keys, and already-validated bodies (including merged patches). Request sizes are supplied by the actual encoder; Lean does not model Protobuf byte encoding, scalar ordering, network failures, Hitch replication, backup integrity, or the Go implementation itself. Unit and live integration tests check the implementation boundary, not the absence of all bugs.

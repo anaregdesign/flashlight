@@ -23,7 +23,8 @@ message DocumentKey {
 message Document {
   DocumentKey key = 1;
   map<string, Value> fields = 2;
-  // A server-assigned time used for equality checks, at microsecond precision.
+  // A microsecond timestamp that increases on each Put of this key, including
+  // recreation after deletion. It does not order changes to different keys.
   google.protobuf.Timestamp update_time = 3;
   // The server-assigned time of the current document's creation.
   google.protobuf.Timestamp create_time = 4;
@@ -109,7 +110,8 @@ message ListRequest {
 message ListResponse {
   // Documents appear in ascending byte order by ID.
   repeated Document documents = 1;
-  // Continue if nonempty, even on a short page. Pages do not share a snapshot.
+  // Follow a nonempty token even on an empty page (skipped deletion markers).
+  // Each page is read independently.
   string next_page_token = 2;
 }
 

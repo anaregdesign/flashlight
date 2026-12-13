@@ -102,7 +102,7 @@ func (b queryBounds) resume(idx readyIndex, prefix []byte, token string) ([]byte
 	return afterKey(last), nil
 }
 
-func (s *Store) List(ctx context.Context, collection, afterID string, page *document.Page) (bool, error) {
+func (s *Store) List(ctx context.Context, collection, afterID string, page *document.Page) (string, error) {
 	prefix := collectionPrefix(collection)
 	lower := prefix
 	if afterID != "" {
@@ -110,23 +110,32 @@ func (s *Store) List(ctx context.Context, collection, afterID string, page *docu
 	}
 	response, err := s.firstScanPage(ctx, lower, prefixEnd(prefix), page.Size())
 	if err != nil {
-		return false, err
+		return "", err
 	}
+	var last string
 	for _, record := range response.GetRecords() {
 		if !bytes.HasPrefix(record.GetKey(), prefix) {
-			return false, errors.New("Hitch list returned a key outside the collection")
+			return "", errors.New("Hitch list returned a key outside the collection")
 		}
 		key := document.Key{Collection: collection, ID: string(record.GetKey()[len(prefix):])}
-		doc, err := decodeRecord(record, key, storageKey(key))
+		row, err := decodeRow(record, key, storageKey(key))
 		if err != nil {
-			return false, err
+			return "", err
 		}
-		added, err := page.Add(doc)
-		if err != nil || !added {
-			return !added, err
+		if row.live != nil {
+			added, err := page.Add(row.live)
+			if err != nil || !added {
+				return last, err
+			}
 		}
+		// A marker-only page must advance without scanning an unbounded
+		// number of deleted keys in one List request.
+		last = key.ID
 	}
-	return len(response.GetNextPageToken()) != 0, nil
+	if len(response.GetNextPageToken()) != 0 {
+		return last, nil
+	}
+	return "", nil
 }
 
 func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {

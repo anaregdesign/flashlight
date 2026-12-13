@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -178,9 +179,18 @@ func TestLiveHitch(t *testing.T) {
 	_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: orderKey("missing")}))
 	requireCode(t, err, connect.CodeNotFound)
 
-	count := make([]*pb.Operation, 22)
-	for i := range count {
-		count[i] = order(fmt.Sprintf("test-%02d", i), "count", "")
+	// Each Put requires a guard, a document and four covering rows.
+	// The three extra absence checks take the transaction from 126 to 129.
+	count := make([]*pb.Operation, 0, 24)
+	for i := range 21 {
+		count = append(count, order(fmt.Sprintf("test-%02d", i), "count", ""))
+	}
+	for i := range 3 {
+		count = append(count, &pb.Operation{
+			Key:             orderKey(fmt.Sprintf("absent-%d", i)),
+			CurrentDocument: &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: false}},
+			Change:          &pb.Operation_Check{Check: &pb.Check{}},
+		})
 	}
 	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Batch: count}))
 	requireCode(t, err, connect.CodeResourceExhausted)
@@ -194,22 +204,135 @@ func TestLiveHitch(t *testing.T) {
 		_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: op.Key}))
 		requireCode(t, err, connect.CodeNotFound)
 	}
-	// Trim to exactly 128 checks and mutations, including the clock.
-	apply(t, ctx, client, count[:21]...)
+	// Remove just one check. All 21 Puts must commit at the 128-entry limit.
+	atLimit := apply(t, ctx, client, count[:23]...)
+	if atLimit.CheckValid() != nil {
+		t.Fatalf("invalid update time at the 128-entry limit: %v", atLimit)
+	}
+	keys := make([]*pb.DocumentKey, 23)
+	for i := range keys {
+		keys[i] = count[i].Key
+	}
+	committed, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Keys: keys}))
+	if err != nil || len(committed.Msg.GetResults()) != len(keys) {
+		t.Fatalf("read 128-entry batch: %v, %v", committed, err)
+	}
+	for i, result := range committed.Msg.GetResults() {
+		if i < 21 {
+			if !proto.Equal(result.GetFound().GetKey(), keys[i]) || !proto.Equal(result.GetFound().GetUpdateTime(), atLimit) {
+				t.Fatalf("missing or inconsistent Put %d at limit: %v", i, result)
+			}
+		} else if !proto.Equal(result.GetMissing(), keys[i]) {
+			t.Fatalf("absence check wrote a document: %v", result)
+		}
+	}
 
 	move := order("a", "pear", "after")
 	move.CurrentDocument = updated(changed)
-	apply(t, ctx, client, move)
+	// Both Puts share one time. The surviving "a" records the deleted key's
+	// last update time across the two test processes and service restarts.
+	prior := apply(t, ctx, client, move, order(deletedID, "gone", "original"))
+	apply(t, ctx, client, &pb.Operation{
+		Key: orderKey(deletedID), CurrentDocument: updated(prior),
+		Change: &pb.Operation_Delete{Delete: &pb.Delete{}},
+	})
 	request = statusRange()
 	request.NextRange.Upper = &pb.Scalar{Value: &pb.Scalar_StringValue{StringValue: "b"}}
 	if removed := query(t, ctx, client, request); len(removed.GetDocuments()) != 0 {
 		t.Fatalf("old tuple still visible after move: %v", removed)
+	}
+	checkConcurrentOrders(t, ctx, client)
+}
+
+func checkConcurrentOrders(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient) {
+	t.Helper()
+	parallel := func(a, b *pb.Operation) [2]error {
+		start := make(chan struct{})
+		var errs [2]error
+		var wg sync.WaitGroup
+		for i, op := range []*pb.Operation{a, b} {
+			wg.Go(func() {
+				<-start
+				_, errs[i] = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Batch: []*pb.Operation{op}}))
+			})
+		}
+		close(start)
+		wg.Wait()
+		return errs
+	}
+	for _, err := range parallel(order("left", "parallel", "one"), order("right", "parallel", "two")) {
+		if err != nil {
+			t.Fatalf("disjoint Put: %v", err)
+		}
+	}
+	left := read(t, ctx, client, "left")
+	right := read(t, ctx, client, "right")
+	if left.GetFields()["payload"].GetStringValue() != "one" || right.GetFields()["payload"].GetStringValue() != "two" {
+		t.Fatal("disjoint writes did not both persist")
+	}
+	a, b := order("left", "parallel", "winner-a"), order("left", "parallel", "winner-b")
+	a.CurrentDocument, b.CurrentDocument = updated(left.GetUpdateTime()), updated(left.GetUpdateTime())
+	results := parallel(a, b)
+	winner := 0
+	if results[0] != nil {
+		winner = 1
+	}
+	if results[winner] != nil || results[1-winner] == nil || connect.CodeOf(results[1-winner]) != connect.CodeAborted {
+		t.Fatalf("expected one successful guarded update and one stale update: %v", results)
+	}
+	got := read(t, ctx, client, "left")
+	if got.GetFields()["payload"].GetStringValue() != []string{"winner-a", "winner-b"}[winner] {
+		t.Fatalf("wrong guarded update survived: %v", got)
+	}
+}
+
+const deletedID = "0-deleted" // Sorts before the first live document, "a".
+
+func checkDeletedOrder(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient, prior *timestamppb.Timestamp) {
+	t.Helper()
+	key := orderKey(deletedID)
+	_, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key}))
+	requireCode(t, err, connect.CodeNotFound)
+	batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Keys: []*pb.DocumentKey{key}}))
+	if err != nil || len(batch.Msg.GetResults()) != 1 || !proto.Equal(batch.Msg.GetResults()[0].GetMissing(), key) {
+		t.Fatalf("BatchGet of deleted key after restart: %v, %v", batch, err)
+	}
+	list := &pb.ListRequest{Collection: "orders", PageSize: 1}
+	page, err := client.List(ctx, connect.NewRequest(list))
+	if err != nil || len(page.Msg.GetDocuments()) != 0 || page.Msg.GetNextPageToken() == "" {
+		t.Fatalf("expected an empty page with a continuation for the deletion marker: %v, %v", page, err)
+	}
+	list.PageToken = page.Msg.GetNextPageToken()
+	page, err = client.List(ctx, connect.NewRequest(list))
+	if err != nil || !slices.Equal(ids(page.Msg.GetDocuments()), []string{"a"}) {
+		t.Fatalf("List did not advance past the marker: %v, %v", page, err)
+	}
+	deleted := &pb.QueryRequest{Collection: "orders", Index: "by_status",
+		EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "gone"}}}}
+	if got := query(t, ctx, client, deleted); len(got.GetDocuments()) != 0 || got.GetNextPageToken() != "" {
+		t.Fatalf("deleted covering row survived restart: %v", got)
+	}
+	stale := order(deletedID, "gone", "stale")
+	stale.CurrentDocument = updated(prior)
+	req := &pb.ApplyRequest{Batch: []*pb.Operation{stale}}
+	_, err = client.Apply(ctx, connect.NewRequest(req))
+	requireCode(t, err, connect.CodeNotFound)
+	stamp := apply(t, ctx, client, order(deletedID, "reborn", "new"))
+	if stamp.CheckValid() != nil || !stamp.AsTime().After(prior.AsTime()) {
+		t.Fatalf("recreation time %v must exceed the previous update %v", stamp, prior)
+	}
+	_, err = client.Apply(ctx, connect.NewRequest(req))
+	requireCode(t, err, connect.CodeAborted)
+	doc := read(t, ctx, client, deletedID)
+	if !proto.Equal(doc.GetCreateTime(), stamp) || !proto.Equal(doc.GetUpdateTime(), stamp) || doc.GetFields()["payload"].GetStringValue() != "new" {
+		t.Fatalf("incorrect recreated document: %v", doc)
 	}
 }
 
 func TestLiveHitchReopen(t *testing.T) {
 	ctx, client := liveClient(t)
 	before := read(t, ctx, client, "a")
+	checkDeletedOrder(t, ctx, client, before.GetUpdateTime())
 	if before.GetFields()["status"].GetStringValue() != "pear" || before.GetFields()["payload"].GetStringValue() != "after" {
 		t.Fatalf("acknowledged document did not survive reopen: %v", before)
 	}
@@ -223,7 +346,7 @@ func TestLiveHitchReopen(t *testing.T) {
 	patch.CurrentDocument = updated(before.GetUpdateTime())
 	stamp := apply(t, ctx, client, patch)
 	if stamp.CheckValid() != nil || !stamp.AsTime().After(before.GetUpdateTime().AsTime()) {
-		t.Fatalf("update clock regressed after restart: %v, previous %v", stamp, before.GetUpdateTime())
+		t.Fatalf("update time regressed after restart: %v, previous %v", stamp, before.GetUpdateTime())
 	}
 	apply(t, ctx, client, &pb.Operation{Key: orderKey("a"), CurrentDocument: updated(stamp), Change: &pb.Operation_Delete{Delete: &pb.Delete{}}})
 	if got := query(t, ctx, client, rangeRequest).GetDocuments(); len(got) != 0 {
