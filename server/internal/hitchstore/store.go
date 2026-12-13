@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	manifestVersion = 2
 	maxHitchEntries = 128
 	maxHitchMessage = 4 << 20
 	maxHitchKey     = 16 << 10
@@ -28,7 +29,6 @@ const (
 
 var (
 	catalogKey       = []byte{0, 0}
-	clockKey         = []byte{0, 1}
 	ErrUninitialized = errors.New("Flashlight keyspace is not initialized")
 	ErrNotEmpty      = errors.New("Flashlight initialization requires an empty Hitch keyspace")
 )
@@ -56,7 +56,7 @@ type Store struct {
 	catalog  []byte
 	indexes  indexCatalog
 	now      func() time.Time
-	mutation chan struct{}
+	claims   keyClaims
 	unready  atomic.Bool
 	observer Observer
 }
@@ -70,7 +70,7 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 	if _, err := buildCatalog(definitions); err != nil {
 		return err
 	}
-	data, err := json.Marshal(manifest{Version: 1, Indexes: definitions})
+	data, err := json.Marshal(manifest{Version: manifestVersion, Indexes: definitions})
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		return nil, ErrUninitialized
 	}
 	var m manifest
-	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != 1 {
+	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion {
 		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
 	}
 	catalog, err := buildCatalog(m.Indexes)
@@ -133,7 +133,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		return nil, fmt.Errorf("invalid stored index catalog: %w", err)
 	}
 	s := &Store{space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
-		mutation: make(chan struct{}, 1), observer: observer}
+		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if observer != nil {
 		observer.ObserveHitchReady(true)
 	}
@@ -190,11 +190,14 @@ func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, 
 	if err != nil {
 		return nil, storageError(err)
 	}
-	record := response.GetRecord()
-	if record == nil {
+	row, err := decodeRow(response.GetRecord(), key, encoded)
+	if err != nil {
+		return nil, err
+	}
+	if row.live == nil {
 		return nil, document.ErrNotFound
 	}
-	return decodeRecord(record, key, encoded)
+	return row.live, nil
 }
 
 func (s *Store) BatchGet(ctx context.Context, keys []document.Key) iter.Seq2[document.LookupResult, error] {
@@ -216,15 +219,12 @@ func (s *Store) BatchGet(ctx context.Context, keys []document.Key) iter.Seq2[doc
 			return
 		}
 		for i, result := range results {
-			slot := document.LookupResult{Key: keys[i]}
-			if record := result.GetRecord(); record != nil {
-				slot.Document, err = decodeRecord(record, slot.Key, encoded[i])
-				if err != nil {
-					yield(document.LookupResult{}, err)
-					return
-				}
-				slot.Found = true
+			row, err := decodeRow(result.GetRecord(), keys[i], encoded[i])
+			if err != nil {
+				yield(document.LookupResult{}, err)
+				return
 			}
+			slot := document.LookupResult{Key: keys[i], Document: row.live, Found: row.live != nil}
 			if !yield(slot, nil) {
 				return
 			}

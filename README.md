@@ -74,13 +74,19 @@ func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Docume
 
 The SDK converts JSON to typed values and uses binary Protobuf by default. Reads return typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`. [JSON writes, batches, and transactions](docs/service-client-release.md#write-and-patch-with-json)
 
+## Parallel writes and upgrades
+
+Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
+
+Use Hitch v0.8.0 and a new Keyspace with manifest version 2. Older formats cannot be opened. [Transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
+
 ## Recover from an uncertain commit
 
 A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
 
 ## Administration
 
-Initialize a dedicated, empty Keyspace with `flashlight-init`; any indexes are declared at that point. Flashlight does not provide Admin RPCs, online index rebuilds, a local backup format, or online compaction commands. Use Hitch's [quiesced backup and restore](docs/operations.md#quiesced-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
+Initialize a dedicated, empty Keyspace with `flashlight-init`; any indexes are declared at that point. Flashlight does not provide Admin RPCs, online index rebuilds, a local backup format, or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
 
 `/readyz` combines the latest authenticated Hitch manifest check and drain state. It is not an all-shard health check. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
 

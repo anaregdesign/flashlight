@@ -54,8 +54,13 @@ func TestApplyChecksExpandedCountAndWireBudgetBeforeSubmitting(t *testing.T) {
 		for i := range ops {
 			ops[i] = putOrder(fmt.Sprintf("%02d", i), "open", "")
 		}
-		// 21 creates plus the clock use exactly 128 checks and mutations.
-		if _, err := svc.Apply(t.Context(), ops[:21]); err != nil {
+		// 21 creates use 126 entries. Two checks reach the exact limit.
+		atLimit := append([]document.Operation(nil), ops[:21]...)
+		for _, id := range []string{"missing-a", "missing-b"} {
+			atLimit = append(atLimit, document.Operation{Key: document.Key{Collection: "orders", ID: id},
+				Kind: document.Check, Precondition: &document.Precondition{Kind: document.ExistsCondition}})
+		}
+		if _, err := svc.Apply(t.Context(), atLimit); err != nil {
 			t.Fatalf("batch at the Hitch count boundary: %v", err)
 		}
 		// Moving four existing index entries takes four extra tombstones per key.

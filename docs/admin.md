@@ -14,8 +14,12 @@ Reserve a Keyspace in your deployment configuration and exclude all non-Flashlig
 
 The [index catalog](query.md#declare-indexes-at-initialization) is fixed at initialization. To add, change, or remove an index, initialize a separate Keyspace, transfer documents with typed writes, verify the new Query results, and cut over. There is no live index inspection, rebuild, or drop endpoint. Keep the deployed catalog with the configuration used to initialize it.
 
+## Replace an older format
+
+Stop source writes and keep the matching source binary, data and verified backup. Initialize an empty target Keyspace with the required indexes. Read live documents with the old release and copy their typed fields through Put using the new release. Compare counts, keys, typed values and representative Query results before switching clients. The target builds new covering rows and timestamps. Discard cached timestamps, transactions and pagination tokens. Keep the source isolated. After accepting target writes, reconcile them before any rollback. Never edit an old manifest in place or point mixed releases at the same Keyspace.
+
 ## Maintain and recover storage
 
-Manage capacity, replication, reclamation, and quiesced backup and restore through Hitch. Use separate privileged Hitch operator credentials, not the Flashlight coordinator identity. Flashlight supplies the application-level checks after recovery. See [Hitch maintenance](operations.md#quiesced-backup) and [restore and cutover](operations.md#restore-drill-and-cutover).
+Manage capacity, replication, reclamation, and online backup and restore through Hitch. Use separate privileged Hitch operator credentials, not the Flashlight coordinator identity. Flashlight supplies the application-level checks after recovery. See [Hitch maintenance](operations.md#online-backup) and [restore and cutover](operations.md#restore-drill-and-cutover).
 
 An embedded Tarp release's Admin RPCs, commands, data directories, and archives belong to that release. Retain the old binaries and verified backups for any source you still need; never mount or modify them as part of Hitch initialization.

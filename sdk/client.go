@@ -68,7 +68,8 @@ func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask
 }
 
 // List returns a page of documents in ID order. Follow NextPageToken even on
-// short pages; successive pages do not share a snapshot. Zero uses the default page size.
+// empty pages caused by deletion markers. Each page is read independently.
+// Zero uses the default page size.
 // An optional mask applies to every document in the page.
 func (c *Client) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
 	mask, err := readMask(masks)

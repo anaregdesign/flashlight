@@ -126,7 +126,8 @@ type Document struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Key    *DocumentKey           `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	Fields map[string]*Value      `protobuf:"bytes,2,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// A server-assigned time used for equality checks, at microsecond precision.
+	// A microsecond timestamp that increases on each Put of this key, including
+	// recreation after deletion. It does not order changes to different keys.
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// The server-assigned time of the current document's creation.
 	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
@@ -906,7 +907,8 @@ type ListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Documents appear in ascending byte order by ID.
 	Documents []*Document `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
-	// Continue if nonempty, even on a short page. Pages do not share a snapshot.
+	// Follow a nonempty token even on an empty page (skipped deletion markers).
+	// Each page is read independently.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

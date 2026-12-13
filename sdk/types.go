@@ -44,6 +44,8 @@ func parseMicrosecondTime(raw *timestamppb.Timestamp) (time.Time, error) {
 }
 
 // Document contains a document's typed fields and server-assigned timestamps.
+// UpdateTime increases for each Put of this key, even across deletion and
+// recreation. Times on different keys can coincide or advance out of order.
 type Document struct {
 	Key        Key
 	Fields     map[string]*flashlightv1.Value

@@ -5,8 +5,8 @@ Flashlight owns the public document API, immutable index catalog, and constructi
 | Area | Verification |
 | --- | --- |
 | API and typed values | Go tests cover field masks, conditional batches, typed values, authorization, contention, and error mapping. Buf lint, format, and regeneration protect the wire schema and bindings. |
-| Atomicity, budget, index rows, and time | The [Lean model](database-design.md#5-formal-model-and-verification) proves invariants at the storage boundary. Go regressions exercise exact encoding limits, mixed reads, covering updates, and uncertain commits. |
-| Live storage | `scripts/check-hitch.sh` uses the shipped commands and three pinned Hitch Stores. It exercises cross-shard operations, short pages, refusal to initialize a populated namespace, readiness recovery, and durable reopen. CI runs it on pull requests; the release workflow runs it against the published image. |
+| Atomicity, budget, index rows, and time | The [Lean model](database-design.md#5-formal-model-and-verification) proves invariants at the storage boundary. Go regressions exercise parallel progress while an SDK submission is blocked, waiter cancellation, stale marker retries across Servers, clock rollback, exact encoding limits, mixed reads, covering updates and uncertain commits. |
+| Live storage | `scripts/check-hitch.sh` uses the shipped commands and three pinned Hitch Stores. It exercises independent and competing writes, cross-shard operations, empty List pages after deletion, refusal to initialize a populated namespace, readiness recovery, and durable reopen. CI runs it on pull requests; the release workflow runs it against the published image. |
 | Recovery procedure | Follow the [restore drill](operations.md#restore-drill-and-cutover) in an isolated environment before depending on a new deployment for recovery. A process restart test does not certify backup, restore, or disaster recovery. |
 | Performance | Use [paired workload captures](../benchmarks/README.md#paired-runs) for regressions and report actual measurements with provenance. The [historical reports](benchmarks/) characterize Tarp, not Hitch. |
 

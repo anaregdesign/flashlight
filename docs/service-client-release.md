@@ -131,7 +131,7 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 }
 ```
 
-`Check` leaves the checked document and its timestamps intact. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
+`Check` leaves the checked document and its timestamps intact. Use a timestamp only with its original key and database history. It increases across deletion and recreation on that key. Different keys may have equal or out-of-order timestamps. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
 
 ## Run an optimistic transaction
 
