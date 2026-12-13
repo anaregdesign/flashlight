@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -109,9 +109,9 @@ func guardedOperations(keys []Key, guards map[Key]*Precondition, writes []Operat
 
 		var guarded Operation
 		switch change := wire.GetChange().(type) {
-		case *flashlightv1.Operation_Put:
+		case *pb.Operation_Put:
 			guarded = putOperation(key, change.Put.GetBody(), change.Put.GetUpdateMask(), guard)
-		case *flashlightv1.Operation_Delete:
+		case *pb.Operation_Delete:
 			guarded = DeleteOperation(key, guard)
 		default:
 			return nil, fmt.Errorf("transaction operation %d must be a Put or Delete", i)
@@ -129,7 +129,7 @@ func guardedOperations(keys []Key, guards map[Key]*Precondition, writes []Operat
 	return operations, nil
 }
 
-func checkTransactionPrecondition(given, guard *flashlightv1.Precondition) error {
+func checkTransactionPrecondition(given, guard *pb.Precondition) error {
 	if given == nil {
 		return nil
 	}
@@ -138,11 +138,11 @@ func checkTransactionPrecondition(given, guard *flashlightv1.Precondition) error
 	}
 	updated := guard.GetUpdateTime()
 	switch condition := given.GetConditionType().(type) {
-	case *flashlightv1.Precondition_Exists:
+	case *pb.Precondition_Exists:
 		if condition.Exists == (updated != nil) {
 			return nil
 		}
-	case *flashlightv1.Precondition_UpdateTime:
+	case *pb.Precondition_UpdateTime:
 		if proto.Equal(condition.UpdateTime, updated) {
 			return nil
 		}
@@ -160,7 +160,7 @@ func retryTransaction(err error) bool {
 	}
 	switch status.Code() {
 	case connect.CodeAborted, connect.CodeNotFound, connect.CodeAlreadyExists:
-		unknown := string((&flashlightv1.CommitOutcomeUnknown{}).ProtoReflect().Descriptor().FullName())
+		unknown := string((&pb.CommitOutcomeUnknown{}).ProtoReflect().Descriptor().FullName())
 		for _, detail := range status.Details() {
 			if detail.Type() == unknown {
 				return false

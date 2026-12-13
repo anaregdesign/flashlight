@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
@@ -139,12 +139,12 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	deadline, endProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer endProbe()
 	baseURL := scheme + "://" + address
-	client := flashlightv1connect.NewDocumentServiceClient(httpClient, baseURL)
+	client := pbconnect.NewDocumentServiceClient(httpClient, baseURL)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		_, err := client.Get(deadline, connect.NewRequest(&flashlightv1.GetRequest{
-			Key: &flashlightv1.DocumentKey{Collection: "probe", Id: "ready"},
+		_, err := client.Get(deadline, connect.NewRequest(&pb.GetRequest{
+			Key: &pb.DocumentKey{Collection: "probe", Id: "ready"},
 		}))
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			break

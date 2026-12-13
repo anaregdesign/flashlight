@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -124,7 +124,7 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 			defer inFlight.Dec()
 
 			started := time.Now()
-			if apply, ok := request.Any().(*flashlightv1.ApplyRequest); ok {
+			if apply, ok := request.Any().(*pb.ApplyRequest); ok {
 				m.applyBatch.Observe(float64(len(apply.GetBatch())))
 			}
 			response, err := next(ctx, request)
@@ -135,12 +135,12 @@ func (m *Metrics) Interceptor() connect.Interceptor {
 				code = connect.CodeOf(err).String()
 			} else {
 				switch message := response.Any().(type) {
-				case *flashlightv1.ListResponse:
+				case *pb.ListResponse:
 					m.listSize.Observe(float64(len(message.GetDocuments())))
-				case *flashlightv1.QueryResponse:
+				case *pb.QueryResponse:
 					m.querySize.Observe(float64(len(message.GetDocuments())))
-				case *flashlightv1.BatchGetResponse:
-					if batch, ok := request.Any().(*flashlightv1.BatchGetRequest); ok {
+				case *pb.BatchGetResponse:
+					if batch, ok := request.Any().(*pb.BatchGetRequest); ok {
 						m.batchGet.observe(batch, message)
 					}
 				}
@@ -169,5 +169,5 @@ func (m *Metrics) ObserveHitchReady(ready bool) {
 }
 
 func methodName(procedure string) string {
-	return strings.TrimPrefix(procedure, "/"+flashlightv1connect.DocumentServiceName+"/")
+	return strings.TrimPrefix(procedure, "/"+pbconnect.DocumentServiceName+"/")
 }

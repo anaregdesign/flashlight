@@ -6,7 +6,7 @@ import (
 	"path"
 	"sync/atomic"
 
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 )
 
 type responseByteTransport struct {
@@ -17,11 +17,11 @@ type responseByteTransport struct {
 func newResponseByteTransport(transport *http.Transport) *responseByteTransport {
 	counters := make(map[string]*atomic.Uint64)
 	for _, procedure := range []string{
-		flashlightv1connect.DocumentServiceApplyProcedure,
-		flashlightv1connect.DocumentServiceBatchGetProcedure,
-		flashlightv1connect.DocumentServiceGetProcedure,
-		flashlightv1connect.DocumentServiceListProcedure,
-		flashlightv1connect.DocumentServiceQueryProcedure,
+		pbconnect.DocumentServiceApplyProcedure,
+		pbconnect.DocumentServiceBatchGetProcedure,
+		pbconnect.DocumentServiceGetProcedure,
+		pbconnect.DocumentServiceListProcedure,
+		pbconnect.DocumentServiceQueryProcedure,
 	} {
 		counters[procedure] = new(atomic.Uint64)
 	}

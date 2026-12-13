@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -33,7 +33,7 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 		Key: foundKey, Fields: activeBody(true).GetFields(),
 		CreateTime: timestamppb.New(testTime(0)), UpdateTime: timestamppb.New(testTime(1)),
 	}
-	_, handler := flashlightv1connect.NewDocumentServiceHandler(projectedServer{
+	_, handler := pbconnect.NewDocumentServiceHandler(projectedServer{
 		get: func(req *pb.GetRequest) *pb.GetResponse {
 			want := &pb.GetRequest{Key: foundKey, Mask: wireMask}
 			if !proto.Equal(req, want) {
@@ -113,7 +113,7 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 			Change:          &pb.Operation_Check{Check: &pb.Check{}},
 		},
 	}}
-	_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+	_, handler := pbconnect.NewDocumentServiceHandler(applyServer{
 		apply: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 			if !proto.Equal(req, want) {
 				t.Errorf("Apply = %v, want %v", req, want)
@@ -175,7 +175,7 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 					UpdateMask: &pb.DocumentMask{FieldPaths: test.fieldPath},
 				}},
 			}}}
-			_, handler := flashlightv1connect.NewDocumentServiceHandler(applyServer{
+			_, handler := pbconnect.NewDocumentServiceHandler(applyServer{
 				apply: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 					if !proto.Equal(req, want) {
 						t.Errorf("Apply = %v, want %v", req, want)
@@ -252,7 +252,7 @@ func TestMalformedDocumentMasksFailBeforeRPC(t *testing.T) {
 }
 
 type projectedServer struct {
-	flashlightv1connect.UnimplementedDocumentServiceHandler
+	pbconnect.UnimplementedDocumentServiceHandler
 	get      func(*pb.GetRequest) *pb.GetResponse
 	batchGet func(*pb.BatchGetRequest) *pb.BatchGetResponse
 }

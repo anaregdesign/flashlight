@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"google.golang.org/protobuf/proto"
@@ -15,10 +15,10 @@ import (
 
 func TestDocumentGzipNegotiation(t *testing.T) {
 	store := newTestStore(t)
-	key := &flashlightv1.DocumentKey{Collection: "orders", Id: "small-get"}
+	key := &pb.DocumentKey{Collection: "orders", Id: "small-get"}
 	client := testClient(store)
 	apply(t, client, putIfAbsent(key, `{"status":"paid"}`))
-	request := &flashlightv1.GetRequest{Key: key}
+	request := &pb.GetRequest{Key: key}
 	want, err := client.Get(t.Context(), connect.NewRequest(request))
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestDocumentGzipNegotiation(t *testing.T) {
 						options = append(options, mode.option)
 					}
 					transport := &compressionHeaders{transport: server.Client().Transport}
-					client := flashlightv1connect.NewDocumentServiceClient(&http.Client{Transport: transport}, server.URL, options...)
+					client := pbconnect.NewDocumentServiceClient(&http.Client{Transport: transport}, server.URL, options...)
 					got, err := client.Get(t.Context(), connect.NewRequest(request))
 					if err != nil {
 						t.Fatal(err)

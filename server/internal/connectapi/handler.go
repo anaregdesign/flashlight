@@ -8,8 +8,8 @@ import (
 	"net/http"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -19,7 +19,7 @@ type handler struct {
 }
 
 func NewHandler(service *document.Service, interceptors ...connect.Interceptor) (string, http.Handler) {
-	return flashlightv1connect.NewDocumentServiceHandler(&handler{service: service},
+	return pbconnect.NewDocumentServiceHandler(&handler{service: service},
 		connect.WithReadMaxBytes(MaxMessageBytes),
 		connect.WithSendMaxBytes(MaxMessageBytes),
 		// Replace the bundled codec so the server advertises gzip once.
@@ -40,7 +40,7 @@ func newDocumentGzipWriter() connect.Compressor {
 	return writer
 }
 
-func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.GetRequest]) (*connect.Response[flashlightv1.GetResponse], error) {
+func (h *handler) Get(ctx context.Context, req *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error) {
 	mask, err := readMask(req.Msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
@@ -49,10 +49,10 @@ func (h *handler) Get(ctx context.Context, req *connect.Request[flashlightv1.Get
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&flashlightv1.GetResponse{Document: readDocument(doc, mask)}), nil
+	return connect.NewResponse(&pb.GetResponse{Document: readDocument(doc, mask)}), nil
 }
 
-func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.ListRequest]) (*connect.Response[flashlightv1.ListResponse], error) {
+func (h *handler) List(ctx context.Context, req *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error) {
 	msg := req.Msg
 	mask, err := readMask(msg.GetMask())
 	if err != nil {
@@ -63,14 +63,14 @@ func (h *handler) List(ctx context.Context, req *connect.Request[flashlightv1.Li
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	response := &flashlightv1.ListResponse{
+	response := &pb.ListResponse{
 		Documents:     page.Documents,
 		NextPageToken: page.NextToken,
 	}
 	return connect.NewResponse(response), nil
 }
 
-func (h *handler) Apply(ctx context.Context, req *connect.Request[flashlightv1.ApplyRequest]) (*connect.Response[flashlightv1.ApplyResponse], error) {
+func (h *handler) Apply(ctx context.Context, req *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error) {
 	if hasUnknownFields(req.Msg.ProtoReflect()) {
 		return nil, rpcError(document.ErrInvalidArgument)
 	}
@@ -91,25 +91,25 @@ func (h *handler) Apply(ctx context.Context, req *connect.Request[flashlightv1.A
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	response := &flashlightv1.ApplyResponse{}
+	response := &pb.ApplyResponse{}
 	if updateTime != nil {
 		response.UpdateTime = updateTime.Proto()
 	}
 	return connect.NewResponse(response), nil
 }
 
-func fromKey(key *flashlightv1.DocumentKey) document.Key {
+func fromKey(key *pb.DocumentKey) document.Key {
 	return document.Key{Collection: key.GetCollection(), ID: key.GetId()}
 }
 
-func fromOperation(operation *flashlightv1.Operation) (document.Operation, error) {
+func fromOperation(operation *pb.Operation) (document.Operation, error) {
 	if operation == nil {
 		return document.Operation{}, document.ErrInvalidArgument
 	}
 	op := document.Operation{Key: fromKey(operation.GetKey())}
 	current := operation.GetCurrentDocument()
 	switch change := operation.GetChange().(type) {
-	case *flashlightv1.Operation_Put:
+	case *pb.Operation_Put:
 		if change.Put == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
@@ -120,12 +120,12 @@ func fromOperation(operation *flashlightv1.Operation) (document.Operation, error
 			return document.Operation{}, err
 		}
 		op.UpdateMask = mask
-	case *flashlightv1.Operation_Delete:
+	case *pb.Operation_Delete:
 		if change.Delete == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
 		op.Kind = document.Delete
-	case *flashlightv1.Operation_Check:
+	case *pb.Operation_Check:
 		if change.Check == nil {
 			return document.Operation{}, document.ErrInvalidArgument
 		}
@@ -141,14 +141,14 @@ func fromOperation(operation *flashlightv1.Operation) (document.Operation, error
 	return op, err
 }
 
-func fromPrecondition(current *flashlightv1.Precondition) (*document.Precondition, error) {
+func fromPrecondition(current *pb.Precondition) (*document.Precondition, error) {
 	if current == nil {
 		return nil, nil
 	}
 	switch condition := current.GetConditionType().(type) {
-	case *flashlightv1.Precondition_Exists:
+	case *pb.Precondition_Exists:
 		return &document.Precondition{Kind: document.ExistsCondition, Exists: condition.Exists}, nil
-	case *flashlightv1.Precondition_UpdateTime:
+	case *pb.Precondition_UpdateTime:
 		updateTime, err := document.ParseUpdateTime(condition.UpdateTime)
 		if err != nil {
 			return nil, err
@@ -206,7 +206,7 @@ func rpcError(err error) *connect.Error {
 		return connect.NewError(connect.CodeAborted, document.ErrConflict)
 	case errors.Is(err, document.ErrUnknownCommit):
 		response := connect.NewError(connect.CodeUnavailable, document.ErrUnknownCommit)
-		if detail, err := connect.NewErrorDetail(&flashlightv1.CommitOutcomeUnknown{}); err == nil {
+		if detail, err := connect.NewErrorDetail(&pb.CommitOutcomeUnknown{}); err == nil {
 			response.AddDetail(detail)
 		}
 		return response

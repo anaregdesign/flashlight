@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -64,19 +64,19 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	}
 
 	body := `{"batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{"fields":{"status":{"stringValue":"open"}}}},"currentDocument":{"exists":false}}]}`
-	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusOK)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, body, http.StatusConflict)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{"key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceBatchGetProcedure, `{"keys":[
+	request(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, body, http.StatusOK)
+	request(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, body, http.StatusConflict)
+	request(http.MethodPost, pbconnect.DocumentServiceListProcedure, `{"collection":"private-collection"}`, http.StatusOK)
+	request(http.MethodPost, pbconnect.DocumentServiceGetProcedure, `{"key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
+	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"keys":[
 		{"collection":"private-collection","id":"private-id"},
 		{"collection":"private-collection","id":"missing"},
 		{"collection":"private-collection","id":"missing"},
 		{"collection":"private-collection","id":"private-id"}
 	]}`, http.StatusOK)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceBatchGetProcedure, `{"keys":[{"id":"private-id"}]}`, http.StatusBadRequest)
-	request(http.MethodPost, flashlightv1connect.DocumentServiceGetProcedure, `{broken`, http.StatusBadRequest)
-	request(http.MethodPost, "/"+flashlightv1connect.DocumentServiceName+"/private-method", `{}`, http.StatusNotFound)
+	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"keys":[{"id":"private-id"}]}`, http.StatusBadRequest)
+	request(http.MethodPost, pbconnect.DocumentServiceGetProcedure, `{broken`, http.StatusBadRequest)
+	request(http.MethodPost, "/"+pbconnect.DocumentServiceName+"/private-method", `{}`, http.StatusNotFound)
 
 	for range 2 {
 		scrape := request(http.MethodGet, "/metrics", "", http.StatusOK)
@@ -110,7 +110,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 		}
 	}
 
-	request(http.MethodPost, flashlightv1connect.DocumentServiceQueryProcedure, `{"collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
+	request(http.MethodPost, pbconnect.DocumentServiceQueryProcedure, `{"collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
 	scrape := strings.Split(request(http.MethodGet, "/metrics", "", http.StatusOK), "\n")
 	for _, want := range []string{
 		"flashlight_query_documents_returned_sum 1",

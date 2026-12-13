@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 )
@@ -182,7 +182,7 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 		if err != nil {
 			return err
 		}
-		expected, err := idx.entryKey(&flashlightv1.MapValue{Fields: doc.Fields}, id)
+		expected, err := idx.entryKey(&pb.MapValue{Fields: doc.Fields}, id)
 		if err != nil || !bytes.Equal(expected, key) {
 			return errors.New("stored covering Document does not match the index tuple")
 		}

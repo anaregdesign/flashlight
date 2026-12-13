@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/connectapi"
 
 	"connectrpc.com/connect"
@@ -149,7 +149,7 @@ func TestProtoJSONApplyRejectsUnknownDeleteField(t *testing.T) {
 	_, handler := connectapi.NewHandler(document.NewService(store))
 	for _, contentType := range []string{"application/json", "application/json; charset=utf-8"} {
 		body := `{"batch":[{"key":{"collection":"items","id":"a"},"delete":{"unexpectedField":true}}]}`
-		req := httptest.NewRequest(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Connect-Protocol-Version", "1")
 		result := httptest.NewRecorder()
@@ -189,7 +189,7 @@ func TestApplyRejectsUnknownFieldInUpdateMaskAtomically(t *testing.T) {
 		{"ProtoJSON", func(t *testing.T) {
 			_, handler := connectapi.NewHandler(document.NewService(store))
 			body := `{"batch":[{"key":{"collection":"items","id":"a"},"put":{"body":{}}},{"key":{"collection":"items","id":"b"},"put":{"body":{},"updateMask":{"unexpectedField":true}}}]}`
-			request := httptest.NewRequest(http.MethodPost, flashlightv1connect.DocumentServiceApplyProcedure, strings.NewReader(body))
+			request := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Connect-Protocol-Version", "1")
 			response := httptest.NewRecorder()

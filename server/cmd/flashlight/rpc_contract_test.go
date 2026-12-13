@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -44,7 +45,14 @@ func TestRPCContractMutualTLS(t *testing.T) {
 		{name: "document", client: document},
 		{name: "metrics", client: clientFor(testMetricsClientURI)},
 	}
-	descriptor := flashlightv1.File_flashlight_v1_document_proto.Services().ByName("DocumentService")
+	service, err := protoregistry.GlobalFiles.FindDescriptorByName(pbconnect.DocumentServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, ok := service.(protoreflect.ServiceDescriptor)
+	if !ok {
+		t.Fatalf("%s is not a service", service.FullName())
+	}
 	expectations := map[protoreflect.Name]rpcExpectation{
 		"Get":      {status: http.StatusBadRequest, code: "invalid_argument"},
 		"BatchGet": {status: http.StatusOK},

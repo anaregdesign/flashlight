@@ -1,9 +1,11 @@
 # Flashlight repository instructions
 
-## Compatibility before v1
+## Compatibility and naming
 
 - Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases. Public APIs, RPC and Protobuf contracts, SDKs, configuration, on-disk formats, and backup formats may change in every release.
 - Remove compatibility-only code, including aliases, adapters, fallback codecs, and automatic migrations.
+- Name handwritten packages, files, types, functions, tests and examples by purpose. Omit release and format numbers from their names. Keep release tags, dependency pins, protocol constants and format checks explicit.
+- Use only the `flashlight.v1` Protobuf namespace for now. Update it in place. Keep the generated package names and RPC paths. In handwritten Go, import Flashlight messages as `pb` and the generated Connect bindings as `pbconnect`.
 - Choose the simplest correct interface and data model for current requirements. Make breaking changes when they improve the design.
 - Require a valid Flashlight manifest in a dedicated Hitch Keyspace and use the current Flashlight codec when accessing records. Keep data transfer between releases explicit and preserve the source.
 

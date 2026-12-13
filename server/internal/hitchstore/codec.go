@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	"google.golang.org/protobuf/proto"
@@ -86,9 +86,9 @@ func decodeRow(record *kv.Record, key document.Key, encoded []byte) (documentRow
 	return documentRow{live: live, last: document.UpdateTime(live.UpdateTime.AsTime().UnixMicro())}, nil
 }
 
-func encodeDocument(key document.Key, created, updated document.UpdateTime, body *flashlightv1.MapValue) ([]byte, error) {
+func encodeDocument(key document.Key, created, updated document.UpdateTime, body *pb.MapValue) ([]byte, error) {
 	return proto.MarshalOptions{Deterministic: true}.Marshal(&document.Document{
-		Key:    &flashlightv1.DocumentKey{Collection: key.Collection, Id: key.ID},
+		Key:    &pb.DocumentKey{Collection: key.Collection, Id: key.ID},
 		Fields: body.GetFields(), CreateTime: created.Proto(), UpdateTime: updated.Proto(),
 	})
 }
@@ -108,7 +108,7 @@ func decodeRecord(record *kv.Record, key document.Key, encoded []byte) (*documen
 	if !key.Valid() || document.KeyFromProto(doc.GetKey()) != key || createErr != nil || updateErr != nil || created > updated {
 		return nil, errors.New("invalid stored document metadata")
 	}
-	if err := document.ValidateBody(&flashlightv1.MapValue{Fields: doc.Fields}); err != nil {
+	if err := document.ValidateBody(&pb.MapValue{Fields: doc.Fields}); err != nil {
 		// Stored corruption is not a client input error.
 		return nil, fmt.Errorf("invalid stored document body: %v", err)
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -25,11 +25,11 @@ type Key struct {
 	ID         ID
 }
 
-func (key Key) toProto() *flashlightv1.DocumentKey {
-	return &flashlightv1.DocumentKey{Collection: string(key.Collection), Id: string(key.ID)}
+func (key Key) toProto() *pb.DocumentKey {
+	return &pb.DocumentKey{Collection: string(key.Collection), Id: string(key.ID)}
 }
 
-func fromProtoKey(key *flashlightv1.DocumentKey) Key {
+func fromProtoKey(key *pb.DocumentKey) Key {
 	return Key{Collection: Collection(key.GetCollection()), ID: ID(key.GetId())}
 }
 
@@ -48,12 +48,12 @@ func parseMicrosecondTime(raw *timestamppb.Timestamp) (time.Time, error) {
 // recreation. Times on different keys can coincide or advance out of order.
 type Document struct {
 	Key        Key
-	Fields     map[string]*flashlightv1.Value
+	Fields     map[string]*pb.Value
 	UpdateTime time.Time
 	CreateTime time.Time
 }
 
-func fromProtoDocument(msg *flashlightv1.Document) (Document, error) {
+func fromProtoDocument(msg *pb.Document) (Document, error) {
 	key := msg.GetKey()
 	if key == nil {
 		return Document{}, errors.New("server returned a document without a key")
@@ -82,19 +82,19 @@ func fromProtoDocument(msg *flashlightv1.Document) (Document, error) {
 type Query struct {
 	Collection  Collection
 	Index       Index
-	EqualPrefix []*flashlightv1.Scalar
-	NextRange   *flashlightv1.Range
+	EqualPrefix []*pb.Scalar
+	NextRange   *pb.Range
 	PageSize    uint32
 	PageToken   string
 	Mask        DocumentMask
 }
 
-func (query Query) toProto() (*flashlightv1.QueryRequest, error) {
+func (query Query) toProto() (*pb.QueryRequest, error) {
 	mask, err := query.Mask.toOptionalProto()
 	if err != nil {
 		return nil, err
 	}
-	return &flashlightv1.QueryRequest{
+	return &pb.QueryRequest{
 		Collection:  string(query.Collection),
 		Index:       string(query.Index),
 		EqualPrefix: query.EqualPrefix,
@@ -118,15 +118,15 @@ type BatchGetResult struct {
 	Document *Document
 }
 
-func fromProtoBatchGetResult(msg *flashlightv1.BatchGetResult) (BatchGetResult, error) {
+func fromProtoBatchGetResult(msg *pb.BatchGetResult) (BatchGetResult, error) {
 	switch result := msg.GetResult().(type) {
-	case *flashlightv1.BatchGetResult_Found:
+	case *pb.BatchGetResult_Found:
 		doc, err := fromProtoDocument(result.Found)
 		if err != nil {
 			return BatchGetResult{}, err
 		}
 		return BatchGetResult{Key: doc.Key, Document: &doc}, nil
-	case *flashlightv1.BatchGetResult_Missing:
+	case *pb.BatchGetResult_Missing:
 		if result.Missing != nil {
 			return BatchGetResult{Key: fromProtoKey(result.Missing)}, nil
 		}
@@ -134,7 +134,7 @@ func fromProtoBatchGetResult(msg *flashlightv1.BatchGetResult) (BatchGetResult, 
 	return BatchGetResult{}, errors.New("server returned an empty batch get result")
 }
 
-func fromProtoPage(messages []*flashlightv1.Document, nextPageToken string) (Page, error) {
+func fromProtoPage(messages []*pb.Document, nextPageToken string) (Page, error) {
 	page := Page{Documents: make([]Document, len(messages)), NextPageToken: nextPageToken}
 	for i, message := range messages {
 		doc, err := fromProtoDocument(message)
@@ -149,24 +149,24 @@ func fromProtoPage(messages []*flashlightv1.Document, nextPageToken string) (Pag
 // Precondition restricts the document state in which an operation can succeed.
 // Use Exists or UpdatedAt to construct one.
 type Precondition struct {
-	message flashlightv1.Precondition
+	message pb.Precondition
 }
 
 // Exists requires the document to exist or be absent, according to exists.
 func Exists(exists bool) *Precondition {
-	return &Precondition{message: flashlightv1.Precondition{
-		ConditionType: &flashlightv1.Precondition_Exists{Exists: exists},
+	return &Precondition{message: pb.Precondition{
+		ConditionType: &pb.Precondition_Exists{Exists: exists},
 	}}
 }
 
 // UpdatedAt requires an existing document with the given update time.
 func UpdatedAt(updateTime time.Time) *Precondition {
-	return &Precondition{message: flashlightv1.Precondition{
-		ConditionType: &flashlightv1.Precondition_UpdateTime{UpdateTime: timestamppb.New(updateTime)},
+	return &Precondition{message: pb.Precondition{
+		ConditionType: &pb.Precondition_UpdateTime{UpdateTime: timestamppb.New(updateTime)},
 	}}
 }
 
-func (condition *Precondition) toProto() *flashlightv1.Precondition {
+func (condition *Precondition) toProto() *pb.Precondition {
 	if condition == nil {
 		return nil
 	}
@@ -175,7 +175,7 @@ func (condition *Precondition) toProto() *flashlightv1.Precondition {
 
 // Operation is a condition or mutation that Apply executes as part of a batch.
 type Operation struct {
-	message *flashlightv1.Operation
+	message *pb.Operation
 }
 
 // PutOperation creates a full replacement or insertion from a JSON object.
@@ -196,13 +196,13 @@ func PatchOperation(key Key, bodyJSON string, mask DocumentMask, condition *Prec
 
 // TypedPutOperation creates a full replacement or insertion with explicit
 // Protobuf types, including calendar dates and timestamps.
-func TypedPutOperation(key Key, body *flashlightv1.MapValue, condition *Precondition) Operation {
+func TypedPutOperation(key Key, body *pb.MapValue, condition *Precondition) Operation {
 	return putOperation(key, body, nil, condition)
 }
 
 // TypedPatchOperation applies the fields selected by mask with explicit Protobuf types.
 // A malformed mask path returns INVALID_ARGUMENT.
-func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask, condition *Precondition) (Operation, error) {
+func TypedPatchOperation(key Key, body *pb.MapValue, mask DocumentMask, condition *Precondition) (Operation, error) {
 	updateMask, err := mask.toProto()
 	if err != nil {
 		return Operation{}, err
@@ -210,19 +210,19 @@ func TypedPatchOperation(key Key, body *flashlightv1.MapValue, mask DocumentMask
 	return putOperation(key, body, updateMask, condition), nil
 }
 
-func jsonWriteOperation(key Key, bodyJSON string, mask *flashlightv1.DocumentMask, condition *Precondition) (Operation, error) {
-	body, err := flashlightv1.ParseJSONObject([]byte(bodyJSON))
+func jsonWriteOperation(key Key, bodyJSON string, mask *pb.DocumentMask, condition *Precondition) (Operation, error) {
+	body, err := pb.ParseJSONObject([]byte(bodyJSON))
 	if err != nil {
 		return Operation{}, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("parse document JSON: %w", err))
 	}
 	return putOperation(key, body, mask, condition), nil
 }
 
-func putOperation(key Key, body *flashlightv1.MapValue, mask *flashlightv1.DocumentMask, condition *Precondition) Operation {
-	return Operation{message: &flashlightv1.Operation{
+func putOperation(key Key, body *pb.MapValue, mask *pb.DocumentMask, condition *Precondition) Operation {
+	return Operation{message: &pb.Operation{
 		Key:             key.toProto(),
 		CurrentDocument: condition.toProto(),
-		Change: &flashlightv1.Operation_Put{Put: &flashlightv1.Put{
+		Change: &pb.Operation_Put{Put: &pb.Put{
 			Body:       body,
 			UpdateMask: mask,
 		}},
@@ -231,19 +231,19 @@ func putOperation(key Key, body *flashlightv1.MapValue, mask *flashlightv1.Docum
 
 // DeleteOperation creates a conditional deletion in a batch.
 func DeleteOperation(key Key, condition *Precondition) Operation {
-	return Operation{message: &flashlightv1.Operation{
+	return Operation{message: &pb.Operation{
 		Key:             key.toProto(),
 		CurrentDocument: condition.toProto(),
-		Change:          &flashlightv1.Operation_Delete{Delete: &flashlightv1.Delete{}},
+		Change:          &pb.Operation_Delete{Delete: &pb.Delete{}},
 	}}
 }
 
 // CheckOperation guards the state of a document without changing it.
 // The condition is required.
 func CheckOperation(key Key, condition *Precondition) Operation {
-	return Operation{message: &flashlightv1.Operation{
+	return Operation{message: &pb.Operation{
 		Key:             key.toProto(),
 		CurrentDocument: condition.toProto(),
-		Change:          &flashlightv1.Operation_Check{Check: &flashlightv1.Check{}},
+		Change:          &pb.Operation_Check{Check: &pb.Check{}},
 	}}
 }

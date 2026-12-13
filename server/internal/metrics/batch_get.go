@@ -1,7 +1,7 @@
 package metrics
 
 import (
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -27,7 +27,7 @@ func newBatchGetMetrics(registry prometheus.Registerer) batchGetMetrics {
 	}
 }
 
-func (m batchGetMetrics) observe(request *flashlightv1.BatchGetRequest, response *flashlightv1.BatchGetResponse) {
+func (m batchGetMetrics) observe(request *pb.BatchGetRequest, response *pb.BatchGetResponse) {
 	keys := request.GetKeys()
 	m.requested.Add(float64(len(keys)))
 	if len(keys) > 1 {

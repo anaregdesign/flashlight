@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 )
@@ -162,7 +162,7 @@ func TestTypedIndexQueryBoundsAndPagination(t *testing.T) {
 	for _, fixture := range []struct {
 		id     string
 		amount string
-		expiry *flashlightv1.Value
+		expiry *pb.Value
 	}{
 		{id: "negative", amount: "-1e2"},
 		{id: "zero", amount: "-0"},
@@ -170,21 +170,21 @@ func TestTypedIndexQueryBoundsAndPagination(t *testing.T) {
 		{id: "equal-a", amount: "1.20"},
 		{id: "equal-b", amount: "12e-1"},
 		{id: "large", amount: "1e10000"},
-		{id: "non-null", amount: "0.5", expiry: &flashlightv1.Value{Kind: &flashlightv1.Value_StringValue{StringValue: "today"}}},
+		{id: "non-null", amount: "0.5", expiry: &pb.Value{Kind: &pb.Value_StringValue{StringValue: "today"}}},
 	} {
 		expiry := fixture.expiry
 		if expiry == nil {
-			expiry = &flashlightv1.Value{Kind: &flashlightv1.Value_NullValue{NullValue: flashlightv1.NullValue_NULL_VALUE_NULL}}
+			expiry = &pb.Value{Kind: &pb.Value_NullValue{NullValue: pb.NullValue_NULL_VALUE_NULL}}
 		}
-		item := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		item := &pb.MapValue{Fields: map[string]*pb.Value{
 			"expires": expiry,
-			"amount":  {Kind: &flashlightv1.Value_DecimalValue{DecimalValue: fixture.amount}},
+			"amount":  {Kind: &pb.Value_DecimalValue{DecimalValue: fixture.amount}},
 		}}
 		puts = append(puts, document.Operation{
 			Key:  document.Key{Collection: definition.Collection, ID: fixture.id},
 			Kind: document.Put,
-			Body: &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
-				"item": {Kind: &flashlightv1.Value_MapValue{MapValue: item}},
+			Body: &pb.MapValue{Fields: map[string]*pb.Value{
+				"item": {Kind: &pb.Value_MapValue{MapValue: item}},
 			}},
 		})
 	}

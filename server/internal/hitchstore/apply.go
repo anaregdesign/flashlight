@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
@@ -121,9 +121,9 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 			return nil, nil, err
 		}
 		current := rows[i].live
-		var previous *flashlightv1.MapValue
+		var previous *pb.MapValue
 		if current != nil {
-			previous = &flashlightv1.MapValue{Fields: current.Fields}
+			previous = &pb.MapValue{Fields: current.Fields}
 		}
 		switch op.Kind {
 		case document.Check:
@@ -166,7 +166,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 	return request, stamp, nil
 }
 
-func (s *Store) updateIndexes(request *kv.ApplyRequest, key document.Key, oldBody, newBody *flashlightv1.MapValue, value []byte) error {
+func (s *Store) updateIndexes(request *kv.ApplyRequest, key document.Key, oldBody, newBody *pb.MapValue, value []byte) error {
 	for _, idx := range s.indexes[key.Collection] {
 		oldKey, err := idx.entryKey(oldBody, key.ID)
 		if err != nil {

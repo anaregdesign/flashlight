@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 )
 
 // DocumentMask selects document fields using Firestore-style field paths.
@@ -18,19 +18,19 @@ import (
 // only the key and timestamps. For patches, either empty form selects no fields.
 type DocumentMask []string
 
-func (mask DocumentMask) toProto() (*flashlightv1.DocumentMask, error) {
-	paths := make([]*flashlightv1.FieldPath, len(mask))
+func (mask DocumentMask) toProto() (*pb.DocumentMask, error) {
+	paths := make([]*pb.FieldPath, len(mask))
 	for i, path := range mask {
 		segments, err := parseFieldPath(path)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("field mask path %d: %w", i+1, err))
 		}
-		paths[i] = &flashlightv1.FieldPath{Segments: segments}
+		paths[i] = &pb.FieldPath{Segments: segments}
 	}
-	return &flashlightv1.DocumentMask{FieldPaths: paths}, nil
+	return &pb.DocumentMask{FieldPaths: paths}, nil
 }
 
-func (mask DocumentMask) toOptionalProto() (*flashlightv1.DocumentMask, error) {
+func (mask DocumentMask) toOptionalProto() (*pb.DocumentMask, error) {
 	if mask == nil {
 		return nil, nil
 	}

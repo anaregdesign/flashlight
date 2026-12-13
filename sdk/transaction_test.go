@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -125,7 +125,7 @@ func TestRunTransactionRetryDecisions(t *testing.T) {
 			if test.clientErr {
 				options = append(options, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 					return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-						if req.Spec().Procedure == flashlightv1connect.DocumentServiceApplyProcedure {
+						if req.Spec().Procedure == pbconnect.DocumentServiceApplyProcedure {
 							applies.Add(1)
 							return nil, connect.NewError(test.code, errors.New("client-side Apply error"))
 						}
@@ -273,7 +273,7 @@ func TestRunTransactionDoesNotRetryLostCommitResponse(t *testing.T) {
 	})
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		res, err := server.Client().Transport.RoundTrip(req)
-		if err != nil || req.URL.Path != flashlightv1connect.DocumentServiceApplyProcedure {
+		if err != nil || req.URL.Path != pbconnect.DocumentServiceApplyProcedure {
 			return res, err
 		}
 		res.Body.Close()
@@ -304,7 +304,7 @@ func TestRunTransactionCancellationStopsRetry(t *testing.T) {
 	}, connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			res, err := next(ctx, req)
-			if req.Spec().Procedure == flashlightv1connect.DocumentServiceApplyProcedure {
+			if req.Spec().Procedure == pbconnect.DocumentServiceApplyProcedure {
 				cancel()
 			}
 			return res, err
@@ -341,7 +341,7 @@ func wireKey(key sdk.Key) *pb.DocumentKey {
 }
 
 type transactionTestServer struct {
-	flashlightv1connect.UnimplementedDocumentServiceHandler
+	pbconnect.UnimplementedDocumentServiceHandler
 	read  func(*pb.BatchGetRequest) (*pb.BatchGetResponse, error)
 	write func(*pb.ApplyRequest) (*pb.ApplyResponse, error)
 }
@@ -364,7 +364,7 @@ func (s transactionTestServer) Apply(_ context.Context, req *connect.Request[pb.
 
 func newTransactionTestServer(t *testing.T, implementation transactionTestServer) *httptest.Server {
 	t.Helper()
-	_, handler := flashlightv1connect.NewDocumentServiceHandler(implementation)
+	_, handler := pbconnect.NewDocumentServiceHandler(implementation)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return server

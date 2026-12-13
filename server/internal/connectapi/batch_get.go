@@ -5,14 +5,14 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
-func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv1.BatchGetRequest]) (*connect.Response[flashlightv1.BatchGetResponse], error) {
+func (h *handler) BatchGet(ctx context.Context, req *connect.Request[pb.BatchGetRequest]) (*connect.Response[pb.BatchGetResponse], error) {
 	msg := req.Msg
 	input := msg.GetKeys()
 	if len(input) > document.MaxBatchGetKeys {
@@ -31,13 +31,13 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	result := &flashlightv1.BatchGetResponse{Results: make([]*flashlightv1.BatchGetResult, 0, len(input))}
+	result := &pb.BatchGetResponse{Results: make([]*pb.BatchGetResult, 0, len(input))}
 	json := usesProtoJSON(req.Header())
 	total := 0
 	if json {
 		total = len(`{"results":[]}`)
 	}
-	appendResult := func(item *flashlightv1.BatchGetResult, size int) bool {
+	appendResult := func(item *pb.BatchGetResult, size int) bool {
 		total += size
 		if json && len(result.Results) > 0 {
 			total++
@@ -53,11 +53,11 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		item := &flashlightv1.BatchGetResult{}
+		item := &pb.BatchGetResult{}
 		if entry.Found {
-			item.Result = &flashlightv1.BatchGetResult_Found{Found: readDocument(entry.Document, mask)}
+			item.Result = &pb.BatchGetResult_Found{Found: readDocument(entry.Document, mask)}
 		} else {
-			item.Result = &flashlightv1.BatchGetResult_Missing{Missing: toKey(entry.Key)}
+			item.Result = &pb.BatchGetResult_Missing{Missing: toKey(entry.Key)}
 		}
 		var size int
 		if json {
@@ -101,7 +101,7 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[flashlightv
 
 // uniqueBatchGetKeys returns keys in order of first appearance and records
 // the original result slot to reuse for each occurrence.
-func uniqueBatchGetKeys(input []*flashlightv1.DocumentKey, sources []int) ([]document.Key, error) {
+func uniqueBatchGetKeys(input []*pb.DocumentKey, sources []int) ([]document.Key, error) {
 	keys := make([]document.Key, 0, len(input))
 	first := make(map[document.Key]int, len(input))
 	for slot, raw := range input {

@@ -36,12 +36,12 @@ issue_leaf() {
     -out "$target/tls.crt"
 }
 
-issue_leaf "$dev/server/v1" server serverAuth 'DNS:localhost,IP:127.0.0.1'
+issue_leaf "$dev/server/initial" server serverAuth 'DNS:localhost,IP:127.0.0.1'
 issue_leaf "$dev/orders" orders clientAuth 'URI:spiffe://dev.flashlight.local/orders'
 issue_leaf "$dev/probe" probe clientAuth 'URI:spiffe://dev.flashlight.local/probe'
-cp "$dev/pki/ca.pem" "$dev/server/v1/client-ca.pem"
+cp "$dev/pki/ca.pem" "$dev/server/initial/client-ca.pem"
 cp "$dev/pki/ca.pem" "$dev/probe/server-ca.pem"
-ln -s v1 "$dev/server/current"
+ln -s initial "$dev/server/current"
 ```
 
 With the required `FLASHLIGHT_HITCH_*` settings already exported, build, initialize the reserved Keyspace once, then serve on loopback.
@@ -70,14 +70,14 @@ FLASHLIGHT_PROBE_KEY_FILE="$dev/probe/tls.key" \
 To exercise rotation, issue another server key and cert with the same SANs and CA. Publish the entire generation together in the terminal where `issue_leaf` is defined:
 
 ```sh
-issue_leaf "$dev/server/v2" server serverAuth 'DNS:localhost,IP:127.0.0.1'
-cp "$dev/pki/ca.pem" "$dev/server/v2/client-ca.pem"
-ln -s v2 "$dev/server/next"
+issue_leaf "$dev/server/rotated" server serverAuth 'DNS:localhost,IP:127.0.0.1'
+cp "$dev/pki/ca.pem" "$dev/server/rotated/client-ca.pem"
+ln -s rotated "$dev/server/next"
 python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' \
   "$dev/server/next" "$dev/server/current"
 ```
 
-Repeat the probe on a new connection and verify the served serial against `openssl x509 -in "$dev/server/v2/tls.crt" -noout -serial`. Store the private CA key outside repository and container mounts.
+Repeat the probe on a new connection and verify the served serial against `openssl x509 -in "$dev/server/rotated/tls.crt" -noout -serial`. Store the private CA key outside repository and container mounts.
 
 ## Containers and Kubernetes
 

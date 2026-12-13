@@ -26,8 +26,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 )
 
 const (
@@ -63,24 +63,24 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	baseURL, _ := startMTLSServer(t, metricsEnv)
 	waitForMTLSReady(t, app, baseURL)
 
-	appAPI := flashlightv1connect.NewDocumentServiceClient(app, baseURL)
+	appAPI := pbconnect.NewDocumentServiceClient(app, baseURL)
 	const body = `{"active":true}`
-	put := func(id string) *connect.Request[flashlightv1.ApplyRequest] {
-		return connect.NewRequest(&flashlightv1.ApplyRequest{
-			Batch: []*flashlightv1.Operation{{
-				Key:             &flashlightv1.DocumentKey{Collection: "accounts", Id: id},
-				CurrentDocument: &flashlightv1.Precondition{ConditionType: &flashlightv1.Precondition_Exists{Exists: false}},
-				Change:          &flashlightv1.Operation_Put{Put: &flashlightv1.Put{Body: documenttest.Object(body)}},
+	put := func(id string) *connect.Request[pb.ApplyRequest] {
+		return connect.NewRequest(&pb.ApplyRequest{
+			Batch: []*pb.Operation{{
+				Key:             &pb.DocumentKey{Collection: "accounts", Id: id},
+				CurrentDocument: &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: false}},
+				Change:          &pb.Operation_Put{Put: &pb.Put{Body: documenttest.Object(body)}},
 			}},
 		})
 	}
-	get := func(id string) *connect.Request[flashlightv1.GetRequest] {
-		return connect.NewRequest(&flashlightv1.GetRequest{Key: &flashlightv1.DocumentKey{Collection: "accounts", Id: id}})
+	get := func(id string) *connect.Request[pb.GetRequest] {
+		return connect.NewRequest(&pb.GetRequest{Key: &pb.DocumentKey{Collection: "accounts", Id: id}})
 	}
 	if _, err := appAPI.Apply(t.Context(), put("authorized")); err != nil {
 		t.Fatalf("authorized Apply: %v", err)
 	}
-	page, err := appAPI.List(t.Context(), connect.NewRequest(&flashlightv1.ListRequest{Collection: "accounts"}))
+	page, err := appAPI.List(t.Context(), connect.NewRequest(&pb.ListRequest{Collection: "accounts"}))
 	if err != nil || len(page.Msg.GetDocuments()) != 1 {
 		t.Fatalf("authorized List: %v, %v", page, err)
 	}
@@ -93,7 +93,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	checkMTLSStatus(t, app, baseURL+"/metrics", http.StatusForbidden)
 	checkMTLSStatus(t, denied, baseURL+"/readyz", http.StatusForbidden)
 	for _, client := range []*http.Client{monitor, probe, denied} {
-		unauthorized := flashlightv1connect.NewDocumentServiceClient(client, baseURL)
+		unauthorized := pbconnect.NewDocumentServiceClient(client, baseURL)
 		request := put("unauthorized")
 		request.Header().Set("X-Forwarded-Client-Cert", testDocumentClientURI)
 		if _, err := unauthorized.Apply(t.Context(), request); connect.CodeOf(err) != connect.CodePermissionDenied {
@@ -124,7 +124,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 
 	replacement := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
-	rotatedAPI := flashlightv1connect.NewDocumentServiceClient(replacement, baseURL)
+	rotatedAPI := pbconnect.NewDocumentServiceClient(replacement, baseURL)
 	response, err := rotatedAPI.Get(t.Context(), get("authorized"))
 	if err != nil || !proto.Equal(documenttest.Fields(response.Msg.GetDocument()), documenttest.Object(body)) {
 		t.Fatalf("Get using replacement certificate: %v, %v", response, err)
@@ -176,7 +176,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	if status, protocol, err := check(newAuthorityApp); err != nil || status != http.StatusNoContent || protocol != 2 {
 		t.Fatalf("new CA after retiring old CA = HTTP %d, HTTP/%d, %v", status, protocol, err)
 	}
-	newAuthorityAPI := flashlightv1connect.NewDocumentServiceClient(newAuthorityApp, baseURL)
+	newAuthorityAPI := pbconnect.NewDocumentServiceClient(newAuthorityApp, baseURL)
 	response, err = newAuthorityAPI.Get(t.Context(), get("authorized"))
 	if err != nil || !proto.Equal(documenttest.Fields(response.Msg.GetDocument()), documenttest.Object(body)) {
 		t.Fatalf("Get after server key and CA rotation: %v, %v", response, err)

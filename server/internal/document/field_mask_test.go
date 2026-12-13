@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -70,8 +70,8 @@ func TestFieldMaskProjectionReusesSelectedFields(t *testing.T) {
 		"array":[{"field":"value"}],
 		"all":{"keep1":1,"keep2":2}
 	}`)
-	doc := &flashlightv1.Document{
-		Key:        &flashlightv1.DocumentKey{Collection: "users", Id: "a"},
+	doc := &pb.Document{
+		Key:        &pb.DocumentKey{Collection: "users", Id: "a"},
 		CreateTime: &timestamppb.Timestamp{Seconds: 1, Nanos: 2000},
 		UpdateTime: &timestamppb.Timestamp{Seconds: 2, Nanos: 3000},
 		Fields:     body.Fields,
@@ -198,15 +198,15 @@ func mustFieldMask(t *testing.T, paths ...[]string) FieldMask {
 	return mask
 }
 
-func maskTestBody(t *testing.T, data string) *flashlightv1.MapValue {
+func maskTestBody(t *testing.T, data string) *pb.MapValue {
 	t.Helper()
-	body, err := flashlightv1.ParseJSONObject([]byte(data))
+	body, err := pb.ParseJSONObject([]byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return body
 }
 
-func projectedMaskBody(doc *flashlightv1.Document) *flashlightv1.MapValue {
-	return &flashlightv1.MapValue{Fields: doc.GetFields()}
+func projectedMaskBody(doc *pb.Document) *pb.MapValue {
+	return &pb.MapValue{Fields: doc.GetFields()}
 }

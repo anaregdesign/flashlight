@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
@@ -40,9 +40,9 @@ func openFixture(t *testing.T, space Keyspace) *Store {
 
 func putOrder(id, status, payload string) document.Operation {
 	return document.Operation{Key: document.Key{Collection: "orders", ID: id}, Kind: document.Put,
-		Body: &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
-			"status":  {Kind: &flashlightv1.Value_StringValue{StringValue: status}},
-			"payload": {Kind: &flashlightv1.Value_StringValue{StringValue: payload}},
+		Body: &pb.MapValue{Fields: map[string]*pb.Value{
+			"status":  {Kind: &pb.Value_StringValue{StringValue: status}},
+			"payload": {Kind: &pb.Value_StringValue{StringValue: payload}},
 		}}}
 }
 

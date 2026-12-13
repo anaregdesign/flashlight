@@ -36,7 +36,7 @@ The encoded message limit can cap a batch or page before its operation or docume
 
 ## 2. RPC contract
 
-Expose a unary `DocumentService` in the `flashlight.v1` Protobuf package. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect by default.
+Flashlight exposes a unary `DocumentService` in its only Protobuf namespace, `flashlight.v1`. The schema evolves in place, including breaking changes. The namespace is independent of Go module tags and storage format identifiers. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect by default.
 
 | RPC | Request | Result |
 | --- | --- | --- |
