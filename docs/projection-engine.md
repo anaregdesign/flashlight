@@ -129,3 +129,28 @@ implement and exercise these obligations.
 `TestProjectionRejectsInvalidCountWithoutPartialWrites` checks the numeric
 and encoding boundary. `TestProjectionLargestSupportedIndexFanout` checks
 a full fanout move within the Hitch limits.
+
+## Streaming delivery
+
+[Issue #90](https://github.com/anaregdesign/flashlight/issues/90) replaces polling with server-streaming WatchChanges and keeps AckChanges unary. The projection worker opens the same Hitch subscription directly. Both use the public SDK and hold no durable offsets locally.
+
+### Counterexamples and revised protocol
+
+1. A consumer applies one of two changes, then dies. Advancing on send or partial processing would skip the second event on reconnect.
+2. A replacement worker receives the same range after reassignment. Matching just the offsets would let the prior worker acknowledge the new owner's range.
+3. A new event arrives during a lease change. The replacement consumer can receive a larger batch from the same durable position. Only the original assignment pins the range.
+4. One long-lived Watch occupies the only unary slot. An otherwise healthy client can never submit its ACK through that Server.
+
+[Watch.lean](../formal/Watch.lean) fixes the scope to one Group and partition. Let `next` be its durable exclusive progress, `count` the number of unacknowledged changes in its outstanding range, and `done` the contiguous prefix successfully processed by the current worker. The ghost frontier `processed` tracks durably handled work across retries. Start at the retained position established by Hitch. The guarantee does not cover earlier expired history.
+
+- Resolve the Group from the verified leaf Document URI on both RPCs. A request cannot select the reserved worker Group. A new stream may request the origin. On resume use Hitch's durable position. A successful first frame, including an empty one, establishes readiness. Empty lease heartbeats carry no token, do not advance progress and are never acknowledged.
+- Accept one outstanding range of at most 32 events and 128 KiB encoded credit. Validate scope, partition, key, contiguous offsets, payloads and token before exposing any event. Receive, validate and send synchronously with no application queue or read-ahead. The next receive waits for the send or worker processing to complete. A terminal gap carries offsets only. Stop and reconcile instead of advancing past missing history.
+- Process each distinct key in the delivery in order of its first occurrence. A repeated key needs no additional transaction. ACK the entire range only after all required guarded updates succeed. Cancellation, failed sends, failed reconciliation or a lost stream never produce an implicit ACK. An ambiguous Apply ends that attempt without retry or ACK. A later delivery rereads current state. An ambiguous ACK may already have advanced the Group. Retry only the same token within its assignment or resume from durable progress.
+- The Hitch SDK reconnects transient transport failures. The worker closes a failed subscription before retrying recoverable processing or assignment failures with bounded backoff. An outstanding range does not renew its lease on reconnect. Reassignment fences the old token and releases the range without advancing the cursor. A new delivery starts at that cursor and may group events differently. Duplicate ACK of the most recent token in its current assignment is harmless. A gap, malformed delivery or unresolved commit stops the worker.
+- Admit at most `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` watches and independently the same number of unary RPCs including ACK. Both pools honor body limits, authorization and draining. Unary request timeouts remain unchanged. Watches use client cancellation, server drain and bounded response writes so slow readers cannot retain slots indefinitely. There is no unconditional liveness or fairness guarantee.
+
+### Verification boundary
+
+`safe_trace` proves by induction that progress never outruns processed work and the outstanding range fits both credits. `only_finished_ack_advances`, `outstanding_is_stable`, `reassignment_preserves_cursor` and `old_token_fenced` cover early ACK, disconnect and reassignment. `redelivery_can_finish` constructs a successful completion trace given available processing and a valid lease. `separate_admission` proves that even a full watch pool leaves spare unary capacity usable, with a combined bound of twice the configured limit.
+
+The model assumes the existing per-document projection invariants, valid successful ACKs from Hitch, unique scoped tokens and a consumer that reports success only after durable handling. It does not prove external application behavior, cryptographic security, transport timing or absence of network partitions. Server tests exercise the implementation boundaries, including cross-replica redelivery.
