@@ -11,11 +11,15 @@ Flashlight serves one initialized Hitch Keyspace. It has no local database volum
 
 Bound caller concurrency and deadlines against the [HTTP settings](configuration.md#http-limits-and-deadlines). A report of `CommitOutcomeUnknown`, a lost reply, or a deadline after dispatch requires reconciliation, not automatic replay. On `RESOURCE_EXHAUSTED`, distinguish admission overload from message and transaction limits before retrying or shrinking a batch. Do not split an operation that needs all-or-none semantics.
 
+## Running multiple replicas
+
+Point all replicas at the same initialized Keyspace and configure readiness checks before routing traffic. Session affinity is unnecessary. Each Server reads the records for every Apply attempt from Hitch and keeps no document bodies or revisions between requests. Local key claims coordinate only in-flight operations on that Server. Hitch validates concurrent updates across replicas.
+
+Drain terminating Pods as described above. If a response is lost during a rollout, reconcile the outcome before submitting another write. Routing to a different Pod does not settle an unknown commit.
+
 ## Monitor and plan capacity
 
 Use the [Flashlight metrics](../README.md#prometheus-metrics) to separate application RPC latency, admission errors, query decode work, and Hitch SDK Apply outcomes. Watch Store quorum/replica health, unapplied work, and actual filesystem free space using [Hitch's capacity and observability guidance](https://github.com/anaregdesign/hitch/blob/v0.9.0/docs/operations.md#store-capacity-preflight). Full covering documents amplify writes and storage for indexed collections; budget for old and new tuples on updates and for each replica. Deleting a document removes its covering rows in the same transaction. Each deleted ID retains its key, a nine-byte marker and storage overhead until recreation. Account for these rows when sizing List scans and backups. Do not force Flashlight online compaction; reclamation belongs to Hitch.
-
-Allow for [recent writes](database-design.md#reusing-confirmed-writes) in each Server process. The cache has a 16 MiB accounting budget per open Store. Leave room for request buffers, allocator overhead and garbage collection. Compare successful Apply requests with Hitch submission counts and outcomes when clients alternate between Servers. A higher submission count can indicate stale revisions or contention.
 
 ## Online backup
 

@@ -481,11 +481,11 @@ def validateRevisions [DecidableEq Revision] (observed live : Observations Key B
 
 theorem validated_reads_agree_at_commit [DecidableEq Revision]
     (observed live : Observations Key Body Revision) (ops : List (Operation Key Body))
-    (sound : ∀ op ∈ ops, RevisionSound (observed.records op.key) (live.records op.key))
+    (sound : ∀ key, RevisionSound (observed.records key) (live.records key))
     (matched : validateRevisions observed live ops = true) :
     ∀ op ∈ ops, (observed.records op.key).map Prod.snd = (live.records op.key).map Prod.snd := by
   intro op member
-  exact matched_observation _ _ (sound op member) (List.all_eq_true.mp matched op member)
+  exact matched_observation _ _ (sound op.key) (List.all_eq_true.mp matched op member)
 
 -- Revision validation covers the marker even though it is logically absent.
 -- A changed revision on a Check, Delete or Put invalidates the entire plan.
@@ -516,7 +516,7 @@ def mergePlan [DecidableEq Key] (index : Key → Body → List Row)
 theorem validated_plan_matches_live [DecidableEq Key] [DecidableEq Revision]
     (index : Key → Body → List Row) (observed live : Observations Key Body Revision)
     (ops : List (Operation Key Body)) (wall : Int)
-    (sound : ∀ op ∈ ops, RevisionSound (observed.records op.key) (live.records op.key))
+    (sound : ∀ key, RevisionSound (observed.records key) (live.records key))
     (matched : validateRevisions observed live ops = true) :
     mergePlan index (fromReads index observed) (fromReads index live) ops wall =
       prepare index (fromReads index live) ops wall := by
@@ -635,80 +635,6 @@ def accesses [DecidableEq Row] (index : Key → Body → List Row) (before : Ima
       let fresh := index op.key body
       let removed := old.filter fun row => !fresh.contains row
       doc :: (removed ++ fresh).map (.cover op.key)
-
-/- #85. Each cache hit supplies an immutable record and its confirmed revision
-in this Keyspace incarnation. A miss carries no evidence of absence. The
-resolver represents deterministic mask merging and validation of
-the fixed input against the touched records in order. None requests a fresh
-read of the entire batch and never reports a user error. -/
-def planningRows (source : Observations Key Body Revision) (keys : List Key) :=
-  keys.map fun key => (source.records key).map Prod.snd
-
-def cacheCandidate [DecidableEq Key] (index : Key → Body → List Row)
-    (cache : Observations Key Body Revision) (keys : List Key)
-    (resolve : List (Option (Stored Body)) → Option (List (Operation Key Body)))
-    (wall : Int) (size : RequestSize) (attempt : Nat) : Option (List (Operation Key Body)) :=
-  if attempt = 0 ∧ keys.all (fun key => (cache.records key).isSome) ∧ size.fits then
-    (resolve (planningRows cache keys)).filter fun ops =>
-      decide (ops.map Operation.key = keys) && (planStamp (fromReads index cache) ops wall).isSome
-  else none
-
-theorem cache_bypassed [DecidableEq Key] (index : Key → Body → List Row)
-    (cache : Observations Key Body Revision) (keys : List Key)
-    (resolve : List (Option (Stored Body)) → Option (List (Operation Key Body)))
-    (wall : Int) (size : RequestSize) (attempt : Nat)
-    (reason : attempt ≠ 0 ∨ (∃ k ∈ keys, cache.records k = none) ∨
-      ¬size.fits ∨ resolve (planningRows cache keys) = none ∨
-      ∃ ops, resolve (planningRows cache keys) = some ops ∧
-        planStamp (fromReads index cache) ops wall = none) :
-    cacheCandidate index cache keys resolve wall size attempt = none := by
-  rcases reason with retry | ⟨k, member, miss⟩ | large | failed | ⟨ops, found, rejected⟩
-  · simp [cacheCandidate, retry]
-  · have partialHit : keys.all (fun key => (cache.records key).isSome) = false := by
-      exact List.all_eq_false.mpr ⟨k, member, by simp [miss]⟩
-    simp [cacheCandidate, partialHit]
-  · simp [cacheCandidate, large]
-  · simp [cacheCandidate, failed]
-  · simp [cacheCandidate, found, rejected]
-
--- The resolved operations themselves can depend on prior documents. Show
--- that a validated hit reproduces even the patch inputs, stamp and physical
--- index edits, without any agreement about unrelated records.
-theorem cached_plan_refines_fresh [DecidableEq Key] [DecidableEq Row] [DecidableEq Revision]
-    (index : Key → Body → List Row) (cache live : Observations Key Body Revision)
-    (keys : List Key)
-    (resolve : List (Option (Stored Body)) → Option (List (Operation Key Body)))
-    (wall : Int) (size : RequestSize) (attempt : Nat) (ops : List (Operation Key Body))
-    (candidate : cacheCandidate index cache keys resolve wall size attempt = some ops)
-    (sound : ∀ key ∈ keys, RevisionSound (cache.records key) (live.records key))
-    (matched : validateRevisions cache live ops = true) :
-    resolve (planningRows live keys) = some ops ∧
-    planStamp (fromReads index cache) ops wall = planStamp (fromReads index live) ops wall ∧
-    ops.map (accesses index (fromReads index cache)) = ops.map (accesses index (fromReads index live)) ∧
-    admit (validateRevisions cache live ops) size
-      (mergePlan index (fromReads index cache) (fromReads index live) ops wall) =
-        prepare index (fromReads index live) ops wall := by
-  unfold cacheCandidate at candidate
-  split at candidate
-  case isFalse => contradiction
-  rename_i allowed
-  have fits := allowed.2.2
-  simp [Option.filter_eq_some_iff] at candidate
-  obtain ⟨resolved, shape, _⟩ := candidate
-  subst keys
-  have localSound := fun (op : Operation Key Body) (member : op ∈ ops) =>
-    sound op.key (List.mem_map_of_mem member)
-  have agree := validated_reads_agree_at_commit cache live ops localSound matched
-  have same : planningRows cache (ops.map Operation.key) = planningRows live (ops.map Operation.key) := by
-    simp only [planningRows, List.map_map]
-    exact List.map_congr_left agree
-  have record : ∀ op ∈ ops, (fromReads index cache op.key).record = (fromReads index live op.key).record :=
-    fun op member => agree op member
-  refine ⟨same ▸ resolved, planStamp_local _ _ ops wall record, List.map_congr_left ?_, ?_⟩
-  · intro op member
-    simp only [accesses, record op member]
-  · rw [validated_plan_matches_live index cache live ops wall localSound matched]
-    simp [admit, matched, fits]
 
 theorem all_accesses_owned [DecidableEq Row] (index : Key → Body → List Row)
     (before : Image Key Body Row) (op : Operation Key Body) (physical : PhysicalKey Key Row)

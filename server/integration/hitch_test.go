@@ -298,8 +298,8 @@ func TestLiveHitchPeer(t *testing.T) {
 	move.CurrentDocument = updated(created)
 	moved := apply(t, ctx, peer, move)
 
-	// The first Server still knows the old tuple. It must merge the patch
-	// against the peer's committed body after Hitch rejects that revision.
+	// A request routed back to the first Server must merge the patch
+	// against the body committed by the peer.
 	patch := order("peer", "", "patched")
 	patch.CurrentDocument = &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: true}}
 	patch.GetPut().UpdateMask = &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"payload"}}}}
@@ -321,7 +321,7 @@ func TestLiveHitchPeer(t *testing.T) {
 		t.Fatalf("stale covering row after peer update: %v", rows)
 	}
 
-	// The peer's local image cannot reject a valid update-time guard.
+	// A guard returned by either Server must be valid on the other.
 	next := order("peer", "shifted", "final")
 	next.CurrentDocument = updated(patched)
 	final := apply(t, ctx, peer, next)

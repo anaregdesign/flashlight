@@ -78,7 +78,7 @@ The SDK converts JSON to typed values and uses binary Protobuf by default. Reads
 
 Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
 
-A Server can [reuse its confirmed writes](docs/database-design.md#reusing-confirmed-writes) to skip a preparation read. Hitch still validates every key in one transaction. All read RPCs go to Hitch.
+Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
 Use the Hitch v0.9.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 2. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
 

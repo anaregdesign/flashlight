@@ -125,6 +125,27 @@ func (s hookedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.Apply
 	return s.Keyspace.Apply(ctx, req)
 }
 
+func TestApplyReadsHitchAfterLocalAndPeerWrites(t *testing.T) {
+	space, peer := indexedFixture(t, 1)
+	reads := 0
+	local := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+		reads++
+		return space.BatchGetKeys(ctx, keys)
+	}})
+	// Consecutive requests can reach either Server. Each must see the last
+	// committed revision before its first submission.
+	for i, writer := range []*Store{local, local, peer, local} {
+		reads = 0
+		before := space.Attempts()
+		if _, err := writer.Apply(t.Context(), []document.Operation{putOrder("a", fmt.Sprint(i), "")}); err != nil {
+			t.Fatal(err)
+		}
+		if writer == local && (reads != 1 || space.Attempts() != before+1) {
+			t.Fatalf("write %d: reads=%d submissions=%d, want one of each", i, reads, space.Attempts()-before)
+		}
+	}
+}
+
 func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 	ctx := t.Context()
 	space, writer := indexedFixture(t, 0)
