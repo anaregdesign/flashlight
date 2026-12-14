@@ -17,7 +17,7 @@ FLASHLIGHT_INDEXES='[{"collection":"orders","name":"by_status_created","fields":
 ]}]' flashlight-init
 ```
 
-The catalog is immutable. The declared indexes are available when the Server opens the manifest; there is no online create, rebuild, or drop API. To change the catalog, initialize another Keyspace, transfer documents through the Document API, validate the indexes, and cut over explicitly. Keep the source intact. See [Administration](admin.md).
+The catalog is immutable. The Server loads index definitions at startup. There is no online create, rebuild, or drop API. To change the catalog, initialize another Keyspace, transfer documents through the Document API, validate the indexes, and cut over explicitly. Keep the source intact. See [Administration](admin.md).
 
 An entry requires a value of the declared type in every field. Paths traverse maps, and only scalar values can complete a tuple. Initialization rejects duplicate paths and pairs where one path is an ancestor of another. Missing fields, arrays, maps, and other scalar kinds leave the document outside the index. For an SDK JSON write, `12` produces a signed integer that can enter an `int64` index. `12.0` produces an exact decimal. Use a typed write to populate `date` and `timestamp` fields. A `null` index includes only explicit null values. [JSON and typed writes](service-client-release.md#write-and-patch-with-json)
 
@@ -25,7 +25,13 @@ Strings use case-sensitive UTF-8 byte order. Booleans sort false before true. Da
 
 A collection supports eight indexes. A field path has one to 32 segments totaling at most 1,024 UTF-8 bytes, as in a document mask. An indexed string or decimal literal is limited to 1 KiB. A value exceeding the limit in a complete tuple rejects the enclosing Apply.
 
-Every qualifying row contains the full typed Document. Updates refresh rows even when the indexed values do not change; moving a tuple removes the old row in the same transaction. Extra copies and deletes count against the [Hitch transaction budget](database-design.md#storage-engine-boundary). Projection reduces API response bytes, not the covering value read from Hitch. The [restore check](operations.md#restore-drill-and-cutover) should include Query as well as Get.
+Every qualifying row contains the full typed Document. With the synchronous default, updates refresh rows even when the indexed values do not change. Moving a tuple removes its old row in the same transaction as the primary mutation. Extra copies and deletes count against the [Hitch transaction budget](database-design.md#storage-engine-boundary). Projection reduces API response bytes, not the covering value read from Hitch. The [restore check](operations.md#restore-drill-and-cutover) should include Query as well as Get.
+
+### Asynchronous indexes and Count
+
+Set `"async":true` only on collections enrolled in the [change feed](changes.md#initialize-and-run). The primary write still validates tuple shape and size. The worker updates covering rows later. Query requires `allowEventual: true` (`AllowEventual: true` in Go) on every asynchronous page and returns `FAILED_PRECONDITION` without it. A result can still include a deleted document or its previous fields. Verify current state through Get and use primary write preconditions.
+
+Add `"count":true` to an asynchronous definition to materialize counts. Count takes exactly one complete, correctly typed tuple, including all suffix fields. It counts matching projected documents across all pages. No range or partial prefix is allowed. An index without a materialized count returns `FAILED_PRECONDITION`. Count and Query may observe different worker progress. See [Go examples](changes.md#query-and-count).
 
 ## Run a query
 
