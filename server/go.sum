@@ -1,7 +1,7 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
-github.com/anaregdesign/flashlight/pb v0.7.0 h1:ZgmzYsjUCIBrSBa0hkjMCARGaYB3Wjta9cMsdNBMYSU=
-github.com/anaregdesign/flashlight/pb v0.7.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
+github.com/anaregdesign/flashlight/pb v0.8.0 h1:uKzG81ouXSkrT8TuPSgXNMYvaK0/byjw2oM58hVrrx4=
+github.com/anaregdesign/flashlight/pb v0.8.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
 github.com/anaregdesign/hitch/pb v0.9.0 h1:Z3xGGqWJD5h9p1xJgyjIOghbrm0zPeP/ess21DTADpM=
 github.com/anaregdesign/hitch/pb v0.9.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
 github.com/anaregdesign/hitch/sdk v0.8.0 h1:wLnopkKJ30b7IhFY0QufMEkGLUerr60FshRdeIC0tuU=
