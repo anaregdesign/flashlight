@@ -181,7 +181,7 @@ fixture_start_stores
 } >> "$output/environment.txt"
 fixture_wait_for_uninitialized
 fixture_init "$indexes" > "$output/init.log" 2>&1
-fixture_start_server --network-alias flashlight --cpus "$server_cpus" --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT="$max_in_flight"
+fixture_start_server server --network-alias flashlight --cpus "$server_cpus" --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT="$max_in_flight"
 docker run --detach --name "$prometheus" --network "$network" --publish 127.0.0.1::9090 \
     --mount "type=bind,source=$work/prometheus,target=/bench,readonly" \
     "$prom_image" --config.file=/bench/prometheus.yml --storage.tsdb.path=/prometheus >/dev/null

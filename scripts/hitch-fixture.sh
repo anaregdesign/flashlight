@@ -89,7 +89,9 @@ fixture_init() {
 }
 
 fixture_start_server() {
-    fixture_flashlight --detach --name "$fixture_name-server" --publish 127.0.0.1::8080 \
+    local role=$1
+    shift
+    fixture_flashlight --detach --name "$fixture_name-$role" --publish 127.0.0.1::8080 \
         --mount "type=bind,source=$fixture_dir/application,target=/tls,readonly" \
         --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
         --env FLASHLIGHT_TLS_CERT_FILE=/tls/cert.pem --env FLASHLIGHT_TLS_KEY_FILE=/tls/key.pem \

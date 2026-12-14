@@ -23,7 +23,11 @@ import (
 
 func liveClient(t *testing.T) (context.Context, pbconnect.DocumentServiceClient) {
 	t.Helper()
-	baseURL := os.Getenv("FLASHLIGHT_TEST_URL")
+	return liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_URL"))
+}
+
+func liveClientAt(t *testing.T, baseURL string) (context.Context, pbconnect.DocumentServiceClient) {
+	t.Helper()
 	if baseURL == "" {
 		t.Skip("run scripts/check-hitch.sh to start isolated Hitch Stores and Flashlight")
 	}
@@ -283,6 +287,46 @@ func checkConcurrentOrders(t *testing.T, ctx context.Context, client pbconnect.D
 	got := read(t, ctx, client, "left")
 	if got.GetFields()["payload"].GetStringValue() != []string{"winner-a", "winner-b"}[winner] {
 		t.Fatalf("wrong guarded update survived: %v", got)
+	}
+}
+
+func TestLiveHitchPeer(t *testing.T) {
+	ctx, first := liveClient(t)
+	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
+	created := apply(t, ctx, first, order("peer", "early", "original"))
+	move := order("peer", "shifted", "changed")
+	move.CurrentDocument = updated(created)
+	moved := apply(t, ctx, peer, move)
+
+	// The first Server still knows the old tuple. It must merge the patch
+	// against the peer's committed body after Hitch rejects that revision.
+	patch := order("peer", "", "patched")
+	patch.CurrentDocument = &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: true}}
+	patch.GetPut().UpdateMask = &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"payload"}}}}
+	patched := apply(t, ctx, first, patch)
+	doc := read(t, ctx, peer, "peer")
+	if !patched.AsTime().After(moved.AsTime()) || !proto.Equal(doc.GetCreateTime(), created) ||
+		!proto.Equal(doc.GetUpdateTime(), patched) || doc.GetFields()["status"].GetStringValue() != "shifted" ||
+		doc.GetFields()["payload"].GetStringValue() != "patched" {
+		t.Fatalf("stale patch after peer update: %v", doc)
+	}
+	byStatus := func(status string) []*pb.Document {
+		return query(t, ctx, peer, &pb.QueryRequest{Collection: "orders", Index: "by_status",
+			EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: status}}}}).GetDocuments()
+	}
+	if old := byStatus("early"); len(old) != 0 {
+		t.Fatalf("stale tuple after peer update: %v", old)
+	}
+	if rows := byStatus("shifted"); len(rows) != 1 || !proto.Equal(rows[0], doc) {
+		t.Fatalf("stale covering row after peer update: %v", rows)
+	}
+
+	// The peer's local image cannot reject a valid update-time guard.
+	next := order("peer", "shifted", "final")
+	next.CurrentDocument = updated(patched)
+	final := apply(t, ctx, peer, next)
+	if !final.AsTime().After(patched.AsTime()) || !proto.Equal(read(t, ctx, first, "peer").GetUpdateTime(), final) {
+		t.Fatal("lost peer update")
 	}
 }
 
