@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared by the live check and benchmark runner. All resources are disposable.
 
-# Hitch Store v0.8.0, multi-platform OCI index.
-fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:b814e8c4ca35a6720d60cc1dcb195b6ddca5b4dc9aab80490b514b9efe58671c
+# Hitch Store v0.9.0 beta, multi-platform OCI index.
+fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:91fd847c6c7270fe13748315da82d145c52ac3dc024d743636670c0544687964
 fixture_seeds=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 fixture_keyspace=flashlight
 # Split orders IDs at m, separate document and index records, then split by_status at m.
@@ -89,7 +89,9 @@ fixture_init() {
 }
 
 fixture_start_server() {
-    fixture_flashlight --detach --name "$fixture_name-server" --publish 127.0.0.1::8080 \
+    local role=$1
+    shift
+    fixture_flashlight --detach --name "$fixture_name-$role" --publish 127.0.0.1::8080 \
         --mount "type=bind,source=$fixture_dir/application,target=/tls,readonly" \
         --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
         --env FLASHLIGHT_TLS_CERT_FILE=/tls/cert.pem --env FLASHLIGHT_TLS_KEY_FILE=/tls/key.pem \
