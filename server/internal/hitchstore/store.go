@@ -56,6 +56,7 @@ type Store struct {
 	catalog  []byte
 	indexes  indexCatalog
 	feed     *document.ChangeFeed
+	messages messaging
 	now      func() time.Time
 	claims   keyClaims
 	unready  atomic.Bool
@@ -142,6 +143,9 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	}
 	s := &Store{feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
+	if keyspace, ok := space.(*hitch.Keyspace); ok && m.Feed != nil {
+		s.messages = hitchMessages{keyspace}
+	}
 	if observer != nil {
 		observer.ObserveHitchReady(true)
 	}

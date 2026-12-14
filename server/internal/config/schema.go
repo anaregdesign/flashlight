@@ -63,19 +63,19 @@ var (
 		name: "FLASHLIGHT_HTTP_READ_TIMEOUT", meaning: "time to read an HTTP request including its body", parse: duration, fallback: 15 * time.Second,
 	}
 	writeTimeout = variable[time.Duration]{
-		name: "FLASHLIGHT_HTTP_WRITE_TIMEOUT", meaning: "time allowed for an HTTP response", parse: duration, fallback: 30 * time.Second,
+		name: "FLASHLIGHT_HTTP_WRITE_TIMEOUT", meaning: "time allowed for a unary response or each streaming write and flush", parse: duration, fallback: 30 * time.Second,
 	}
 	idleTimeout = variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_IDLE_TIMEOUT", meaning: "idle HTTP keep-alive timeout", parse: duration, fallback: 60 * time.Second,
 	}
 	requestTimeout = variable[time.Duration]{
-		name: "FLASHLIGHT_HTTP_REQUEST_TIMEOUT", meaning: "time allowed for cancellable work on an admitted document request", parse: duration, fallback: 20 * time.Second,
+		name: "FLASHLIGHT_HTTP_REQUEST_TIMEOUT", meaning: "time allowed for an admitted unary Document request", parse: duration, fallback: 20 * time.Second,
 	}
 	shutdownTimeout = variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT", meaning: "grace period for admitted requests during drain", parse: duration, fallback: 10 * time.Second,
 	}
 	maxInFlight = variable[int]{
-		name: "FLASHLIGHT_HTTP_MAX_IN_FLIGHT", meaning: "number of concurrently admitted document requests", parse: count(math.MaxInt), fallback: 32,
+		name: "FLASHLIGHT_HTTP_MAX_IN_FLIGHT", meaning: "maximum concurrency in each of the separate unary and watch pools", parse: count(math.MaxInt), fallback: 32,
 	}
 	maxHeaderBytes = variable[int]{
 		name: "FLASHLIGHT_HTTP_MAX_HEADER_BYTES", meaning: "HTTP request headers and request line limit in bytes", parse: count(math.MaxInt32), fallback: http.DefaultMaxHeaderBytes,

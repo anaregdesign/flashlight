@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -44,28 +48,145 @@ type Delivery struct {
 // Reconcile the gap before resuming. No changes have been acknowledged.
 var ErrOffsetExpired = errors.New("change offset expired")
 
-// PullChanges returns one bounded delivery without acknowledging it.
-// On ErrOffsetExpired the returned offsets describe the gap.
-func (c *Client) PullChanges(ctx context.Context, sub Subscription) (Delivery, error) {
-	res, err := c.documents.PullChanges(ctx, connect.NewRequest(&pb.PullChangesRequest{
-		Consumer: sub.Consumer, Partition: sub.Partition, RequireOrigin: sub.RequireOrigin,
-	}))
-	if err != nil {
-		return Delivery{}, err
+// ChangeStream reads one partition. Use a single receiver. Close interrupts
+// a pending Receive and any reconnect delay.
+type ChangeStream struct {
+	ctx        context.Context
+	stop       context.CancelFunc
+	c          *Client
+	sub        Subscription
+	wire       *connect.ServerStreamForClient[pb.WatchChangesResponse]
+	disconnect context.CancelFunc
+}
+
+// WatchChanges opens lazily. An empty frame signals readiness or a
+// heartbeat. Acknowledge a nonempty delivery only after durable processing.
+func (c *Client) WatchChanges(ctx context.Context, sub Subscription) (*ChangeStream, error) {
+	if sub.Consumer == "" || len(sub.Consumer) > 64 || sub.Partition >= 256 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid change subscription"))
 	}
-	msg := res.Msg
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	ctx, stop := context.WithCancel(ctx)
+	return &ChangeStream{ctx: ctx, stop: stop, c: c, sub: sub}, nil
+}
+
+func (s *ChangeStream) Close() error { s.stop(); return nil }
+
+func (s *ChangeStream) frame() (*pb.WatchChangesResponse, error) {
+	var err error
+	ctx := s.ctx
+	if s.wire == nil {
+		ctx, s.disconnect = context.WithCancel(ctx)
+	}
+	// Bound the handshake and silent half-open connections. Idle streams
+	// have lease frames. Do not impose a wall-clock limit on a healthy Watch.
+	deadline := time.AfterFunc(40*time.Second, s.disconnect)
+	if s.wire == nil {
+		s.wire, err = s.c.documents.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{
+			Consumer: s.sub.Consumer, Partition: s.sub.Partition, RequireOrigin: s.sub.RequireOrigin,
+		}))
+	}
+	if err == nil && !s.wire.Receive() {
+		err = s.wire.Err()
+		if err == nil {
+			err = io.EOF
+		}
+	}
+	if !deadline.Stop() {
+		err = context.DeadlineExceeded
+	}
+	if err != nil {
+		s.disconnect()
+		if s.wire != nil {
+			_ = s.wire.Close()
+			s.wire = nil
+		}
+		return nil, err
+	}
+	return s.wire.Msg(), nil
+}
+
+// Receive resumes an interrupted transport using the server's durable ACK.
+// ErrOffsetExpired includes the required and retained offsets. A fenced
+// consumer, handler or ACK failure must be handled by the caller.
+func (s *ChangeStream) Receive() (Delivery, error) {
+	delay := 50 * time.Millisecond
+	for {
+		if err := s.ctx.Err(); err != nil {
+			return Delivery{}, err
+		}
+		msg, err := s.frame()
+		if err == nil {
+			d, e := decodeDelivery(msg)
+			if e != nil {
+				_ = s.Close()
+				return d, e
+			}
+			s.sub.RequireOrigin = false
+			return d, nil
+		}
+		if s.ctx.Err() != nil {
+			return Delivery{}, s.ctx.Err()
+		}
+		if !retryChangeStream(err) {
+			_ = s.Close()
+			return Delivery{}, err
+		}
+		select {
+		case <-s.ctx.Done():
+			return Delivery{}, s.ctx.Err()
+		case <-time.After(delay/2 + rand.N(delay/2)):
+		}
+		delay = min(delay*2, 2*time.Second)
+	}
+}
+
+// UNAVAILABLE signals a transient interruption such as a draining Server.
+// Other explicit RPC statuses are terminal. A transport can report a reset
+// partway through a frame as a local CANCELED or wrap the socket error.
+func retryChangeStream(err error) bool {
+	code := connect.CodeOf(err)
+	if code == connect.CodeUnavailable {
+		return true
+	}
+	if connect.IsWireError(err) {
+		return false
+	}
+	if code == connect.CodeCanceled || code == connect.CodeDeadlineExceeded ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && (op.Op == "read" || op.Op == "write") {
+		return true
+	}
+	// net/http keeps its HTTP/2 stream error type private. Connect reports
+	// a peer reset as a local INTERNAL, as it also does for malformed frames.
+	var rpc *connect.Error
+	return code == connect.CodeInternal && errors.As(err, &rpc) &&
+		strings.HasPrefix(rpc.Message(), "stream error: stream ID ") &&
+		strings.HasSuffix(rpc.Message(), "; INTERNAL_ERROR; received from peer")
+}
+
+func decodeDelivery(msg *pb.WatchChangesResponse) (Delivery, error) {
 	d := Delivery{NextOffset: msg.NextOffset, OldestOffset: msg.OldestOffset, EndOffset: msg.EndOffset}
 	if msg.OffsetExpired {
+		if d.NextOffset >= d.OldestOffset || d.OldestOffset > d.EndOffset || len(msg.Changes) != 0 || len(msg.AckToken) != 0 {
+			return Delivery{}, errors.New("inconsistent change expiry")
+		}
 		return d, fmt.Errorf("%w: next %d, oldest %d", ErrOffsetExpired, d.NextOffset, d.OldestOffset)
 	}
 	n := uint64(len(msg.Changes))
 	if d.NextOffset < d.OldestOffset || d.NextOffset > d.EndOffset || n > d.EndOffset-d.NextOffset ||
-		(n == 0) != (len(msg.AckToken) == 0) || (n == 0 && d.NextOffset != d.EndOffset) {
+		n > 32 || (n == 0 && len(msg.AckToken) != 0) || (n != 0 && len(msg.AckToken) != 32) || (n == 0 && d.NextOffset != d.EndOffset) {
 		return Delivery{}, errors.New("inconsistent change delivery")
 	}
 	for i, wire := range msg.Changes {
 		key := fromProtoKey(wire.GetKey())
-		if key.Collection == "" || key.ID == "" || len(wire.GetEventId()) == 0 || wire.GetOffset() != d.NextOffset+uint64(i) {
+		if key.Collection == "" || key.ID == "" || len(wire.GetEventId()) != 32 || wire.GetOffset() != d.NextOffset+uint64(i) {
 			return Delivery{}, fmt.Errorf("invalid change at position %d", i)
 		}
 		updated, err := parseMicrosecondTime(wire.GetUpdateTime())
@@ -92,30 +213,28 @@ func (c *Client) AckChanges(ctx context.Context, sub Subscription, token []byte)
 	return res.Msg.NextOffset, nil
 }
 
-// Watch polls one partition until cancellation, an RPC or handler error,
+// Watch streams one partition until cancellation, a terminal RPC or handler error,
 // or ErrOffsetExpired. Return nil from handle only after the effect is durable.
 // Watch acknowledges a delivery after all handlers succeed. A failed delivery
 // or lost acknowledgment may cause redelivery, including of earlier successes.
+// Each ACK has a 20-second timeout or the caller's earlier deadline. An
+// ACK error stops Watch even if the server may have committed the ACK.
 func (c *Client) Watch(ctx context.Context, sub Subscription, handle func(context.Context, Change) error) error {
 	if handle == nil {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("missing change handler"))
 	}
+	stream, err := c.WatchChanges(ctx, sub)
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		d, err := c.PullChanges(ctx, sub)
+		d, err := stream.Receive()
 		if err != nil {
 			return err
 		}
-		sub.RequireOrigin = false
 		if len(d.Changes) == 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(200 * time.Millisecond):
-				continue
-			}
+			continue
 		}
 		for _, change := range d.Changes {
 			if err := ctx.Err(); err != nil {
@@ -128,7 +247,9 @@ func (c *Client) Watch(ctx context.Context, sub Subscription, handle func(contex
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		next, err := c.AckChanges(ctx, sub, d.AckToken)
+		ackCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		next, err := c.AckChanges(ackCtx, sub, d.AckToken)
+		cancel()
 		if err != nil {
 			return err
 		}

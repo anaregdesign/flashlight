@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"connectrpc.com/connect"
 
@@ -17,35 +18,63 @@ import (
 
 type feedSpace struct {
 	*hitchtest.Space
-	page          *hitch.Delivery
-	readErr       error
-	last          *kv.ApplyRequest
-	unknown       bool
-	applied, acks int
-	origin        bool
+	page                    *hitch.Delivery
+	readErr, ackErr         error
+	last                    *kv.ApplyRequest
+	unknownAt               int
+	applied, acks           int
+	origin                  bool
+	opens, closes, receives int
+	receive                 func() (*hitch.Delivery, error)
+	onAck                   func()
 }
 
 func (s *feedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
 	s.last = req
 	s.applied++
 	r, err := s.Space.Apply(ctx, req)
-	if s.unknown && err == nil {
+	if s.applied == s.unknownAt && err == nil {
 		return nil, hitch.ErrUnknownCommit
 	}
 	return r, err
 }
-func (s *feedSpace) Subscribe(_ context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (*hitch.Delivery, error) {
+
+func (s *feedSpace) subscribe(_ context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (deliveryStream, error) {
 	if sub.TopicID != "changes" || size != 32 || budget != 128<<10 {
-		return nil, errors.New("unexpected pull")
+		return nil, errors.New("unexpected subscription")
 	}
+	if s.opens != s.closes {
+		return nil, errors.New("opened before closing previous stream")
+	}
+	s.opens++
 	s.origin = start != nil && *start == 0
+	return s, nil
+}
+
+func (s *feedSpace) Receive() (*hitch.Delivery, error) {
+	s.receives++
+	if s.receive != nil {
+		return s.receive()
+	}
 	return s.page, s.readErr
 }
+
+func (s *feedSpace) Close() error {
+	s.closes++
+	return nil
+}
+
 func (s *feedSpace) Ack(_ context.Context, sub hitch.Subscription, token []byte) (uint64, error) {
 	if !bytes.Equal(token, s.page.AckToken) || sub.Group != document.ProjectionGroup {
 		return 0, errors.New("wrong acknowledgment")
 	}
 	s.acks++
+	if s.ackErr != nil {
+		return 0, s.ackErr
+	}
+	if s.onAck != nil {
+		s.onAck()
+	}
 	return s.page.NextOffset + uint64(len(s.page.Events)), nil
 }
 
@@ -54,6 +83,7 @@ func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 	space, _ := projectionFixture(t)
 	f := &feedSpace{Space: space}
 	s := openFixture(t, f)
+	s.messages = f
 	op := putOrder("a", "open", "payload")
 	projectionWrite(t, s, op)
 	if len(f.last.Publications) != 1 || len(f.last.Mutations) != 1 || !bytes.Equal(f.last.Publications[0].Key, f.last.Mutations[0].Key) {
@@ -69,28 +99,38 @@ func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 
 func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 	f, s, sub := feedFixture(t)
-	d, err := s.PullChanges(t.Context(), sub, true)
-	if err != nil || !f.origin || len(d.Changes) != 2 {
-		t.Fatalf("initial pull: %v %v", d, err)
+	// The first two events share a key. The second distinct key commits
+	// but loses its response. The third must wait for redelivery.
+	for i, id := range []string{"b", "c"} {
+		projectionWrite(t, s, putOrder(id, "open", "payload"))
+		f.page.Events = append(f.page.Events, &cluster.TopicEvent{
+			EventId: bytes.Repeat([]byte{byte(3 + i)}, 32), Publication: f.last.Publications[0], Offset: f.page.EndOffset,
+		})
+		f.page.EndOffset++
 	}
-	f.unknown = true
-	if err := s.projectDelivery(t.Context(), sub, d); !errors.Is(err, document.ErrUnknownCommit) || f.acks != 0 || len(f.last.Publications) != 0 {
-		t.Fatalf("unknown projection must not ACK or publish: %v", err)
+	f.unknownAt = f.applied + 2
+	if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrUnknownCommit) ||
+		f.acks != 0 || len(f.last.Publications) != 0 || f.receives != 1 || f.closes != 1 {
+		t.Fatalf("unknown projection must stop without ACK or publication: %v", err)
 	}
-	checkProjection(t, s, "open", 1)
-	f.unknown = false
+	checkProjection(t, s, "open", 2)
 	before := f.applied
 	peer := openFixture(t, f)
-	if err := peer.projectDelivery(t.Context(), sub, d); err != nil || f.acks != 1 || f.applied != before+1 {
+	peer.messages = f
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.onAck = cancel
+	if err := peer.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.applied != before+3 || f.closes != 2 {
 		t.Fatalf("redelivery: %v, acks=%d, applies=%d", err, f.acks, f.applied-before)
 	}
-	checkProjection(t, peer, "open", 1)
+	checkProjection(t, peer, "open", 3)
 }
 
 func TestRejectInvalidDeliveryWithoutAck(t *testing.T) {
 	for name, corrupt := range map[string]func(*hitch.Delivery){
-		"cdc": func(d *hitch.Delivery) { d.Events[1].Change = &kv.Mutation{} },
-		"gap": func(d *hitch.Delivery) { d.Events[1].Offset++ },
+		"credit": func(d *hitch.Delivery) { d.OutstandingBytes = 128<<10 + 1 },
+		"cdc":    func(d *hitch.Delivery) { d.Events[1].Change = &kv.Mutation{} },
+		"gap":    func(d *hitch.Delivery) { d.Events[1].Offset++ },
 		"unregistered": func(d *hitch.Delivery) {
 			d.Events[0].Publication.Key = storageKey(document.Key{Collection: "secrets", ID: "a"})
 		},
@@ -103,10 +143,51 @@ func TestRejectInvalidDeliveryWithoutAck(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, s, sub := feedFixture(t)
 			corrupt(f.page)
-			if d, err := s.PullChanges(t.Context(), sub, false); err == nil || len(d.Changes) != 0 || len(d.Token) != 0 || f.acks != 0 {
-				t.Fatalf("invalid page %v, %v", d, err)
+			err := s.WatchChanges(t.Context(), sub, false, func(document.Delivery) error {
+				t.Fatal("invalid page escaped validation")
+				return nil
+			})
+			if err == nil || f.acks != 0 || f.closes != 1 {
+				t.Fatalf("invalid frame: %v, ACKs %d, closes %d", err, f.acks, f.closes)
 			}
 		})
+	}
+}
+
+func TestProjectionStopsOnDeniedFeed(t *testing.T) {
+	for _, step := range []string{"subscribe", "ack"} {
+		t.Run(step, func(t *testing.T) {
+			f, s, sub := feedFixture(t)
+			wantAcks := 0
+			if step == "subscribe" {
+				f.readErr = connect.NewError(connect.CodePermissionDenied, errors.New("group denied"))
+			} else {
+				f.ackErr = connect.NewError(connect.CodeUnauthenticated, errors.New("identity rejected"))
+				wantAcks = 1
+			}
+			f.receive = func() (*hitch.Delivery, error) {
+				if f.receives > 1 {
+					t.Fatal("retried a permanent policy failure")
+				}
+				return f.page, f.readErr
+			}
+			err := s.RunProjection(t.Context(), sub)
+			if err != document.ErrChangeFeedNotReady || f.acks != wantAcks || f.opens != 1 || f.closes != 1 {
+				t.Fatalf("worker: %v, ACKs=%d opens=%d closes=%d", err, f.acks, f.opens, f.closes)
+			}
+		})
+	}
+}
+
+func TestWatchPreservesTerminalHitchFailure(t *testing.T) {
+	f, s, sub := feedFixture(t)
+	f.readErr = connect.NewWireError(connect.CodeInternal, errors.New("broken partition"))
+	err := s.WatchChanges(t.Context(), sub, false, func(document.Delivery) error {
+		t.Fatal("unexpected delivery")
+		return nil
+	})
+	if err != f.readErr || f.acks != 0 || f.closes != 1 {
+		t.Fatalf("watch: %v, ACKs=%d closes=%d", err, f.acks, f.closes)
 	}
 }
 
@@ -114,8 +195,12 @@ func TestProjectionStopsOnExpiredOffset(t *testing.T) {
 	f, s, sub := feedFixture(t)
 	f.page = &hitch.Delivery{NextOffset: 3, OldestOffset: 4, EndOffset: 5}
 	f.readErr = hitch.ErrOffsetExpired
-	d, err := s.PullChanges(t.Context(), sub, false)
-	if err != nil || !d.Expired || d.Next != 3 || d.Oldest != 4 || d.End != 5 || f.origin {
+	var d document.Delivery
+	err := s.WatchChanges(t.Context(), sub, false, func(got document.Delivery) error {
+		d = got
+		return nil
+	})
+	if err != nil || !d.Expired || d.Next != 3 || d.Oldest != 4 || d.End != 5 || f.origin || f.receives != 1 || f.closes != 1 {
 		t.Fatalf("expired cursor: %v %v", d, err)
 	}
 	if s.RunProjection(t.Context(), sub) == nil || f.acks != 0 {
@@ -123,35 +208,67 @@ func TestProjectionStopsOnExpiredOffset(t *testing.T) {
 	}
 }
 
-func TestDeliveryRetriesOnlyTransientControlErrors(t *testing.T) {
-	transient := connect.NewError(connect.CodeUnavailable, errors.New("messaging revision changed"))
-	fenced := connect.NewError(connect.CodeAborted, errors.New("stale messaging owner"))
-	for _, tc := range []struct {
-		fail  error
-		calls int
-	}{
-		{transient, 3}, {fenced, 1}, {hitch.ErrOffsetExpired, 1}, {hitch.ErrUnknownCommit, 1},
-	} {
-		calls := 0
-		_, err := retryDelivery(t.Context(), func() (uint64, error) { calls++; return 0, tc.fail })
-		if err != tc.fail || calls != tc.calls {
-			t.Fatalf("calls for %v = %d, %v", tc.fail, calls, err)
+func TestWatchBackpressureAndFailedSend(t *testing.T) {
+	f, s, sub := feedFixture(t)
+	f.receive = func() (*hitch.Delivery, error) {
+		switch f.receives {
+		case 1, 2:
+			return &hitch.Delivery{}, nil // readiness and lease heartbeat
+		case 3:
+			return f.page, nil
+		default:
+			t.Fatal("read past blocked or failed send")
+			return nil, nil
 		}
 	}
-	calls := 0
-	next, err := retryDelivery(t.Context(), func() (uint64, error) {
-		calls++
-		if calls == 1 {
-			return 0, transient
+	failure := errors.New("client disconnected")
+	sent := 0
+	err := s.WatchChanges(t.Context(), sub, true, func(d document.Delivery) error {
+		sent++
+		if f.receives != sent || f.closes != 0 {
+			t.Fatal("read ahead or closed before send")
 		}
-		return 42, nil
+		if sent < 3 {
+			if len(d.Changes) != 0 || len(d.Token) != 0 {
+				t.Fatal("invalid heartbeat")
+			}
+			return nil
+		}
+		if len(d.Changes) != 2 || !bytes.Equal(d.Token, f.page.AckToken) {
+			t.Fatalf("delivery: %v", d)
+		}
+		return failure
 	})
-	if err != nil || next != 42 || calls != 2 {
-		t.Fatalf("cursor after retry: %d, %d, %v", next, calls, err)
+	if err != failure || !f.origin || sent != 3 || f.acks != 0 || f.closes != 1 {
+		t.Fatalf("watch: %v, sent=%d, ACKs=%d, closes=%d", err, sent, f.acks, f.closes)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	_, err = retryDelivery(ctx, func() (uint64, error) { cancel(); return 0, transient })
-	if !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
+}
+
+func TestWorkerReconnectsAfterFencingWithoutAcknowledgingHeartbeats(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, s, sub := feedFixture(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f.onAck = cancel
+		f.receive = func() (*hitch.Delivery, error) {
+			switch f.receives {
+			case 1:
+				return &hitch.Delivery{}, nil
+			case 2:
+				return nil, connect.NewError(connect.CodeAborted, errors.New("lease ended"))
+			case 3:
+				if f.opens != 2 || f.closes != 1 || f.acks != 0 || f.origin {
+					t.Fatal("failed stream was not released before reconnect")
+				}
+				return f.page, nil
+			default:
+				t.Fatal("receive after cancellation")
+				return nil, nil
+			}
+		}
+		if err := s.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.closes != 2 {
+			t.Fatalf("worker: %v, ACKs=%d closes=%d", err, f.acks, f.closes)
+		}
+		checkProjection(t, s, "open", 1)
+	})
 }

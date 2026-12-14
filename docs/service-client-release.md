@@ -137,7 +137,7 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 
 ## Consume document changes
 
-The expiry index above is synchronous. To consume changes or move index maintenance to a worker, [provision a feed](changes.md#provision-the-feed) before initialization of a fresh Keyspace. Use [Watch or manual polling](changes.md#consume-changes) with a Group-bound mTLS certificate. A consumer must tolerate redelivery. For indexes declared asynchronous, see [Query and Count](changes.md#query-and-count). Use a synchronous index when delayed visibility would break expiry processing.
+The expiry index above is synchronous. To consume changes or move index maintenance to a worker, [provision a feed](changes.md#provision-the-feed) before initialization of a fresh Keyspace. Use [Watch or manual streaming](changes.md#consume-changes) with a Group-bound mTLS certificate. `client.Watch` acknowledges the full range after all handlers return success. `client.WatchChanges` exposes frames for explicit `AckChanges` calls. Both paths can redeliver events. For indexes declared asynchronous, see [Query and Count](changes.md#query-and-count). Use a synchronous index when delayed visibility would break expiry processing.
 
 ## Run an optimistic transaction
 

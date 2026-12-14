@@ -30,20 +30,28 @@ func subscription(ctx context.Context, consumer string, partition uint32) (docum
 	return document.Subscription{Group: group, Consumer: consumer, Partition: partition}, nil
 }
 
-func (h *handler) PullChanges(ctx context.Context, req *connect.Request[pb.PullChangesRequest]) (*connect.Response[pb.PullChangesResponse], error) {
+func (h *handler) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchChangesRequest], stream *connect.ServerStream[pb.WatchChangesResponse]) error {
 	sub, err := subscription(ctx, req.Msg.Consumer, req.Msg.Partition)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	d, err := h.service.PullChanges(ctx, sub, req.Msg.RequireOrigin)
-	if err != nil {
-		return nil, rpcError(err)
+	var sendErr error
+	err = h.service.WatchChanges(ctx, sub, req.Msg.RequireOrigin, func(d document.Delivery) error {
+		out := &pb.WatchChangesResponse{AckToken: d.Token, NextOffset: d.Next, OldestOffset: d.Oldest, EndOffset: d.End, OffsetExpired: d.Expired}
+		for _, e := range d.Changes {
+			out.Changes = append(out.Changes, &pb.DocumentChange{Key: &pb.DocumentKey{Collection: e.Key.Collection, Id: e.Key.ID}, EventId: e.EventID, Offset: e.Offset, Deleted: e.Deleted, UpdateTime: e.Updated.Proto()})
+		}
+		sendErr = stream.Send(out)
+		return sendErr
+	})
+	if err != nil && sendErr == nil {
+		// Draining cancels the handler while its client may still be live.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return connect.NewError(connect.CodeUnavailable, errors.New("watch interrupted"))
+		}
+		return rpcError(err)
 	}
-	out := &pb.PullChangesResponse{AckToken: d.Token, NextOffset: d.Next, OldestOffset: d.Oldest, EndOffset: d.End, OffsetExpired: d.Expired}
-	for _, e := range d.Changes {
-		out.Changes = append(out.Changes, &pb.DocumentChange{Key: &pb.DocumentKey{Collection: e.Key.Collection, Id: e.Key.ID}, EventId: e.EventID, Offset: e.Offset, Deleted: e.Deleted, UpdateTime: e.Updated.Proto()})
-	}
-	return connect.NewResponse(out), nil
+	return sendErr
 }
 
 func (h *handler) AckChanges(ctx context.Context, req *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error) {

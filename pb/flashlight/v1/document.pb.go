@@ -2004,7 +2004,7 @@ func (x *DocumentChange) GetDeleted() bool {
 	return false
 }
 
-type PullChangesRequest struct {
+type WatchChangesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The verified client certificate selects the group.
 	Consumer  string `protobuf:"bytes,1,opt,name=consumer,proto3" json:"consumer,omitempty"`
@@ -2015,20 +2015,20 @@ type PullChangesRequest struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PullChangesRequest) Reset() {
-	*x = PullChangesRequest{}
+func (x *WatchChangesRequest) Reset() {
+	*x = WatchChangesRequest{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PullChangesRequest) String() string {
+func (x *WatchChangesRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PullChangesRequest) ProtoMessage() {}
+func (*WatchChangesRequest) ProtoMessage() {}
 
-func (x *PullChangesRequest) ProtoReflect() protoreflect.Message {
+func (x *WatchChangesRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2040,33 +2040,33 @@ func (x *PullChangesRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PullChangesRequest.ProtoReflect.Descriptor instead.
-func (*PullChangesRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use WatchChangesRequest.ProtoReflect.Descriptor instead.
+func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{28}
 }
 
-func (x *PullChangesRequest) GetConsumer() string {
+func (x *WatchChangesRequest) GetConsumer() string {
 	if x != nil {
 		return x.Consumer
 	}
 	return ""
 }
 
-func (x *PullChangesRequest) GetPartition() uint32 {
+func (x *WatchChangesRequest) GetPartition() uint32 {
 	if x != nil {
 		return x.Partition
 	}
 	return 0
 }
 
-func (x *PullChangesRequest) GetRequireOrigin() bool {
+func (x *WatchChangesRequest) GetRequireOrigin() bool {
 	if x != nil {
 		return x.RequireOrigin
 	}
 	return false
 }
 
-type PullChangesResponse struct {
+type WatchChangesResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Changes []*DocumentChange      `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
 	// Acknowledge the entire nonempty delivery after durable processing.
@@ -2081,20 +2081,20 @@ type PullChangesResponse struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PullChangesResponse) Reset() {
-	*x = PullChangesResponse{}
+func (x *WatchChangesResponse) Reset() {
+	*x = WatchChangesResponse{}
 	mi := &file_flashlight_v1_document_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PullChangesResponse) String() string {
+func (x *WatchChangesResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PullChangesResponse) ProtoMessage() {}
+func (*WatchChangesResponse) ProtoMessage() {}
 
-func (x *PullChangesResponse) ProtoReflect() protoreflect.Message {
+func (x *WatchChangesResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_flashlight_v1_document_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2106,47 +2106,47 @@ func (x *PullChangesResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PullChangesResponse.ProtoReflect.Descriptor instead.
-func (*PullChangesResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use WatchChangesResponse.ProtoReflect.Descriptor instead.
+func (*WatchChangesResponse) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{29}
 }
 
-func (x *PullChangesResponse) GetChanges() []*DocumentChange {
+func (x *WatchChangesResponse) GetChanges() []*DocumentChange {
 	if x != nil {
 		return x.Changes
 	}
 	return nil
 }
 
-func (x *PullChangesResponse) GetAckToken() []byte {
+func (x *WatchChangesResponse) GetAckToken() []byte {
 	if x != nil {
 		return x.AckToken
 	}
 	return nil
 }
 
-func (x *PullChangesResponse) GetNextOffset() uint64 {
+func (x *WatchChangesResponse) GetNextOffset() uint64 {
 	if x != nil {
 		return x.NextOffset
 	}
 	return 0
 }
 
-func (x *PullChangesResponse) GetOldestOffset() uint64 {
+func (x *WatchChangesResponse) GetOldestOffset() uint64 {
 	if x != nil {
 		return x.OldestOffset
 	}
 	return 0
 }
 
-func (x *PullChangesResponse) GetEndOffset() uint64 {
+func (x *WatchChangesResponse) GetEndOffset() uint64 {
 	if x != nil {
 		return x.EndOffset
 	}
 	return 0
 }
 
-func (x *PullChangesResponse) GetOffsetExpired() bool {
+func (x *WatchChangesResponse) GetOffsetExpired() bool {
 	if x != nil {
 		return x.OffsetExpired
 	}
@@ -2402,12 +2402,12 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x03key\x18\x03 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12;\n" +
 	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12\x18\n" +
-	"\adeleted\x18\x05 \x01(\bR\adeleted\"u\n" +
-	"\x12PullChangesRequest\x12\x1a\n" +
+	"\adeleted\x18\x05 \x01(\bR\adeleted\"v\n" +
+	"\x13WatchChangesRequest\x12\x1a\n" +
 	"\bconsumer\x18\x01 \x01(\tR\bconsumer\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\rR\tpartition\x12%\n" +
-	"\x0erequire_origin\x18\x03 \x01(\bR\rrequireOrigin\"\xf7\x01\n" +
-	"\x13PullChangesResponse\x127\n" +
+	"\x0erequire_origin\x18\x03 \x01(\bR\rrequireOrigin\"\xf8\x01\n" +
+	"\x14WatchChangesResponse\x127\n" +
 	"\achanges\x18\x01 \x03(\v2\x1d.flashlight.v1.DocumentChangeR\achanges\x12\x1b\n" +
 	"\tack_token\x18\x02 \x01(\fR\backToken\x12\x1f\n" +
 	"\vnext_offset\x18\x03 \x01(\x04R\n" +
@@ -2425,15 +2425,15 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"nextOffset*<\n" +
 	"\tNullValue\x12\x1a\n" +
 	"\x16NULL_VALUE_UNSPECIFIED\x10\x00\x12\x13\n" +
-	"\x0fNULL_VALUE_NULL\x10\x012\xd2\x04\n" +
+	"\x0fNULL_VALUE_NULL\x10\x012\xd7\x04\n" +
 	"\x0fDocumentService\x12<\n" +
 	"\x03Get\x12\x19.flashlight.v1.GetRequest\x1a\x1a.flashlight.v1.GetResponse\x12K\n" +
 	"\bBatchGet\x12\x1e.flashlight.v1.BatchGetRequest\x1a\x1f.flashlight.v1.BatchGetResponse\x12?\n" +
 	"\x04List\x12\x1a.flashlight.v1.ListRequest\x1a\x1b.flashlight.v1.ListResponse\x12B\n" +
 	"\x05Query\x12\x1b.flashlight.v1.QueryRequest\x1a\x1c.flashlight.v1.QueryResponse\x12B\n" +
 	"\x05Apply\x12\x1b.flashlight.v1.ApplyRequest\x1a\x1c.flashlight.v1.ApplyResponse\x12B\n" +
-	"\x05Count\x12\x1b.flashlight.v1.CountRequest\x1a\x1c.flashlight.v1.CountResponse\x12T\n" +
-	"\vPullChanges\x12!.flashlight.v1.PullChangesRequest\x1a\".flashlight.v1.PullChangesResponse\x12Q\n" +
+	"\x05Count\x12\x1b.flashlight.v1.CountRequest\x1a\x1c.flashlight.v1.CountResponse\x12Y\n" +
+	"\fWatchChanges\x12\".flashlight.v1.WatchChangesRequest\x1a#.flashlight.v1.WatchChangesResponse0\x01\x12Q\n" +
 	"\n" +
 	"AckChanges\x12 .flashlight.v1.AckChangesRequest\x1a!.flashlight.v1.AckChangesResponseB\xb9\x01\n" +
 	"\x11com.flashlight.v1B\rDocumentProtoP\x01Z@github.com/anaregdesign/flashlight/pb/flashlight/v1;flashlightv1\xa2\x02\x03FXX\xaa\x02\rFlashlight.V1\xca\x02\rFlashlight\\V1\xe2\x02\x19Flashlight\\V1\\GPBMetadata\xea\x02\x0eFlashlight::V1b\x06proto3"
@@ -2482,8 +2482,8 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	(*CountRequest)(nil),          // 26: flashlight.v1.CountRequest
 	(*CountResponse)(nil),         // 27: flashlight.v1.CountResponse
 	(*DocumentChange)(nil),        // 28: flashlight.v1.DocumentChange
-	(*PullChangesRequest)(nil),    // 29: flashlight.v1.PullChangesRequest
-	(*PullChangesResponse)(nil),   // 30: flashlight.v1.PullChangesResponse
+	(*WatchChangesRequest)(nil),   // 29: flashlight.v1.WatchChangesRequest
+	(*WatchChangesResponse)(nil),  // 30: flashlight.v1.WatchChangesResponse
 	(*AckChangesRequest)(nil),     // 31: flashlight.v1.AckChangesRequest
 	(*AckChangesResponse)(nil),    // 32: flashlight.v1.AckChangesResponse
 	nil,                           // 33: flashlight.v1.Document.FieldsEntry
@@ -2537,7 +2537,7 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	15, // 41: flashlight.v1.CountRequest.tuple:type_name -> flashlight.v1.Scalar
 	1,  // 42: flashlight.v1.DocumentChange.key:type_name -> flashlight.v1.DocumentKey
 	35, // 43: flashlight.v1.DocumentChange.update_time:type_name -> google.protobuf.Timestamp
-	28, // 44: flashlight.v1.PullChangesResponse.changes:type_name -> flashlight.v1.DocumentChange
+	28, // 44: flashlight.v1.WatchChangesResponse.changes:type_name -> flashlight.v1.DocumentChange
 	5,  // 45: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
 	5,  // 46: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
 	6,  // 47: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
@@ -2546,7 +2546,7 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	14, // 50: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
 	18, // 51: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
 	26, // 52: flashlight.v1.DocumentService.Count:input_type -> flashlight.v1.CountRequest
-	29, // 53: flashlight.v1.DocumentService.PullChanges:input_type -> flashlight.v1.PullChangesRequest
+	29, // 53: flashlight.v1.DocumentService.WatchChanges:input_type -> flashlight.v1.WatchChangesRequest
 	31, // 54: flashlight.v1.DocumentService.AckChanges:input_type -> flashlight.v1.AckChangesRequest
 	7,  // 55: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
 	9,  // 56: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
@@ -2554,7 +2554,7 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	17, // 58: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
 	24, // 59: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
 	27, // 60: flashlight.v1.DocumentService.Count:output_type -> flashlight.v1.CountResponse
-	30, // 61: flashlight.v1.DocumentService.PullChanges:output_type -> flashlight.v1.PullChangesResponse
+	30, // 61: flashlight.v1.DocumentService.WatchChanges:output_type -> flashlight.v1.WatchChangesResponse
 	32, // 62: flashlight.v1.DocumentService.AckChanges:output_type -> flashlight.v1.AckChangesResponse
 	55, // [55:63] is the sub-list for method output_type
 	47, // [47:55] is the sub-list for method input_type

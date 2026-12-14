@@ -43,16 +43,16 @@ func New() *Metrics {
 		registry: prometheus.NewRegistry(),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_rpc_requests_total",
-			Help: "Completed unary RPC handler calls by method and Connect status code.",
+			Help: "Completed RPC handler calls by method and Connect status code.",
 		}, []string{"method", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "flashlight_rpc_duration_seconds",
-			Help:    "Time spent handling unary RPCs after decoding, in seconds.",
+			Help:    "RPC handler duration in seconds, including the lifetime of streaming calls.",
 			Buckets: latencyBuckets,
 		}, []string{"method"}),
 		inFlight: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "flashlight_rpc_in_flight",
-			Help: "Unary RPC handler calls currently in progress.",
+			Help: "RPC handler calls currently in progress.",
 		}, []string{"method"}),
 		applyBatch: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "flashlight_apply_batch_operations",
@@ -116,39 +116,59 @@ func (m *Metrics) Handler() http.Handler {
 }
 
 func (m *Metrics) Interceptor() connect.Interceptor {
-	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
-			method := methodName(request.Spec().Procedure)
-			inFlight := m.inFlight.WithLabelValues(method)
-			inFlight.Inc()
-			defer inFlight.Dec()
+	return m
+}
 
-			started := time.Now()
-			if apply, ok := request.Any().(*pb.ApplyRequest); ok {
-				m.applyBatch.Observe(float64(len(apply.GetBatch())))
-			}
-			response, err := next(ctx, request)
-			m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())
+func (m *Metrics) observeCall(method string) func(error) {
+	inFlight := m.inFlight.WithLabelValues(method)
+	inFlight.Inc()
+	started := time.Now()
+	return func(err error) {
+		inFlight.Dec()
+		m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())
+		code := "ok"
+		if err != nil {
+			code = connect.CodeOf(err).String()
+		}
+		m.requests.WithLabelValues(method, code).Inc()
+	}
+}
 
-			code := "ok"
-			if err != nil {
-				code = connect.CodeOf(err).String()
-			} else {
-				switch message := response.Any().(type) {
-				case *pb.ListResponse:
-					m.listSize.Observe(float64(len(message.GetDocuments())))
-				case *pb.QueryResponse:
-					m.querySize.Observe(float64(len(message.GetDocuments())))
-				case *pb.BatchGetResponse:
-					if batch, ok := request.Any().(*pb.BatchGetRequest); ok {
-						m.batchGet.observe(batch, message)
-					}
+func (m *Metrics) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
+		done := m.observeCall(methodName(request.Spec().Procedure))
+		if apply, ok := request.Any().(*pb.ApplyRequest); ok {
+			m.applyBatch.Observe(float64(len(apply.GetBatch())))
+		}
+		response, err := next(ctx, request)
+		done(err)
+		if err == nil {
+			switch message := response.Any().(type) {
+			case *pb.ListResponse:
+				m.listSize.Observe(float64(len(message.GetDocuments())))
+			case *pb.QueryResponse:
+				m.querySize.Observe(float64(len(message.GetDocuments())))
+			case *pb.BatchGetResponse:
+				if batch, ok := request.Any().(*pb.BatchGetRequest); ok {
+					m.batchGet.observe(batch, message)
 				}
 			}
-			m.requests.WithLabelValues(method, code).Inc()
-			return response, err
 		}
-	})
+		return response, err
+	}
+}
+
+func (m *Metrics) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func (m *Metrics) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		done := m.observeCall(methodName(conn.Spec().Procedure))
+		err := next(ctx, conn)
+		done(err)
+		return err
+	}
 }
 
 func (m *Metrics) ObserveAdmissionRejection(reason string) {

@@ -4,7 +4,7 @@
 
 ## Hitch connection
 
-Provision three seed Stores using the [Hitch v0.10.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project` and `flashlight-rebuild` use the public Hitch Go SDK `v0.7.0` over mTLS. Make every advertised Store origin reachable from all four commands, including from within their containers.
+Provision three seed Stores using the [Hitch v0.11.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project` and `flashlight-rebuild` use the public Hitch Go SDK `v0.8.0` over mTLS. Make every advertised Store origin reachable from all four commands, including from within their containers.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Provision three seed Stores using the [Hitch v0.10.0 configuration](https://gith
 | `FLASHLIGHT_HITCH_CA_FILE` | Required | PEM trust bundle for the Stores' server certificates. |
 | `FLASHLIGHT_HITCH_CERT_FILE` | Required | PEM chain for the outbound Hitch coordinator client certificate (`hitch://coordinator/<name>` URI SAN). |
 | `FLASHLIGHT_HITCH_KEY_FILE` | Required | PEM private key for the coordinator certificate. |
-| `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | `10s` | Time budget per Hitch SDK operation, also bounded by its caller context. |
+| `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | `10s` | Time budget for Hitch unary operations and each subscription opening attempt. An established stream remains open while its context is live and the connection is healthy. |
 | `FLASHLIGHT_INDEXES` | `[]` | Initializer only. JSON array of index definitions with `collection`, `name`, and `fields`, whose entries have `path` (an array of field names) and `type` (a scalar type name). Optional booleans `async` and `count` default to false. Count requires an asynchronous index. |
 | `FLASHLIGHT_CHANGES` | Unset | Initializer only. JSON object containing a `topic` name, `partitions` (1–256) and `collections` (1–256 distinct collection names). Enroll every asynchronously indexed collection. |
 
@@ -62,11 +62,13 @@ Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` ins
 | --- | --- | --- |
 | `FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT` | `5s` | Time to read headers, capped by the read timeout. |
 | `FLASHLIGHT_HTTP_READ_TIMEOUT` | `15s` | Time to read the entire request, including the body. |
-| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | `30s` | HTTP response write deadline. |
+| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | `30s` | Unary response deadline. For WatchChanges, each write and flush has this timeout. |
 | `FLASHLIGHT_HTTP_IDLE_TIMEOUT` | `60s` | Idle keep-alive timeout. |
-| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | `20s` | Context deadline for admitted Document requests. |
-| `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | `10s` | Grace period to finish admitted requests after drain starts. |
-| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | `32` | Maximum concurrent admitted Document requests per process. |
+| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | `20s` | Context deadline for admitted unary Document requests, including AckChanges. |
+| `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | `10s` | Grace period for shutdown. Drain cancels active watches and rejects new requests. |
+| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | `32` | Per-process limit for unary RPCs and an independent limit of the same size for watches. |
 | `FLASHLIGHT_HTTP_MAX_HEADER_BYTES` | `1048576` | Request-line and header limit in bytes. |
 
-Use positive Go duration strings such as `750ms` or `15s`, and positive decimal integers for counts. HTTP settings apply only to the Server. All eight unary Document RPCs, including Count, PullChanges and AckChanges, share the admission limit and request deadline. Watch polls through ordinary RPCs. The standalone worker and rebuild commands connect directly to Hitch. Request and storage limits are specified in the [database design](database-design.md).
+Use positive Go duration strings such as `750ms` or `15s`, and positive decimal integers for counts. HTTP settings apply only to the Server. The seven unary RPCs share one pool. `WatchChanges` uses a separate pool so long-lived streams cannot occupy the slots needed by `AckChanges`. With the defaults a Server admits up to 32 watches and 32 unary calls concurrently. A full pool returns `RESOURCE_EXHAUSTED`. Other unary traffic can still delay an ACK.
+
+Watch requests retain the normal request-body size and read limits. An idle stream has no overall Server deadline. The Server cancels the upstream subscription on disconnect, failed writes or drain. Allow proxies to flush streaming responses and pass idle heartbeats. See [the lease and retry rules](changes.md#consume-changes). The standalone projection worker and rebuild command connect directly to Hitch. See [request and storage limits](database-design.md).

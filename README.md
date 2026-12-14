@@ -24,7 +24,7 @@ The script builds Flashlight, creates a private three-Store Hitch cluster, initi
 | `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
 | `Apply` | Evaluate preconditions and commit `Put` and `Delete` operations atomically. |
 | `Count` | Read an eventually consistent materialized count for one complete index tuple. |
-| `PullChanges` | Poll one partition of the change feed for the Group assigned to the caller's mTLS identity. |
+| `WatchChanges` | Stream one partition of the change feed for the Group assigned to the caller's mTLS identity. |
 | `AckChanges` | Advance that Group after processing an entire delivery. |
 
 `Get`, `BatchGet`, `List`, and `Query` accept an optional field mask. Omit it to read all fields or supply an empty mask to read only the key and timestamps.
@@ -79,7 +79,9 @@ The SDK converts JSON to typed values and uses binary Protobuf by default. Reads
 
 ## Changes and asynchronous indexes
 
-Indexes are synchronous by default. At initialization, enroll selected collections in a change feed to consume key notifications with `client.Watch` or maintain asynchronous indexes with `flashlight-project`. Asynchronous Query requires `AllowEventual: true`. Count and asynchronous Query can both lag primary writes. See [setup, Go examples and gap recovery](docs/changes.md) before choosing a retention policy. The pinned Hitch fixture uses bounded retention through ACK by all Groups. A stalled consumer can eventually delay or block new publications.
+`WatchChanges` opens a server stream. Use `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The SDK reconnects from the Group's durable position after transient disconnects. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
+
+Enroll collections at initialization. The fixture uses a protected Hitch Topic that retains each event until every Group acknowledges it. A stalled consumer can eventually block new publications. Indexes remain synchronous by default. Use `flashlight-project` for asynchronous indexes. Their Query calls require `AllowEventual: true`. Count and asynchronous Query can both lag primary writes.
 
 ## Parallel writes and upgrades
 
@@ -87,7 +89,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use the Hitch v0.10.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 3. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
+Use matching Flashlight v0.8.0 Server, SDK and Protobuf modules with Hitch v0.11.0 beta on fresh Store volumes (format 8). The streaming API changes the wire contract. Flashlight keeps manifest version 3. Initialize a dedicated Keyspace only for a new database. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
 
 ## Recover from an uncertain commit
 
@@ -116,10 +118,12 @@ Flashlight exposes `GET /metrics` on the same private listener as the API. In mT
 | Hitch readiness | `flashlight_hitch_keyspace_ready` reports the last authenticated manifest check, not the HTTP drain flag or health of other shards. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
 
-Calculate p95 handler latency by method with PromQL.
+For `WatchChanges`, each RPC and HTTP observation covers the stream lifetime. A reconnect starts a new observation. Use `flashlight_rpc_in_flight{method="WatchChanges"}` to track active handlers. Measure delivery delay separately.
+
+Calculate p95 unary handler latency by method with PromQL.
 
 ```promql
-histogram_quantile(0.95, sum by (le, method) (rate(flashlight_rpc_duration_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, method) (rate(flashlight_rpc_duration_seconds_bucket{method!="WatchChanges"}[5m])))
 ```
 
 Use Hitch Store telemetry separately for replication, engine work, and capacity. The Flashlight Apply histogram measures the SDK boundary, not the time of an individual Store phase.

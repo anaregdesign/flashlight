@@ -93,8 +93,12 @@ func New(config Config) (*Server, error) {
 
 // Handler registers the application routes with the server's transport policy.
 func (s *Server) Handler(routes Routes) http.Handler {
+	return s.handler(context.Background(), routes)
+}
+
+func (s *Server) handler(lifetime context.Context, routes Routes) http.Handler {
 	mux := http.NewServeMux()
-	document := limitRPCRequests(routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
+	document := limitRPCRequests(lifetime, routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
 	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
@@ -114,7 +118,7 @@ func liveness(response http.ResponseWriter, request *http.Request) {
 func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes) error {
 	server := &http.Server{
 		Addr:              s.config.Address,
-		Handler:           s.Handler(routes),
+		Handler:           s.handler(ctx, routes),
 		ReadHeaderTimeout: min(s.config.ReadHeaderTimeout, s.config.ReadTimeout),
 		ReadTimeout:       s.config.ReadTimeout,
 		WriteTimeout:      s.config.WriteTimeout,

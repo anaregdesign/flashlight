@@ -1,5 +1,5 @@
 name = "flashlight"
-defaultTargets = ["Flashlight", "Projection"]
+defaultTargets = ["Flashlight", "Projection", "Watch"]
 
 [[lean_lib]]
 name = "Flashlight"
@@ -7,4 +7,8 @@ leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "Projection"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "Watch"
 leanOptions = { warningAsError = true }

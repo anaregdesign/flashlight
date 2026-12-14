@@ -13,7 +13,9 @@ service DocumentService {
   rpc Query(QueryRequest) returns (QueryResponse);
   rpc Apply(ApplyRequest) returns (ApplyResponse);
   rpc Count(CountRequest) returns (CountResponse);
-  rpc PullChanges(PullChangesRequest) returns (PullChangesResponse);
+  // Server stream for one authenticated Group and partition. Empty frames
+  // signal readiness or liveness. Only AckChanges advances durable progress.
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
   rpc AckChanges(AckChangesRequest) returns (AckChangesResponse);
 }
 
@@ -248,7 +250,7 @@ message DocumentChange {
   bool deleted = 5;
 }
 
-message PullChangesRequest {
+message WatchChangesRequest {
   // The verified client certificate selects the group.
   string consumer = 1;
   uint32 partition = 2;
@@ -256,7 +258,7 @@ message PullChangesRequest {
   bool require_origin = 3;
 }
 
-message PullChangesResponse {
+message WatchChangesResponse {
   repeated DocumentChange changes = 1;
   // Acknowledge the entire nonempty delivery after durable processing.
   bytes ack_token = 2;

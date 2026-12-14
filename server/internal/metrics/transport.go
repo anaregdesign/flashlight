@@ -15,7 +15,7 @@ var documentProcedures = [...]string{
 	pbconnect.DocumentServiceQueryProcedure,
 	pbconnect.DocumentServiceApplyProcedure,
 	pbconnect.DocumentServiceCountProcedure,
-	pbconnect.DocumentServicePullChangesProcedure,
+	pbconnect.DocumentServiceWatchChangesProcedure,
 	pbconnect.DocumentServiceAckChangesProcedure,
 }
 
