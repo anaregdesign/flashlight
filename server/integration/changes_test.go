@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// The fixture runs these four stages on the same Keyspace, starting the
-// projection worker after the first stage and stopping it after the second.
+// The fixture runs these stages on the same Keyspace, starting the
+// projection worker after the first stage and restarting it after the repair.
 func ticket(id, status, payload string) *pb.Operation {
 	op := order(id, status, payload)
 	op.Key.Collection = "tickets"
@@ -151,6 +151,9 @@ func TestLiveChanges(t *testing.T) {
 	for {
 		page := pullTickets(t, ctx, first, origin)
 		origin = false
+		if page.OldestOffset != 0 {
+			t.Fatalf("unstarted worker did not protect the beginning of history: %d", page.OldestOffset)
+		}
 		if page.NextOffset != next {
 			t.Fatalf("cursor = %d, want %d", page.NextOffset, next)
 		}
@@ -248,4 +251,40 @@ func TestLiveAfterRebuild(t *testing.T) {
 	waitForTickets(t, ctx, client, "closed")
 	waitForTickets(t, ctx, client, "hold")
 	waitForTickets(t, ctx, client, "resolved", "a")
+}
+
+// The external Group left five changes outstanding, including the stopped
+// worker interval. A sweep must neither acknowledge them nor advance the
+// worker cursor. After both Groups finish, the common prefix is reclaimable.
+func TestLiveCatchUp(t *testing.T) {
+	ctx, client := liveClient(t)
+	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
+	// Five initial events, move + delete, patch, and move + delete during repair.
+	const end = 5 + 2 + 1 + 2
+	next := uint64(5)
+	for {
+		page := pullTickets(t, ctx, client, false)
+		if page.NextOffset != next || page.EndOffset > end {
+			t.Fatalf("unexpected resumed position: %v", page)
+		}
+		if len(page.Changes) > 0 {
+			next += uint64(len(page.Changes))
+			ack, err := peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: ticketConsumer, AckToken: page.AckToken}))
+			if err != nil || ack.Msg.NextOffset != next {
+				t.Fatalf("catch-up ACK: %v %v", ack, err)
+			}
+			continue
+		}
+		if next == end && page.OldestOffset == end {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("both groups failed to drain: %v", page)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	waitForTickets(t, ctx, peer, "closed")
+	waitForTickets(t, ctx, peer, "hold")
+	waitForTickets(t, ctx, peer, "resolved", "a")
 }

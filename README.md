@@ -79,7 +79,7 @@ The SDK converts JSON to typed values and uses binary Protobuf by default. Reads
 
 ## Changes and asynchronous indexes
 
-Indexes are synchronous by default. At initialization, enroll selected collections in a change feed to consume key notifications with `client.Watch` or maintain asynchronous indexes with `flashlight-project`. Asynchronous Query requires `AllowEventual: true`. Count and asynchronous Query can both lag primary writes. See [setup, Go examples and gap recovery](docs/changes.md) before choosing a retention policy. The pinned Hitch v0.9.0 replay policy can expire unacknowledged events.
+Indexes are synchronous by default. At initialization, enroll selected collections in a change feed to consume key notifications with `client.Watch` or maintain asynchronous indexes with `flashlight-project`. Asynchronous Query requires `AllowEventual: true`. Count and asynchronous Query can both lag primary writes. See [setup, Go examples and gap recovery](docs/changes.md) before choosing a retention policy. The pinned Hitch fixture uses bounded retention through ACK by all Groups. A stalled consumer can eventually delay or block new publications.
 
 ## Parallel writes and upgrades
 
@@ -87,7 +87,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use the Hitch v0.9.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 3. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
+Use the Hitch v0.10.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 3. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
 
 ## Recover from an uncertain commit
 

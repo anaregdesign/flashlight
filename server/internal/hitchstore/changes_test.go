@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
@@ -118,5 +120,38 @@ func TestProjectionStopsOnExpiredOffset(t *testing.T) {
 	}
 	if s.RunProjection(t.Context(), sub) == nil || f.acks != 0 {
 		t.Fatal("must stop without advancing the cursor")
+	}
+}
+
+func TestDeliveryRetriesOnlyTransientControlErrors(t *testing.T) {
+	transient := connect.NewError(connect.CodeUnavailable, errors.New("messaging revision changed"))
+	fenced := connect.NewError(connect.CodeAborted, errors.New("stale messaging owner"))
+	for _, tc := range []struct {
+		fail  error
+		calls int
+	}{
+		{transient, 3}, {fenced, 1}, {hitch.ErrOffsetExpired, 1}, {hitch.ErrUnknownCommit, 1},
+	} {
+		calls := 0
+		_, err := retryDelivery(t.Context(), func() (uint64, error) { calls++; return 0, tc.fail })
+		if err != tc.fail || calls != tc.calls {
+			t.Fatalf("calls for %v = %d, %v", tc.fail, calls, err)
+		}
+	}
+	calls := 0
+	next, err := retryDelivery(t.Context(), func() (uint64, error) {
+		calls++
+		if calls == 1 {
+			return 0, transient
+		}
+		return 42, nil
+	})
+	if err != nil || next != 42 || calls != 2 {
+		t.Fatalf("cursor after retry: %d, %d, %v", next, calls, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	_, err = retryDelivery(ctx, func() (uint64, error) { cancel(); return 0, transient })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
