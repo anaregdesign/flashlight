@@ -6,7 +6,7 @@
 
 Choose the retention policy, Topic, partition count and Groups **before** bootstrapping Hitch. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. Every authorized Group receives notices for every enrolled collection. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
 
-The [live check](../scripts/check-hitch.sh) exercises this timed policy on three Hitch v0.9.0 Stores. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
+The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.9.0 Stores with the timed policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, and rebuild after a worker stop. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
 
 ```sh
 export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retention_millis":3600000}]'
@@ -54,14 +54,14 @@ Each notice carries a key, update time, deletion flag, offset and opaque event I
 
 Poll every partition. Hitch maps the encoded primary key by the first four SHA-256 bytes interpreted as a big-endian integer modulo the partition count. One key keeps its order. Different keys can interleave across transactions. Events from one Apply can arrive in different deliveries or partitions.
 
-The [Go SDK](../sdk/changes.go) provides a polling loop. Call this function once per partition, with a unique consumer per worker. Set `requireOrigin` only on initial Group creation when missing history must fail. On resume pass `false`.
+The [Go SDK](../sdk/changes.go) provides a polling loop. This example watches partition zero. Run a loop for each partition with a unique consumer per worker. Set `requireOrigin` only on initial Group creation when missing history must fail. On resume pass `false`.
 
 ```go
 func consume(ctx context.Context, client *sdk.Client, requireOrigin bool,
-    handle func(context.Context, sdk.Change) error) error {
-    return client.Watch(ctx, sdk.Subscription{
-        Partition: 0, Consumer: "tickets-audit-0", RequireOrigin: requireOrigin,
-    }, handle)
+	handle func(context.Context, sdk.Change) error) error {
+	return client.Watch(ctx, sdk.Subscription{
+		Partition: 0, Consumer: "tickets-audit-0", RequireOrigin: requireOrigin,
+	}, handle)
 }
 ```
 
@@ -70,7 +70,7 @@ Return success from the handler only after durably recording the effect with the
 For manual control, use `client.PullChanges(ctx, sub)` and `client.AckChanges(ctx, sub, delivery.AckToken)`.
 
 1. A pull offers up to 32 events and 128 KiB of encoded event credit. `NextOffset` is the first unacknowledged offset, `OldestOffset` the first retained offset and `EndOffset` the exclusive partition end. Clear `RequireOrigin` after the initial successful pull, even if it is empty.
-2. Back off on empty results. For a nonempty result, process the contiguous delivery durably before sending its opaque token with the same consumer and partition. ACK advances the exclusive position to `NextOffset + len(Changes)`. Never acknowledge partial work.
+2. Back off on empty results. For a nonempty result, process the contiguous delivery durably before sending its opaque token with the same consumer and partition. ACK advances the exclusive position to `delivery.NextOffset + uint64(len(delivery.Changes))`. Never acknowledge partial work.
 3. A poll by the current consumer renews its 30-second assignment. The most recent ACK is retryable within the current assignment. After expiry, reassignment or restore, poll again for a valid token. A different consumer name does not reset a Group.
 
 ## Query and Count
@@ -79,15 +79,15 @@ Use `AllowEventual: true` (Connect JSON `allowEventual`) on every asynchronous Q
 
 ```go
 func openTickets(ctx context.Context, client *sdk.Client) (sdk.Page, uint64, error) {
-    tuple := []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "open"}}}
-    page, err := client.Query(ctx, sdk.Query{
-        Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true,
-    })
-    if err != nil {
-        return sdk.Page{}, 0, err
-    }
-    count, err := client.Count(ctx, "tickets", "by_status", tuple)
-    return page, count, err
+	tuple := []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "open"}}}
+	page, err := client.Query(ctx, sdk.Query{
+		Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true,
+	})
+	if err != nil {
+		return sdk.Page{}, 0, err
+	}
+	count, err := client.Count(ctx, "tickets", "by_status", tuple)
+	return page, count, err
 }
 ```
 
@@ -103,6 +103,6 @@ To catch up a late first start or a stopped worker, quiesce source writes, pause
 flashlight-rebuild
 ```
 
-The command scans each asynchronously indexed collection in bounded pages, including persistent deletion markers. It reconciles current primaries against the last projected images using the worker's guarded updates. Verify representative tuples, covering bodies and counts before resuming. A sweep during active writes has no shared snapshot. Repeat after quiescence if convergence is required. It assumes an internally consistent projection and retained markers. It cannot repair arbitrary corruption, recreate event history, replay external effects or advance a Group cursor.
+The command scans each asynchronously indexed collection in pages of up to eight primary records, including persistent deletion markers. It reconciles current primaries against the last projected images using the worker's guarded updates. Verify representative tuples, covering bodies and counts before resuming. A sweep during active writes has no shared snapshot. Repeat after quiescence if convergence is required. It assumes an internally consistent projection and retained markers. It cannot repair arbitrary corruption, recreate event history, replay external effects or advance a Group cursor.
 
 **An expired durable cursor remains expired after rebuild.** Flashlight has no skip or reset API. For an external consumer, reconcile missing effects and provision a fresh subscription with the required policy. The projection Group name is fixed. If that Group is expired, plan a [controlled transfer](admin.md#replace-an-older-format) to a fresh Keyspace and Topic with fresh Group state and workers polling before transfer. Account for publications caused by the copy. After a [restore](operations.md#restore-drill-and-cutover), discard old tokens and reconcile external effects with the restored cut before resuming consumers.
