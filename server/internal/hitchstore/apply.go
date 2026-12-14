@@ -35,11 +35,11 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	for i, op := range operations {
 		keys[i] = storageKey(op.Key)
 	}
-	for range applyAttempts {
+	for attempt := range applyAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		request, stamp, err := s.prepare(ctx, operations, keys)
+		request, stamp, err := s.prepare(ctx, operations, keys, attempt == 0)
 		if err != nil {
 			return nil, err
 		}
@@ -62,6 +62,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		case outcome == "unknown":
 			return nil, errors.Join(document.ErrUnknownCommit, err)
 		case outcome == "committed":
+			s.recent.remember(request.Mutations, result.GetApplied().GetRevision())
 			return stamp, nil
 		case err == nil && result.GetConditionFailed() != nil, errors.Is(err, hitch.ErrTransactionConflict):
 			// A mismatched observation or explicit transaction conflict is
@@ -73,7 +74,20 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	return nil, fmt.Errorf("Hitch transaction could not validate its observations: %w", document.ErrConflict)
 }
 
-func (s *Store) prepare(ctx context.Context, operations []document.Operation, keys [][]byte) (*kv.ApplyRequest, *document.UpdateTime, error) {
+func (s *Store) prepare(ctx context.Context, operations []document.Operation, keys [][]byte, first bool) (*kv.ApplyRequest, *document.UpdateTime, error) {
+	if first {
+		if recent := s.recent.take(keys); recent != nil {
+			// Hitch will validate every revision on submission. A local error
+			// has no such proof, so only a fresh read may decide it.
+			req, stamp, err := s.plan(ctx, operations, keys, recent)
+			if err == nil {
+				return req, stamp, nil
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
 		return nil, nil, storageError(err)
@@ -81,7 +95,15 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 	if len(results) != len(keys) {
 		return nil, nil, errors.New("incomplete Hitch Apply preparation")
 	}
-	request := &kv.ApplyRequest{Keyspace: s.space.Name(), Checks: make([]*kv.Check, 0, len(keys))}
+	return s.plan(ctx, operations, keys, results)
+}
+
+func (s *Store) plan(ctx context.Context, operations []document.Operation, keys [][]byte, results []*kv.BatchGetResult) (*kv.ApplyRequest, *document.UpdateTime, error) {
+	request := &kv.ApplyRequest{
+		Keyspace:  s.space.Name(),
+		Checks:    make([]*kv.Check, 0, len(keys)),
+		Mutations: make([]*kv.Mutation, 0, len(keys)),
+	}
 	// Decode each observation once. Only Put targets constrain the shared
 	// timestamp. Checks and Deletes can refer to exhausted keys.
 	rows := make([]documentRow, len(operations))
@@ -138,6 +160,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 		case document.Put:
 			body := op.Body
 			if op.UpdateMask != nil {
+				var err error
 				body, err = op.UpdateMask.Merge(previous, op.Body)
 				if err != nil {
 					return nil, nil, err

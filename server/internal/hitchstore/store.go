@@ -57,6 +57,7 @@ type Store struct {
 	indexes  indexCatalog
 	now      func() time.Time
 	claims   keyClaims
+	recent   recentWrites
 	unready  atomic.Bool
 	observer Observer
 }

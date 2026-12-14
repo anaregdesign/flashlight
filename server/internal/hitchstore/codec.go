@@ -25,7 +25,10 @@ func collectionPrefix(collection string) []byte {
 }
 
 func storageKey(key document.Key) []byte {
-	return append(collectionPrefix(key.Collection), key.ID...)
+	buf := make([]byte, 2, 2+len(key.Collection)+len(key.ID))
+	buf[0], buf[1] = documentPrefix, byte(len(key.Collection))
+	buf = append(buf, key.Collection...)
+	return append(buf, key.ID...)
 }
 
 func afterKey(key []byte) []byte { return append(bytes.Clone(key), 0) }
