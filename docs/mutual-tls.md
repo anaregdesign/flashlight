@@ -7,9 +7,9 @@ Flashlight participates in two distinct TLS connections. Use separate certificat
 | Application or probe to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The disjoint Document, metrics, and probe allowlists grant access to their own routes; all three roles can use health routes. |
 | Flashlight to Hitch | The Hitch SDK verifies the Store certificates against `FLASHLIGHT_HITCH_CA_FILE` and the advertised HTTPS origins. | Use a separate Hitch coordinator identity, `hitch://coordinator/<name>`, authorized by the Store PKI. Never provide this private key to a Document client. |
 
-Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/configuration.md#store).
+Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/configuration.md#store).
 
-PullChanges and AckChanges also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Use distinct outbound Hitch coordinator credentials and authorize the matching coordinator ID for the Topic's required roles. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
+`WatchChanges` and `AckChanges` also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Use distinct outbound Hitch coordinator credentials and authorize the matching coordinator ID for the Topic's required roles. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
 
 ## Local development
 
@@ -113,7 +113,7 @@ Monitor the served certificate and issuance/delivery failures. The inbound liste
 
 ## Go SDK
 
-Give the application its Document certificate chain, key, and Flashlight server CA bundle. Use a request context with a suitable deadline.
+Give the application its Document certificate chain, key, and Flashlight server CA bundle. Use a request deadline for unary operations. For a long-lived [change stream](changes.md#consume-changes) pass a cancellable context and leave the HTTP client's overall timeout unset. Allow additional HTTP/1.1 connections for unary ACKs when limiting `MaxConnsPerHost`. A watch holds its connection until the stream ends.
 
 ```go
 package example
@@ -150,7 +150,7 @@ func newFlashlightClient(baseURL, serverCAFile, clientCertFile, clientKeyFile st
 }
 ```
 
-This example loads static credentials. Recreate the client at rotation and close its old idle connections. See the [service client examples](service-client-release.md#write-and-patch-with-json).
+This example loads static credentials. On rotation, stop the existing watches, recreate the client, and close the old transport's idle connections. Reopen streams with the new credentials and resume from durable Group progress. See the [service client examples](service-client-release.md#write-and-patch-with-json).
 
 ## Prometheus
 

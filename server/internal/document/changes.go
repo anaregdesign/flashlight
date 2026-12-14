@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -15,6 +16,8 @@ type ChangeFeed struct {
 }
 
 const ProjectionGroup = "flashlight-projections"
+
+var ErrChangeFeedNotReady = errors.New("change feed is not ready")
 
 var messagingName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$")
 
@@ -63,8 +66,9 @@ type Delivery struct {
 	Expired           bool
 }
 
-func (s *Service) PullChanges(ctx context.Context, sub Subscription, origin bool) (Delivery, error) {
-	return s.store.PullChanges(ctx, sub, origin)
+// WatchChanges calls send synchronously. Only a separate AckChanges advances the Group.
+func (s *Service) WatchChanges(ctx context.Context, sub Subscription, origin bool, send func(Delivery) error) error {
+	return s.store.WatchChanges(ctx, sub, origin, send)
 }
 
 func (s *Service) AckChanges(ctx context.Context, sub Subscription, token []byte) (uint64, error) {

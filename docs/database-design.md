@@ -36,7 +36,7 @@ The encoded message limit can cap a batch or page before its operation or docume
 
 ## 2. RPC contract
 
-Flashlight exposes a unary `DocumentService` in its only Protobuf namespace, `flashlight.v1`. The schema evolves in place, including breaking changes. The namespace is independent of Go module tags and storage format identifiers. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect by default.
+Flashlight exposes `DocumentService` with seven unary RPCs and one server stream in its only Protobuf namespace, `flashlight.v1`. The schema evolves in place, including breaking changes. The namespace is independent of Go module tags and storage format identifiers. Protobuf defines keys, update timestamps, operations, and typed document values. `Put` supplies a `MapValue` for the key in its operation. `Get`, `List`, and `Query` return a `Document` message with its fields at the top level. The Go client uses binary Protobuf over Connect by default.
 
 | RPC | Request | Result |
 | --- | --- | --- |
@@ -46,10 +46,10 @@ Flashlight exposes a unary `DocumentService` in its only Protobuf namespace, `fl
 | `Query` | Collection, named secondary index, leading equality values, optional next-field range, page settings, field projection and eventual-read consent for asynchronous indexes | A page of matching covering documents in tuple and ID order, with a token if scanning can continue |
 | `Apply` | An ordered `batch` of `Put`, `Delete`, and `Check` operations | One atomic result, with a shared update time when the batch contains a `Put` |
 | `Count` | Collection, index with materialized counts and complete typed tuple | Eventually consistent number of matching projected documents |
-| `PullChanges` | Consumer, partition and optional initial `require_origin` | Contiguous notices with a whole-delivery token, empty poll or an explicit retention gap |
+| `WatchChanges` | Consumer, partition and optional initial `require_origin` | Stream of contiguous deliveries, empty readiness or heartbeat frames, or an explicit retention gap |
 | `AckChanges` | Consumer, partition and token from a nonempty delivery | New exclusive acknowledged position for that Group and partition |
 
-All eight methods share [HTTP admission](configuration.md#http-limits-and-deadlines). The verified Document client URI selects the Group for PullChanges and AckChanges. The Server never accepts a Group from a request. See [delivery and retry semantics](changes.md#consume-changes).
+The Server [admits streams and unary requests separately](configuration.md#http-limits-and-deadlines). The verified Document client URI selects the Group for WatchChanges and AckChanges. The Server never accepts a Group from a request. See [delivery and retry semantics](changes.md#consume-changes).
 
 ### Pagination
 
@@ -88,12 +88,12 @@ Each Apply attempt reads every touched key from Hitch with `BatchGetKeys`, inclu
 | Result code | Meaning |
 | --- | --- |
 | `INVALID_ARGUMENT` | Malformed key, document value, operation, update time, page token, count tuple or subscription, or a repeated key in an `Apply` batch |
-| `RESOURCE_EXHAUSTED` | A request, response, transaction, or page limit was exceeded; for Apply, reduce the batch if the storage budget is the cause |
+| `RESOURCE_EXHAUSTED` | A stream or unary admission pool is full, or a request, response, transaction or page exceeded its limit |
 | `ALREADY_EXISTS` | An `exists: false` precondition targets an existing key |
 | `NOT_FOUND` | A `Get` or a precondition requiring an existing document targets a missing key |
 | `ABORTED` | A stale update time, an unresolved transaction conflict, or a consumer assignment or ACK conflict |
 | `FAILED_PRECONDITION` | An index, materialized count or feed is unavailable, or an asynchronous Query lacks explicit consent |
-| `PERMISSION_DENIED` | A caller lacks access to the Document API or has no verified change Group for PullChanges or AckChanges |
+| `PERMISSION_DENIED` | A caller lacks access to the Document API or has no verified change Group for WatchChanges or AckChanges |
 | `UNAVAILABLE` | The backing service is unavailable, or Apply reports the `CommitOutcomeUnknown` detail |
 
 A lost response or client deadline can leave the outcome unknown even without a detail. Do not retry an uncertain batch automatically. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer. After a definite conflict, reread and recompute.
@@ -155,9 +155,9 @@ An enrolled mutation attaches an explicit publication using the encoded primary 
 | Flashlight | Own document semantics, logical record encodings, index membership and covering rows, optimistic guards, request budgets, RPCs, and application verification after restore. |
 | Hitch | Own ordered byte keys, shard reads, revisions, one- or two-phase transaction coordination and recovery, replication, reclamation, and cluster backup and restore. |
 
-Flashlight uses SDK `v0.7.0` and Hitch Protobuf `v0.8.0`, validated with Store `v0.10.0` beta. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
+Flashlight v0.8.0 targets Hitch SDK `v0.8.0`, Hitch Protobuf `v0.9.0` and Hitch Store `v0.11.0` beta. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
 
-Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
+Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 
 ## 4. Deployment and recovery
 
@@ -175,6 +175,7 @@ Run `flashlight-init` against a new, empty Keyspace. The Server opens that manif
 | A guarded plan agrees with the records at validation for the same clock sample (`validated_plan_matches_live`). | `TestApplyReadsHitchAfterLocalAndPeerWrites` checks consecutive writes. `TestLiveHitchPeer` interleaves a tuple move, a masked update and an update-time guard across two Servers. |
 | Stale or over-budget plans cannot publish. An unknown outcome can leave either the old or the complete new image; not a partial one. | `validateBatch`, one SDK `Apply`, and no replay after `ErrUnknownCommit`. Go regressions cover entry and byte limits and a lost acknowledgment; the live check crosses the logical split and checks the 128-entry boundary. |
 | Primary publication preserves synchronous covering rows, including bodies and timestamps. Puts advance beyond their own prior times, including after deletion. Disjoint requests commute for fixed wall samples. | `updateIndexes` and guarded document preparation. Tests exercise parallel submissions, unchanged tuples, moves, deletion and recreation during clock rollback across reopen. |
+| [Streaming delivery](projection-engine.md#streaming-delivery) keeps unacknowledged offsets available within retention and bounds admission separately from unary calls. | [Lean stream model](../formal/Watch.lean) and [SDK tests](../sdk/changes_test.go) cover early ACK, disconnects, reassignments and cancellation. |
 | [Asynchronous projection](projection-engine.md) preserves the relationship between shadow, covering rows and counts. Reconciliation is idempotent and a complete sweep after quiescence repairs missed updates. | [Lean projection model](../formal/Projection.lean), guarded worker tests, and [live change and rebuild tests](../server/integration/changes_test.go). |
 | Equal ordered bounds form an empty half-open range, while reversed bounds or invalid continuations are errors. | Query validates typed operands and the cursor before choosing whether to scan. The model assumes that validated operands are already mapped to their canonical order keys. |
 | An observed counter decrease or process start change invalidates a benchmark, regardless of later observations. A new counter series is not rejected for its first value. | The reporter validates each series' observations before marking the capture complete. The model assumes ordered, per-series samples from the measurement interval; it does not detect unobserved events. |

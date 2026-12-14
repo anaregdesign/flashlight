@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -54,14 +56,14 @@ func TestRPCContractMutualTLS(t *testing.T) {
 		t.Fatalf("%s is not a service", service.FullName())
 	}
 	expectations := map[protoreflect.Name]rpcExpectation{
-		"Get":         {status: http.StatusBadRequest, code: "invalid_argument"},
-		"BatchGet":    {status: http.StatusOK},
-		"List":        {status: http.StatusBadRequest, code: "invalid_argument"},
-		"Query":       {status: http.StatusBadRequest, code: "invalid_argument"},
-		"Apply":       {status: http.StatusBadRequest, code: "invalid_argument"},
-		"Count":       {status: http.StatusBadRequest, code: "invalid_argument"},
-		"PullChanges": {status: http.StatusForbidden, code: "permission_denied"},
-		"AckChanges":  {status: http.StatusForbidden, code: "permission_denied"},
+		"Get":          {status: http.StatusBadRequest, code: "invalid_argument"},
+		"BatchGet":     {status: http.StatusOK},
+		"List":         {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Query":        {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Apply":        {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Count":        {status: http.StatusBadRequest, code: "invalid_argument"},
+		"WatchChanges": {status: http.StatusForbidden, code: "permission_denied"},
+		"AckChanges":   {status: http.StatusForbidden, code: "permission_denied"},
 	}
 	wires := []struct {
 		name        string
@@ -93,6 +95,28 @@ func TestRPCContractMutualTLS(t *testing.T) {
 					want := expectation
 					if role.name != "document" {
 						want = rpcExpectation{status: http.StatusForbidden, code: "permission_denied"}
+					}
+					if method.IsStreamingServer() {
+						if method.Name() != "WatchChanges" {
+							t.Fatalf("unexpected streaming method %s", method.Name())
+						}
+						var opts []connect.ClientOption
+						if wire.name == "json" {
+							opts = append(opts, connect.WithProtoJSON())
+						}
+						client := pbconnect.NewDocumentServiceClient(role.client, baseURL, opts...)
+						stream, err := client.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{Consumer: "audit"}))
+						if err == nil {
+							defer stream.Close()
+							if stream.Receive() {
+								t.Fatal("unauthorized watch returned data")
+							}
+							err = stream.Err()
+						}
+						if connect.CodeOf(err).String() != want.code {
+							t.Fatalf("watch error %v, want %s", err, want.code)
+						}
+						return
 					}
 					body := assertRPCResponse(t, role.client, endpoint, wire.contentType, payload, want)
 					if want.code == "" {

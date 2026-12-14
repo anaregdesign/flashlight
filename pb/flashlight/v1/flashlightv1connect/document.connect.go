@@ -46,9 +46,9 @@ const (
 	DocumentServiceApplyProcedure = "/flashlight.v1.DocumentService/Apply"
 	// DocumentServiceCountProcedure is the fully-qualified name of the DocumentService's Count RPC.
 	DocumentServiceCountProcedure = "/flashlight.v1.DocumentService/Count"
-	// DocumentServicePullChangesProcedure is the fully-qualified name of the DocumentService's
-	// PullChanges RPC.
-	DocumentServicePullChangesProcedure = "/flashlight.v1.DocumentService/PullChanges"
+	// DocumentServiceWatchChangesProcedure is the fully-qualified name of the DocumentService's
+	// WatchChanges RPC.
+	DocumentServiceWatchChangesProcedure = "/flashlight.v1.DocumentService/WatchChanges"
 	// DocumentServiceAckChangesProcedure is the fully-qualified name of the DocumentService's
 	// AckChanges RPC.
 	DocumentServiceAckChangesProcedure = "/flashlight.v1.DocumentService/AckChanges"
@@ -62,7 +62,9 @@ type DocumentServiceClient interface {
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
-	PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error)
+	// Server stream for one authenticated Group and partition. Empty frames
+	// signal readiness or liveness. Only AckChanges advances durable progress.
+	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
 	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }
 
@@ -113,10 +115,10 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(documentServiceMethods.ByName("Count")),
 			connect.WithClientOptions(opts...),
 		),
-		pullChanges: connect.NewClient[v1.PullChangesRequest, v1.PullChangesResponse](
+		watchChanges: connect.NewClient[v1.WatchChangesRequest, v1.WatchChangesResponse](
 			httpClient,
-			baseURL+DocumentServicePullChangesProcedure,
-			connect.WithSchema(documentServiceMethods.ByName("PullChanges")),
+			baseURL+DocumentServiceWatchChangesProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("WatchChanges")),
 			connect.WithClientOptions(opts...),
 		),
 		ackChanges: connect.NewClient[v1.AckChangesRequest, v1.AckChangesResponse](
@@ -130,14 +132,14 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // documentServiceClient implements DocumentServiceClient.
 type documentServiceClient struct {
-	get         *connect.Client[v1.GetRequest, v1.GetResponse]
-	batchGet    *connect.Client[v1.BatchGetRequest, v1.BatchGetResponse]
-	list        *connect.Client[v1.ListRequest, v1.ListResponse]
-	query       *connect.Client[v1.QueryRequest, v1.QueryResponse]
-	apply       *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
-	count       *connect.Client[v1.CountRequest, v1.CountResponse]
-	pullChanges *connect.Client[v1.PullChangesRequest, v1.PullChangesResponse]
-	ackChanges  *connect.Client[v1.AckChangesRequest, v1.AckChangesResponse]
+	get          *connect.Client[v1.GetRequest, v1.GetResponse]
+	batchGet     *connect.Client[v1.BatchGetRequest, v1.BatchGetResponse]
+	list         *connect.Client[v1.ListRequest, v1.ListResponse]
+	query        *connect.Client[v1.QueryRequest, v1.QueryResponse]
+	apply        *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
+	count        *connect.Client[v1.CountRequest, v1.CountResponse]
+	watchChanges *connect.Client[v1.WatchChangesRequest, v1.WatchChangesResponse]
+	ackChanges   *connect.Client[v1.AckChangesRequest, v1.AckChangesResponse]
 }
 
 // Get calls flashlight.v1.DocumentService.Get.
@@ -170,9 +172,9 @@ func (c *documentServiceClient) Count(ctx context.Context, req *connect.Request[
 	return c.count.CallUnary(ctx, req)
 }
 
-// PullChanges calls flashlight.v1.DocumentService.PullChanges.
-func (c *documentServiceClient) PullChanges(ctx context.Context, req *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error) {
-	return c.pullChanges.CallUnary(ctx, req)
+// WatchChanges calls flashlight.v1.DocumentService.WatchChanges.
+func (c *documentServiceClient) WatchChanges(ctx context.Context, req *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error) {
+	return c.watchChanges.CallServerStream(ctx, req)
 }
 
 // AckChanges calls flashlight.v1.DocumentService.AckChanges.
@@ -188,7 +190,9 @@ type DocumentServiceHandler interface {
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
-	PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error)
+	// Server stream for one authenticated Group and partition. Empty frames
+	// signal readiness or liveness. Only AckChanges advances durable progress.
+	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
 	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }
 
@@ -235,10 +239,10 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		connect.WithSchema(documentServiceMethods.ByName("Count")),
 		connect.WithHandlerOptions(opts...),
 	)
-	documentServicePullChangesHandler := connect.NewUnaryHandler(
-		DocumentServicePullChangesProcedure,
-		svc.PullChanges,
-		connect.WithSchema(documentServiceMethods.ByName("PullChanges")),
+	documentServiceWatchChangesHandler := connect.NewServerStreamHandler(
+		DocumentServiceWatchChangesProcedure,
+		svc.WatchChanges,
+		connect.WithSchema(documentServiceMethods.ByName("WatchChanges")),
 		connect.WithHandlerOptions(opts...),
 	)
 	documentServiceAckChangesHandler := connect.NewUnaryHandler(
@@ -261,8 +265,8 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 			documentServiceApplyHandler.ServeHTTP(w, r)
 		case DocumentServiceCountProcedure:
 			documentServiceCountHandler.ServeHTTP(w, r)
-		case DocumentServicePullChangesProcedure:
-			documentServicePullChangesHandler.ServeHTTP(w, r)
+		case DocumentServiceWatchChangesProcedure:
+			documentServiceWatchChangesHandler.ServeHTTP(w, r)
 		case DocumentServiceAckChangesProcedure:
 			documentServiceAckChangesHandler.ServeHTTP(w, r)
 		default:
@@ -298,8 +302,8 @@ func (UnimplementedDocumentServiceHandler) Count(context.Context, *connect.Reque
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Count is not implemented"))
 }
 
-func (UnimplementedDocumentServiceHandler) PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.PullChanges is not implemented"))
+func (UnimplementedDocumentServiceHandler) WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.WatchChanges is not implemented"))
 }
 
 func (UnimplementedDocumentServiceHandler) AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error) {

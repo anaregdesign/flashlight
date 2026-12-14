@@ -16,42 +16,39 @@ func (s *Store) RunProjection(ctx context.Context, sub document.Subscription) er
 	if sub.Group != document.ProjectionGroup {
 		return document.ErrInvalidArgument
 	}
-	if _, _, err := s.subscription(sub); err != nil {
-		return err
-	}
 	backoff := time.Second
 	for ctx.Err() == nil {
-		d, err := s.PullChanges(ctx, sub, false)
-		if err == nil {
+		// An expired offset or ambiguous commit needs explicit intervention.
+		// A retryable failure closes the old stream before reacquiring the lease.
+		err := s.WatchChanges(ctx, sub, false, func(d document.Delivery) error {
 			if d.Expired {
 				return fmt.Errorf("projection offset expired at %d, oldest %d: reconcile primary records and provision a new subscription", d.Next, d.Oldest)
 			}
-			if len(d.Changes) > 0 {
-				err = s.projectDelivery(ctx, sub, d)
+			if len(d.Changes) == 0 {
+				return nil
 			}
-		}
+			if err := s.projectDelivery(ctx, sub, d); err != nil {
+				return err
+			}
+			backoff = time.Second
+			return nil
+		})
 		if ctx.Err() != nil {
 			return nil
 		}
-		var wait time.Duration
 		switch {
-		case err == nil:
-			backoff = time.Second
-			if len(d.Changes) > 0 {
-				continue
-			}
-			wait = 200 * time.Millisecond
+		case errors.Is(err, document.ErrUnknownCommit):
+			return err
 		case errors.Is(err, document.ErrUnavailable), errors.Is(err, document.ErrConflict), errors.Is(err, document.ErrResourceLimit), errors.Is(err, context.DeadlineExceeded):
-			slog.Warn("projection deferred", "partition", sub.Partition, "delay", backoff, "next_offset", d.Next)
-			wait = backoff
-			backoff = min(10*time.Second, backoff*2)
+			slog.Warn("projection deferred", "partition", sub.Partition, "delay", backoff)
 		default:
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(wait):
+		case <-time.After(backoff):
+			backoff = min(10*time.Second, backoff*2)
 		}
 	}
 	return nil

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -13,12 +12,27 @@ import (
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
+const (
+	changeEvents = 32
+	changeCredit = 128 << 10
+)
+
+type deliveryStream interface {
+	Receive() (*hitch.Delivery, error)
+	Close() error
+}
+
 type messaging interface {
-	Subscribe(context.Context, hitch.Subscription, *uint64, uint32, uint32) (*hitch.Delivery, error)
+	subscribe(context.Context, hitch.Subscription, *uint64, uint32, uint32) (deliveryStream, error)
 	Ack(context.Context, hitch.Subscription, []byte) (uint64, error)
 }
 
-var _ messaging = (*hitch.Keyspace)(nil)
+// Adapt the SDK's concrete stream without exposing transport types to document.
+type hitchMessages struct{ *hitch.Keyspace }
+
+func (h hitchMessages) subscribe(ctx context.Context, sub hitch.Subscription, start *uint64, count, credit uint32) (deliveryStream, error) {
+	return h.Subscribe(ctx, sub, start, count, credit)
+}
 
 func decodePrimaryKey(key []byte) (document.Key, error) {
 	if len(key) < 4 || key[0] != documentPrefix || int(key[1])+2 >= len(key) {
@@ -47,75 +61,88 @@ func (s *Store) publish(req *kv.ApplyRequest, key document.Key, encoded []byte, 
 }
 
 func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscription, error) {
-	m, ok := s.space.(messaging)
-	if !ok || s.feed == nil {
-		return nil, hitch.Subscription{}, document.ErrIndexNotReady
+	if s.messages == nil || s.feed == nil {
+		return nil, hitch.Subscription{}, document.ErrChangeFeedNotReady
 	}
 	if !document.ValidMessagingName(sub.Consumer) || !document.ValidMessagingName(sub.Group) || sub.Partition >= s.feed.Partitions {
 		return nil, hitch.Subscription{}, document.ErrInvalidArgument
 	}
-	return m, hitch.Subscription{TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
-}
-
-// A relay append can invalidate the partition revision between Subscribe
-// or Ack and its proposal. Hitch also refreshes routes on stale leaders.
-// Repeat only the same consumer request or the exact same ACK token. This
-// helper must never submit a document mutation or re-run an effect.
-func retryDelivery[T any](ctx context.Context, call func() (T, error)) (T, error) {
-	for attempt := 0; ; attempt++ {
-		value, err := call()
-		code := connect.CodeOf(err)
-		if attempt >= 2 || (code != connect.CodeUnavailable && code != connect.CodeFailedPrecondition) {
-			return value, err
-		}
-		select {
-		case <-ctx.Done():
-			var zero T
-			return zero, ctx.Err()
-		case <-time.After((20 * time.Millisecond) << attempt):
-		}
-	}
+	return s.messages, hitch.Subscription{TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
 }
 
 func deliveryError(err error) error {
 	switch connect.CodeOf(err) {
+	case connect.CodePermissionDenied, connect.CodeUnauthenticated:
+		// Retrying cannot repair a mismatched coordinator identity or Group policy.
+		return document.ErrChangeFeedNotReady
 	case connect.CodeAborted:
 		return document.ErrConflict
 	case connect.CodeInvalidArgument:
 		return document.ErrInvalidArgument
+	case connect.CodeInternal, connect.CodeDataLoss, connect.CodeUnknown, connect.CodeUnimplemented:
+		// Keep a terminal Hitch RPC failure terminal across both SDKs.
+		if connect.IsWireError(err) {
+			return err
+		}
 	}
 	return storageError(err)
 }
 
-func (s *Store) PullChanges(ctx context.Context, sub document.Subscription, origin bool) (document.Delivery, error) {
-	var out document.Delivery
+// WatchChanges receives exactly one frame at a time. The SDK owns reconnects.
+// A failed send or handler closes the stream without implicitly acknowledging it.
+func (s *Store) WatchChanges(ctx context.Context, sub document.Subscription, origin bool, send func(document.Delivery) error) error {
 	m, h, err := s.subscription(sub)
 	if err != nil {
-		return out, err
+		return err
 	}
 	var start *uint64
 	if origin {
 		start = new(uint64)
 	}
-	d, err := retryDelivery(ctx, func() (*hitch.Delivery, error) {
-		return m.Subscribe(ctx, h, start, 32, 128<<10)
-	})
-	if err != nil && !errors.Is(err, hitch.ErrOffsetExpired) {
-		return out, deliveryError(err)
+	stream, err := m.subscribe(ctx, h, start, changeEvents, changeCredit)
+	if err != nil {
+		return deliveryError(err)
 	}
+	defer stream.Close()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		d, err := stream.Receive()
+		if err != nil && !errors.Is(err, hitch.ErrOffsetExpired) {
+			return deliveryError(err)
+		}
+		frame, err := s.decodeDelivery(sub, d, errors.Is(err, hitch.ErrOffsetExpired))
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := send(frame); err != nil || frame.Expired {
+			return err
+		}
+	}
+}
+
+func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, expired bool) (document.Delivery, error) {
+	var out document.Delivery
 	invalid := errors.New("invalid Hitch document change delivery")
-	if d == nil || d.OldestOffset > d.EndOffset || d.NextOffset > d.EndOffset {
+	if d == nil || d.OutstandingBytes > changeCredit || d.OldestOffset > d.EndOffset || d.NextOffset > d.EndOffset {
+		return out, invalid
+	}
+	if len(d.Events) == 0 && d.OutstandingBytes != 0 {
 		return out, invalid
 	}
 	out.Next, out.Oldest, out.End = d.NextOffset, d.OldestOffset, d.EndOffset
-	if errors.Is(err, hitch.ErrOffsetExpired) {
+	if expired {
 		if d.NextOffset >= d.OldestOffset || len(d.Events) != 0 || len(d.AckToken) != 0 {
 			return document.Delivery{}, invalid
 		}
 		out.Expired = true
 		return out, nil
 	}
-	if out.Next < out.Oldest || len(d.Events) > 32 || uint64(len(d.Events)) > out.End-out.Next || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || out.End != out.Next)) {
+	if out.Next < out.Oldest || len(d.Events) > changeEvents || uint64(len(d.Events)) > out.End-out.Next || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || out.End != out.Next)) {
 		return document.Delivery{}, invalid
 	}
 	for i, event := range d.Events {
@@ -144,9 +171,8 @@ func (s *Store) AckChanges(ctx context.Context, sub document.Subscription, token
 	if err != nil {
 		return 0, err
 	}
-	next, err := retryDelivery(ctx, func() (uint64, error) {
-		return m.Ack(ctx, h, token)
-	})
+	// The SDK already retries the same ACK token under its operation timeout.
+	next, err := m.Ack(ctx, h, token)
 	if err != nil {
 		return 0, deliveryError(err)
 	}

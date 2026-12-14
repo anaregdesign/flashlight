@@ -6,14 +6,14 @@
 
 Choose the retention policy, Topic, partition count and Groups **before** bootstrapping Hitch. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. Every authorized Group receives notices for every enrolled collection. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
 
-The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.10.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
+The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.11.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
 
 ```sh
 export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 ```
 
-- **Timed replay**, verified separately on [Hitch v0.9.0](https://github.com/anaregdesign/flashlight/pull/88), can lose unacknowledged history when either time or byte retention runs out. To use it, replace `"retain_until_ack":true` with `"retention_millis":3600000`. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
-- **For retention until ACK**, provision a [protected Topic on Hitch v0.10.0](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/design/messaging.md#protected-delivery) as shown above. Keep `retention_bytes`. Every configured Group starts at zero, including one that has never polled. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
+- **Timed replay** can lose unacknowledged history when either time or byte retention runs out. To use it, replace `"retain_until_ack":true` with `"retention_millis":3600000`. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
+- **For retention until ACK**, provision a [protected Topic on Hitch v0.11.0](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/design/messaging.md#protected-delivery) as shown above. Keep `retention_bytes`. Every configured Group starts at zero, including one that has never connected. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
 
 The Store policy is static. Do not change it in place or during restore. Keep the same Keyspace, Topic and partition count in the Flashlight manifest. Store permissions use Hitch coordinator IDs. Client access uses separate [Flashlight mTLS identities](mutual-tls.md).
 
@@ -34,7 +34,7 @@ Start one supervised worker per zero-based partition with the same Hitch connect
 FLASHLIGHT_PROJECTION_PARTITION=0 FLASHLIGHT_PROJECTION_CONSUMER=tickets-worker-0 flashlight-project
 ```
 
-For timed replay, start polling **before accepting writes**. The worker resumes with no explicit start offset. Its first poll can succeed after missing old notices. Server readiness does not check worker progress, publisher permissions or retention. Monitor workers independently and check Query and Count against known writes.
+For timed replay, establish subscriptions **before accepting writes**. The worker opens its stream with no explicit start offset. Its first frame can arrive after old notices have already expired. Server readiness does not check worker progress, publisher permissions or retention. Monitor workers independently and check Query and Count against known writes.
 
 In a separate process, set the [listener and mTLS settings](configuration.md#listener-and-tls) and bind an authorized Document client URI to the external Group. Keep assignments and the outbound coordinator identity consistent across replicas so another Server can resume a delivery. A mapped caller is also a Document API client with read and write access.
 
@@ -44,17 +44,19 @@ export FLASHLIGHT_TLS_CHANGE_GROUPS='[{"uri":"spiffe://example.internal/services
 flashlight
 ```
 
-There is no Group selector in the request. An unassigned caller cannot pull or acknowledge changes. If only projections need the feed, omit the external Group and the URI binding.
+There is no Group selector in the request. An unassigned caller cannot watch or acknowledge changes. If only projections need the feed, omit the external Group and the URI binding.
 
 ## Consume changes
 
-A successful Apply on an enrolled collection commits a publication obligation for each Put (including a patch) and each deletion of a live document in the same Hitch decision as the primary mutation. Checks, missing-key deletes, failed batches and worker updates produce no notices. Relay is asynchronous. An empty poll does not prove that all committed changes have arrived.
+A successful Apply on an enrolled collection commits a publication obligation for each Put (including a patch) and each deletion of a live document in the same Hitch decision as the primary mutation. Checks, missing-key deletes, failed batches and worker updates produce no notices. Relay is asynchronous. An empty frame does not prove that all committed changes have arrived.
 
 Each notice carries a key, update time, deletion flag, offset and opaque event ID. A deletion carries the last live update time, which can match the preceding Put. Use `EventID` to deduplicate. A subsequent Get may see a newer version or a missing document. There is no historical body in the event.
 
-Poll every partition. Hitch maps the encoded primary key by the first four SHA-256 bytes interpreted as a big-endian integer modulo the partition count. One key keeps its order. Different keys can interleave across transactions. Events from one Apply can arrive in different deliveries or partitions.
+Watch each partition separately. Hitch maps the encoded primary key by the first four SHA-256 bytes interpreted as a big-endian integer modulo the partition count. Events for one key stay in order. Different keys can interleave across transactions. Events from one Apply can arrive in different deliveries or partitions.
 
-The [Go SDK](../sdk/changes.go) provides a polling loop. This example watches partition zero. Run a loop for each partition with a unique consumer per worker. Set `requireOrigin` only on initial Group creation when missing history must fail. On resume pass `false`.
+### Handle individual changes
+
+[Flashlight #90](https://github.com/anaregdesign/flashlight/issues/90) uses a server stream for `WatchChanges` and a separate unary `AckChanges`. The [Go SDK](../sdk/changes.go) can handle the ACK for you. Run one watch per partition with a unique consumer name per worker. This example uses partition zero.
 
 ```go
 func consume(ctx context.Context, client *sdk.Client, requireOrigin bool,
@@ -65,15 +67,59 @@ func consume(ctx context.Context, client *sdk.Client, requireOrigin bool,
 }
 ```
 
-Return success from the handler only after durably recording the effect with the event ID or completing an idempotent operation. Watch handles changes sequentially and acknowledges the entire delivery only after all handlers succeed. Cancellation, handler failure, a gap or an RPC error ends the loop. A lost reply or failed handler can cause redelivery, including events already processed.
+Return success only after recording the effect durably with its event ID or completing an idempotent operation. `Watch` skips empty frames, calls the handler sequentially and acknowledges a delivery only after every handler succeeds. A handler failure, cancellation before ACK, retention gap or terminal RPC error stops the loop. Earlier successes in a failed delivery can repeat. `Watch` gives each unary ACK 20 seconds or the caller’s earlier deadline. An ACK error or timeout stops the loop, even when the same status would be retryable on a streaming connection. A timeout can leave the outcome uncertain. Resume from the durable Group position.
 
-Under a transient partition conflict or route change, the Server can repeat an identical pull or ACK up to twice within the request deadline. It preserves the consumer and token. A fenced consumer must reacquire its assignment. The SDK reports any remaining RPC failure to the caller.
+### Handle complete deliveries
 
-For manual control, use `client.PullChanges(ctx, sub)` and `client.AckChanges(ctx, sub, delivery.AckToken)`.
+Use `client.WatchChanges` for explicit control. It validates local arguments and returns a `*sdk.ChangeStream`. The first `Receive` opens the RPC. Read from one goroutine and call `Close` to interrupt a blocked receive or reconnect. The following example accepts a function that durably processes a batch. It uses `context`, `fmt`, `time` and the Flashlight `sdk`. With manual ACKs, set your own deadline.
 
-1. A pull offers up to 32 events and 128 KiB of encoded event credit. `NextOffset` is the first unacknowledged offset, `OldestOffset` the first retained offset and `EndOffset` the exclusive partition end. Clear `RequireOrigin` after the initial successful pull, even if it is empty.
-2. Back off on empty results. For a nonempty result, process the contiguous delivery durably before sending its opaque token with the same consumer and partition. ACK advances the exclusive position to `delivery.NextOffset + uint64(len(delivery.Changes))`. Never acknowledge partial work.
-3. A poll by the current consumer renews its 30-second assignment. The most recent ACK is retryable within the current assignment. After expiry, reassignment or restore, poll again for a valid token. A different consumer name does not reset a Group.
+```go
+func consumeBatches(ctx context.Context, client *sdk.Client, sub sdk.Subscription,
+	process func(context.Context, []sdk.Change) error) error {
+	stream, err := client.WatchChanges(ctx, sub)
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+	for {
+		d, err := stream.Receive()
+		if err != nil {
+			return err
+		}
+		if len(d.Changes) == 0 {
+			continue
+		}
+		if err := process(ctx, d.Changes); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ackCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		next, err := client.AckChanges(ackCtx, sub, d.AckToken)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if want := d.NextOffset + uint64(len(d.Changes)); next != want {
+			return fmt.Errorf("ACK returned offset %d, expected %d", next, want)
+		}
+	}
+}
+```
+
+A delivery uses up to 32 events and 128 KiB of encoded Hitch event credit. `NextOffset` is the first unacknowledged offset, `OldestOffset` is the first retained offset and `EndOffset` is the exclusive partition end. The first frame can already contain data. When idle, the stream returns empty readiness and heartbeat frames without an ACK token. Heartbeats normally arrive at half the 30-second assignment lease. Keep receiving. Empty frames require no delay or ACK.
+
+### Reconnect and resume
+
+- Set `RequireOrigin` only when creating a Group that must start at offset zero. Once the SDK receives a valid frame, including an empty one, it clears this requirement for reconnects. When opening a new watch for an established Group, pass `false`.
+- A transient disconnect, `UNAVAILABLE` response or premature end of stream triggers reconnect with randomized exponential backoff capped at 2 seconds while the context is live. A receive that sees no frame for 40 seconds also triggers reconnect. This timer runs while waiting for a frame. Cancel the context to stop. Allow [separate HTTP capacity](configuration.md#http-limits-and-deadlines) for ACKs.
+- Only a committed ACK advances the Group. A successful send, a completed handler and a closed stream leave the cursor alone. A lost ACK reply can mean the Group already advanced. Hitch can retry the same token within its operation deadline. A consumer can repeat the most recent ACK within the same assignment.
+- Finish processing and ACK within 30 seconds of the Store issuing the range, including network time. One range can be outstanding. Reconnecting to its current assignment replays that exact range without extending the deadline. An expired or reassigned lease invalidates the old token. The next assignment starts at the durable cursor and can group unread events differently.
+- A caller without a Group binding gets `PERMISSION_DENIED`. An unconfigured feed or rejected Hitch coordinator identity or Group policy produces `FAILED_PRECONDITION`. Fix the configuration before opening another watch.
+- An assignment conflict (`ABORTED`) ends the watch. Ensure the previous owner has stopped and wait for its lease to expire before taking over. Reopen with the same Group binding. Switching the consumer name does not reset progress. For a retention gap, follow [gap recovery](#recover-after-a-gap).
+
+The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before retrying transient storage errors, resource limits or conflicts with backoff from 1 to 10 seconds. A rejected Group policy, malformed delivery, expired cursor or uncertain Apply outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#streaming-delivery).
 
 ## Query and Count
 
@@ -97,7 +143,7 @@ Each worker re-reads the latest primary for each distinct key in the delivery. A
 
 ## Recover after a gap
 
-For an established Group that falls behind the retention floor, PullChanges returns `offset_expired` with no events or token. In Go check `errors.Is(err, sdk.ErrOffsetExpired)` and compare the returned `NextOffset` and `OldestOffset`. The projection worker stops on this error. For external effects, recover missing history from an independent archive. Current documents cannot reconstruct intermediate writes or prior side effects.
+If the required position precedes the retention floor, `WatchChanges` returns a final `offset_expired` frame with no events or token. In Go check `errors.Is(err, sdk.ErrOffsetExpired)`. With `ChangeStream.Receive`, compare the accompanying delivery's `NextOffset` and `OldestOffset` to identify the missing interval. The projection worker stops on this error. For external effects, recover missing history from an independent archive. Current documents cannot reconstruct intermediate writes or prior side effects.
 
 To catch up a late first start or a stopped worker, quiesce source writes, pause workers and run the following command with the Hitch connection settings. Also use it to check current projected state after a suspected gap.
 
@@ -107,4 +153,4 @@ flashlight-rebuild
 
 The command scans each asynchronously indexed collection in pages of up to eight primary records, including persistent deletion markers. It reconciles current primaries against the last projected images using the worker's guarded updates. Verify representative tuples, covering bodies and counts before resuming. A sweep during active writes has no shared snapshot. Repeat after quiescence if convergence is required. It assumes an internally consistent projection and retained markers. It cannot repair arbitrary corruption, recreate event history, replay external effects or advance a Group cursor.
 
-**An expired durable cursor remains expired after rebuild.** Flashlight has no skip or reset API. For an external consumer, reconcile missing effects and provision a fresh subscription with the required policy. The projection Group name is fixed. If that Group is expired, plan a [controlled transfer](admin.md#replace-an-older-format) to a fresh Keyspace and Topic with fresh Group state and workers polling before transfer. Account for publications caused by the copy. After a [restore](operations.md#restore-drill-and-cutover), discard old tokens and reconcile external effects with the restored cut before resuming consumers.
+**An expired durable cursor remains expired after rebuild.** Flashlight has no skip or reset API. For an external consumer, reconcile missing effects and provision a fresh subscription with the required policy. The projection Group name is fixed. If that Group is expired, plan a [controlled transfer](admin.md#replace-an-older-format) to a fresh Keyspace and Topic with fresh Group state and worker streams established before transfer. Account for publications caused by the copy. After a [restore](operations.md#restore-drill-and-cutover), discard old tokens and reconcile external effects with the restored cut before resuming consumers.

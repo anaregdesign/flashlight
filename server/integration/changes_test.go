@@ -88,24 +88,79 @@ func waitForTickets(t *testing.T, ctx context.Context, client pbconnect.Document
 
 const ticketConsumer = "ticket-audit"
 
-func pullTickets(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, origin bool) *pb.PullChangesResponse {
+type ticketWatch struct {
+	stream *connect.ServerStreamForClient[pb.WatchChangesResponse]
+	cancel context.CancelFunc
+}
+
+func watchTickets(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, origin bool) *ticketWatch {
 	t.Helper()
-	result, err := client.PullChanges(ctx, connect.NewRequest(&pb.PullChangesRequest{Consumer: ticketConsumer, RequireOrigin: origin}))
+	ctx, cancel := context.WithCancel(ctx)
+	stream, err := client.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Consumer: ticketConsumer, RequireOrigin: origin}))
 	if err != nil {
+		cancel()
 		t.Fatal(err)
 	}
-	page := result.Msg
-	if page.OffsetExpired || page.OldestOffset > page.NextOffset || page.NextOffset+uint64(len(page.Changes)) > page.EndOffset {
+	return &ticketWatch{stream: stream, cancel: cancel}
+}
+
+func (w *ticketWatch) close() {
+	w.cancel()
+	_ = w.stream.Close()
+}
+
+func (w *ticketWatch) receive(t *testing.T) *pb.WatchChangesResponse {
+	t.Helper()
+	if !w.stream.Receive() {
+		t.Fatalf("ticket watch ended: %v", w.stream.Err())
+	}
+	page := w.stream.Msg()
+	if page.OffsetExpired || page.OldestOffset > page.NextOffset || page.NextOffset > page.EndOffset ||
+		uint64(len(page.Changes)) > page.EndOffset-page.NextOffset || len(page.Changes) > 32 ||
+		len(page.Changes) == 0 && (len(page.AckToken) != 0 || page.NextOffset != page.EndOffset) ||
+		len(page.Changes) > 0 && len(page.AckToken) != 32 {
 		t.Fatalf("invalid or expired ticket delivery: %v", page)
 	}
 	return page
 }
 
+func requireWatchError(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, request *pb.WatchChangesRequest, code connect.Code) {
+	t.Helper()
+	stream, err := client.WatchChanges(ctx, connect.NewRequest(request))
+	if err == nil {
+		defer stream.Close()
+		if stream.Receive() {
+			t.Fatalf("unexpected subscription: %v", stream.Msg())
+		}
+		err = stream.Err()
+	}
+	requireCode(t, err, code)
+}
+
 func TestLiveChanges(t *testing.T) {
 	ctx, first := liveClient(t)
 	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
+	requireWatchError(t, ctx, first, &pb.WatchChangesRequest{Consumer: ticketConsumer, Partition: 1}, connect.CodeInvalidArgument)
+	watch := watchTickets(t, ctx, first, true)
+	defer func() { watch.close() }()
+	if ready := watch.receive(t); ready.EndOffset != 0 {
+		t.Fatalf("expected empty readiness frame: %v", ready)
+	}
+	requireWatchError(t, ctx, peer, &pb.WatchChangesRequest{Consumer: "other"}, connect.CodeAborted)
+
 	a := ticket("a", "open", "initial")
 	created := apply(t, ctx, first, a)
+	// Receive the first push before writing the rest, so that a reconnect
+	// must preserve an outstanding range even as the log grows.
+	firstPush := watch.receive(t)
+	for len(firstPush.Changes) == 0 {
+		firstPush = watch.receive(t)
+	}
+	if firstPush.NextOffset != 0 || firstPush.EndOffset != 1 {
+		t.Fatalf("first push: %v", firstPush)
+	}
+	watch.close()
+
 	remove := removeTicket("a")
 	remove.CurrentDocument = updated(created)
 	apply(t, ctx, peer, remove)
@@ -131,8 +186,13 @@ func TestLiveChanges(t *testing.T) {
 	if docs, count := projectionState(t, ctx, peer, "open"); len(docs) != 0 || count != 0 {
 		t.Fatalf("worker has not started, got %v and count %d", docs, count)
 	}
-	_, err = first.PullChanges(ctx, connect.NewRequest(&pb.PullChangesRequest{Consumer: ticketConsumer, Partition: 1}))
-	requireCode(t, err, connect.CodeInvalidArgument)
+
+	watch = watchTickets(t, ctx, peer, false)
+	again := watch.receive(t)
+	if again.NextOffset != firstPush.NextOffset || !bytes.Equal(again.AckToken, firstPush.AckToken) ||
+		!slices.EqualFunc(again.Changes, firstPush.Changes, func(a, b *pb.DocumentChange) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("peer lost outstanding delivery: %v vs %v", firstPush, again)
+	}
 
 	type change struct {
 		stamp   *timestamppb.Timestamp
@@ -146,11 +206,8 @@ func TestLiveChanges(t *testing.T) {
 	}
 	seen := make(map[string]bool)
 	var next uint64
-	origin := true
-	var quiet time.Time
-	for {
-		page := pullTickets(t, ctx, first, origin)
-		origin = false
+	page := again
+	for len(want) > 0 {
 		if page.OldestOffset != 0 {
 			t.Fatalf("unstarted worker did not protect the beginning of history: %d", page.OldestOffset)
 		}
@@ -158,26 +215,8 @@ func TestLiveChanges(t *testing.T) {
 			t.Fatalf("cursor = %d, want %d", page.NextOffset, next)
 		}
 		if len(page.Changes) == 0 {
-			if len(page.AckToken) != 0 || page.EndOffset != next {
-				t.Fatalf("invalid empty delivery: %v", page)
-			}
-			if len(want) == 0 {
-				if quiet.IsZero() {
-					quiet = time.Now()
-				}
-				if time.Since(quiet) >= 500*time.Millisecond {
-					return
-				}
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatalf("missing ticket events %v: %v", want, ctx.Err())
-			case <-time.After(100 * time.Millisecond):
-			}
+			page = watch.receive(t)
 			continue
-		}
-		if len(page.AckToken) != 32 {
-			t.Fatalf("ack token length = %d", len(page.AckToken))
 		}
 		for i, event := range page.Changes {
 			id := event.GetKey().GetId()
@@ -202,11 +241,6 @@ func TestLiveChanges(t *testing.T) {
 			_, err = peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: "other", AckToken: page.AckToken}))
 			requireCode(t, err, connect.CodeAborted)
 		}
-		again := pullTickets(t, ctx, peer, false)
-		if again.NextOffset != next || !bytes.Equal(again.AckToken, page.AckToken) ||
-			!slices.EqualFunc(again.Changes, page.Changes, func(a, b *pb.DocumentChange) bool { return proto.Equal(a, b) }) {
-			t.Fatalf("outstanding delivery changed on the peer: %v vs %v", page, again)
-		}
 		next += uint64(len(page.Changes))
 		for _, client := range []pbconnect.DocumentServiceClient{peer, first} {
 			ack, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: ticketConsumer, AckToken: page.AckToken}))
@@ -214,6 +248,24 @@ func TestLiveChanges(t *testing.T) {
 				t.Fatalf("ACK or duplicate ACK = %v, %v, want cursor %d", ack, err, next)
 			}
 		}
+		if len(want) > 0 {
+			page = watch.receive(t)
+		}
+	}
+	// The first token is no longer the most recently acknowledged token.
+	_, err = first.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: ticketConsumer, AckToken: firstPush.AckToken}))
+	requireCode(t, err, connect.CodeAborted)
+	// A fresh subscription gives an immediate frame even while the worker
+	// Group is offline. Check for bogus notices after a quiet interval.
+	watch.close()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-time.After(500 * time.Millisecond):
+	}
+	watch = watchTickets(t, ctx, first, false)
+	if quiet := watch.receive(t); quiet.NextOffset != next || quiet.EndOffset != next || quiet.OldestOffset != 0 {
+		t.Fatalf("uncommitted, duplicate or unenrolled changes: %v", quiet)
 	}
 }
 
@@ -262,8 +314,10 @@ func TestLiveCatchUp(t *testing.T) {
 	// Five initial events, move + delete, patch, and move + delete during repair.
 	const end = 5 + 2 + 1 + 2
 	next := uint64(5)
+	watch := watchTickets(t, ctx, client, false)
+	defer func() { watch.close() }()
 	for {
-		page := pullTickets(t, ctx, client, false)
+		page := watch.receive(t)
 		if page.NextOffset != next || page.EndOffset > end {
 			t.Fatalf("unexpected resumed position: %v", page)
 		}
@@ -273,15 +327,23 @@ func TestLiveCatchUp(t *testing.T) {
 			if err != nil || ack.Msg.NextOffset != next {
 				t.Fatalf("catch-up ACK: %v %v", ack, err)
 			}
-			continue
+			if next < end {
+				continue
+			}
 		}
 		if next == end && page.OldestOffset == end {
 			break
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("both groups failed to drain: %v", page)
-		case <-time.After(100 * time.Millisecond):
+		// A retention-only advance does not deliver a new event. Check the
+		// current floor on a fresh readiness frame rather than waiting for it.
+		if next == end {
+			watch.close()
+			select {
+			case <-ctx.Done():
+				t.Fatalf("both groups failed to drain: %v", page)
+			case <-time.After(100 * time.Millisecond):
+			}
+			watch = watchTickets(t, ctx, client, false)
 		}
 	}
 	waitForTickets(t, ctx, peer, "closed")
