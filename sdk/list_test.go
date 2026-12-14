@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,32 +21,32 @@ func TestListOverConnect(t *testing.T) {
 	const rejectedToken = "invalid"
 	const rejectedMessage = "invalid page token"
 	mask := sdk.DocumentMask{"settings.`theme.name`"}
-	wireMask := &flashlightv1.DocumentMask{FieldPaths: []*flashlightv1.FieldPath{{Segments: []string{"settings", "theme.name"}}}}
-	firstPage := &flashlightv1.ListResponse{
-		Documents: []*flashlightv1.Document{{
-			Key:        &flashlightv1.DocumentKey{Collection: collection, Id: "a"},
+	wireMask := &pb.DocumentMask{FieldPaths: []*pb.FieldPath{{Segments: []string{"settings", "theme.name"}}}}
+	firstPage := &pb.ListResponse{
+		Documents: []*pb.Document{{
+			Key:        &pb.DocumentKey{Collection: collection, Id: "a"},
 			Fields:     activeBody(true).GetFields(),
 			CreateTime: timestamppb.New(testTime(0)),
 			UpdateTime: timestamppb.New(testTime(1)),
 		}},
 		NextPageToken: nextPageToken,
 	}
-	lastPage := &flashlightv1.ListResponse{
-		Documents: []*flashlightv1.Document{{
-			Key:        &flashlightv1.DocumentKey{Collection: collection, Id: "b"},
+	lastPage := &pb.ListResponse{
+		Documents: []*pb.Document{{
+			Key:        &pb.DocumentKey{Collection: collection, Id: "b"},
 			Fields:     activeBody(false).GetFields(),
 			CreateTime: timestamppb.New(testTime(2)),
 			UpdateTime: timestamppb.New(testTime(2)),
 		}},
 	}
-	_, handler := flashlightv1connect.NewDocumentServiceHandler(listServer{
-		list: func(request *flashlightv1.ListRequest) (*connect.Response[flashlightv1.ListResponse], error) {
+	_, handler := pbconnect.NewDocumentServiceHandler(listServer{
+		list: func(request *pb.ListRequest) (*connect.Response[pb.ListResponse], error) {
 			switch {
-			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection}):
+			case proto.Equal(request, &pb.ListRequest{Collection: collection}):
 				return connect.NewResponse(firstPage), nil
-			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection, PageSize: pageSize, PageToken: nextPageToken, Mask: &flashlightv1.DocumentMask{}}):
+			case proto.Equal(request, &pb.ListRequest{Collection: collection, PageSize: pageSize, PageToken: nextPageToken, Mask: &pb.DocumentMask{}}):
 				return connect.NewResponse(lastPage), nil
-			case proto.Equal(request, &flashlightv1.ListRequest{Collection: collection, PageSize: pageSize, PageToken: rejectedToken, Mask: wireMask}):
+			case proto.Equal(request, &pb.ListRequest{Collection: collection, PageSize: pageSize, PageToken: rejectedToken, Mask: wireMask}):
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(rejectedMessage))
 			default:
 				t.Errorf("unexpected List request %v", request)
@@ -74,15 +74,15 @@ func TestListOverConnect(t *testing.T) {
 }
 
 type listServer struct {
-	flashlightv1connect.UnimplementedDocumentServiceHandler
-	list func(*flashlightv1.ListRequest) (*connect.Response[flashlightv1.ListResponse], error)
+	pbconnect.UnimplementedDocumentServiceHandler
+	list func(*pb.ListRequest) (*connect.Response[pb.ListResponse], error)
 }
 
-func (s listServer) List(_ context.Context, request *connect.Request[flashlightv1.ListRequest]) (*connect.Response[flashlightv1.ListResponse], error) {
+func (s listServer) List(_ context.Context, request *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error) {
 	return s.list(request.Msg)
 }
 
-func matchesPage(page sdk.Page, want *flashlightv1.ListResponse) bool {
+func matchesPage(page sdk.Page, want *pb.ListResponse) bool {
 	if page.NextPageToken != want.GetNextPageToken() || len(page.Documents) != len(want.GetDocuments()) {
 		return false
 	}
@@ -91,7 +91,7 @@ func matchesPage(page sdk.Page, want *flashlightv1.ListResponse) bool {
 		if !doc.CreateTime.Equal(wire.GetCreateTime().AsTime()) || !doc.UpdateTime.Equal(wire.GetUpdateTime().AsTime()) ||
 			doc.Key.Collection != sdk.Collection(wire.GetKey().GetCollection()) ||
 			doc.Key.ID != sdk.ID(wire.GetKey().GetId()) ||
-			!proto.Equal(&flashlightv1.MapValue{Fields: doc.Fields}, &flashlightv1.MapValue{Fields: wire.GetFields()}) {
+			!proto.Equal(&pb.MapValue{Fields: doc.Fields}, &pb.MapValue{Fields: wire.GetFields()}) {
 			return false
 		}
 	}

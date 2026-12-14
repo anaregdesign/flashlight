@@ -88,7 +88,7 @@ package example
 import (
 	"context"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
@@ -96,7 +96,7 @@ func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64
 	return client.Query(ctx, sdk.Query{
 		Collection: "auth_records",
 		Index:      "by_expiry",
-		NextRange:  &flashlightv1.Range{Upper: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
+		NextRange:  &pb.Range{Upper: &pb.Scalar{Value: &pb.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
 		PageSize:   25,
 		PageToken:  pageToken,
 		Mask:       sdk.DocumentMask{"expiry_ms"},

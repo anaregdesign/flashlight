@@ -1,11 +1,11 @@
 package connectapi
 
 import (
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
-func readMask(mask *flashlightv1.DocumentMask) (*document.FieldMask, error) {
+func readMask(mask *pb.DocumentMask) (*document.FieldMask, error) {
 	if mask == nil {
 		return nil, nil
 	}
@@ -27,13 +27,13 @@ func readMask(mask *flashlightv1.DocumentMask) (*document.FieldMask, error) {
 	return &parsed, nil
 }
 
-func readDocument(doc *document.Document, mask *document.FieldMask) *flashlightv1.Document {
+func readDocument(doc *document.Document, mask *document.FieldMask) *pb.Document {
 	if mask == nil {
 		return doc
 	}
 	return mask.Project(doc)
 }
 
-func toKey(key document.Key) *flashlightv1.DocumentKey {
-	return &flashlightv1.DocumentKey{Collection: key.Collection, Id: key.ID}
+func toKey(key document.Key) *pb.DocumentKey {
+	return &pb.DocumentKey{Collection: key.Collection, Id: key.ID}
 }

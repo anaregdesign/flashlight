@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -176,9 +176,9 @@ func (w *worker) pointMixed(ctx context.Context) {
 		w.record("get", started, successCount(err, 1), 0, 0, err)
 	case operation < 95:
 		key := w.documentKey(w.popularDocument())
-		body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		body := &pb.MapValue{Fields: map[string]*pb.Value{
 			"views": integerValue(w.random.Int64N(100_000)),
-			"metadata": mapValue(map[string]*flashlightv1.Value{
+			"metadata": mapValue(map[string]*pb.Value{
 				"last_seen": timestampValue(fixtureEpoch + w.random.Int64N(86_400)),
 			}),
 		}}
@@ -200,7 +200,7 @@ func (w *worker) pointMixed(ctx context.Context) {
 	}
 }
 
-func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *flashlightv1.MapValue, mask sdk.DocumentMask) {
+func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *pb.MapValue, mask sdk.DocumentMask) {
 	started := time.Now()
 	operation, err := sdk.TypedPatchOperation(key, body, mask, nil)
 	if err == nil {
@@ -211,7 +211,7 @@ func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *flas
 
 func (w *worker) indexedQuery(ctx context.Context) {
 	if w.random.IntN(100) < w.queryWritePercent {
-		body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+		body := &pb.MapValue{Fields: map[string]*pb.Value{
 			"updated_at": timestampValue(fixtureEpoch + int64(w.documents) + w.random.Int64N(86_400)),
 			"status":     stringValue(orderStatuses[w.random.IntN(len(orderStatuses))]),
 		}}
@@ -221,11 +221,11 @@ func (w *worker) indexedQuery(ctx context.Context) {
 	query := sdk.Query{
 		Collection: sdk.Collection(w.collection),
 		Index:      queryIndex,
-		EqualPrefix: []*flashlightv1.Scalar{
-			{Value: &flashlightv1.Scalar_StringValue{StringValue: tenant(w.random.IntN(w.tenants()))}},
+		EqualPrefix: []*pb.Scalar{
+			{Value: &pb.Scalar_StringValue{StringValue: tenant(w.random.IntN(w.tenants()))}},
 		},
-		NextRange: &flashlightv1.Range{
-			Lower: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_TimestampValue{
+		NextRange: &pb.Range{
+			Lower: &pb.Scalar{Value: &pb.Scalar_TimestampValue{
 				TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch + int64(w.random.IntN(max(1, w.documents/4)))},
 			}},
 		},
@@ -257,12 +257,12 @@ func (w *worker) exportQuery() (sdk.Query, int) {
 	query := sdk.Query{
 		Collection: sdk.Collection(w.collection),
 		Index:      queryIndex,
-		EqualPrefix: []*flashlightv1.Scalar{
-			{Value: &flashlightv1.Scalar_StringValue{StringValue: tenant(tenantNumber)}},
+		EqualPrefix: []*pb.Scalar{
+			{Value: &pb.Scalar_StringValue{StringValue: tenant(tenantNumber)}},
 		},
-		NextRange: &flashlightv1.Range{
-			Lower: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: lower}}},
-			Upper: &flashlightv1.Scalar{Value: &flashlightv1.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: upper}}},
+		NextRange: &pb.Range{
+			Lower: &pb.Scalar{Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: lower}}},
+			Upper: &pb.Scalar{Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: upper}}},
 		},
 		PageSize: uint32(w.pageSize),
 	}
@@ -314,13 +314,13 @@ func (w *worker) hotTransaction(ctx context.Context) {
 			if row.Document == nil {
 				return nil, fmt.Errorf("inventory key %s is missing from fixture", row.Key.ID)
 			}
-			stock, ok := row.Document.Fields["stock"].GetKind().(*flashlightv1.Value_IntegerValue)
+			stock, ok := row.Document.Fields["stock"].GetKind().(*pb.Value_IntegerValue)
 			if !ok {
 				return nil, fmt.Errorf("inventory key %s has no integer stock", row.Key.ID)
 			}
 			// Transfer one unit between these inventory rows in the atomic batch.
 			adjustment := int64(2*i - 1)
-			body := &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+			body := &pb.MapValue{Fields: map[string]*pb.Value{
 				"stock": integerValue(stock.IntegerValue + adjustment),
 			}}
 			op, err := sdk.TypedPatchOperation(row.Key, body, stockMask, nil)

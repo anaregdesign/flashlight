@@ -7,18 +7,18 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 )
 
 // Client calls the Flashlight document API over Connect.
 type Client struct {
-	documents flashlightv1connect.DocumentServiceClient
+	documents pbconnect.DocumentServiceClient
 }
 
 // NewClient connects to a Flashlight server at baseURL.
 func NewClient(httpClient connect.HTTPClient, baseURL string, options ...connect.ClientOption) *Client {
-	return &Client{documents: flashlightv1connect.NewDocumentServiceClient(httpClient, baseURL, options...)}
+	return &Client{documents: pbconnect.NewDocumentServiceClient(httpClient, baseURL, options...)}
 }
 
 // Get reads one document and its timestamps, optionally projecting its fields.
@@ -27,7 +27,7 @@ func (c *Client) Get(ctx context.Context, key Key, masks ...DocumentMask) (Docum
 	if err != nil {
 		return Document{}, err
 	}
-	response, err := c.documents.Get(ctx, connect.NewRequest(&flashlightv1.GetRequest{Key: key.toProto(), Mask: mask}))
+	response, err := c.documents.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key.toProto(), Mask: mask}))
 	if err != nil {
 		return Document{}, err
 	}
@@ -41,7 +41,7 @@ func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask
 	if err != nil {
 		return nil, err
 	}
-	request := &flashlightv1.BatchGetRequest{Keys: make([]*flashlightv1.DocumentKey, len(keys)), Mask: mask}
+	request := &pb.BatchGetRequest{Keys: make([]*pb.DocumentKey, len(keys)), Mask: mask}
 	for i, key := range keys {
 		request.Keys[i] = key.toProto()
 	}
@@ -76,7 +76,7 @@ func (c *Client) List(ctx context.Context, collection Collection, pageSize uint3
 	if err != nil {
 		return Page{}, err
 	}
-	response, err := c.documents.List(ctx, connect.NewRequest(&flashlightv1.ListRequest{
+	response, err := c.documents.List(ctx, connect.NewRequest(&pb.ListRequest{
 		Collection: string(collection), PageSize: pageSize, PageToken: pageToken, Mask: mask,
 	}))
 	if err != nil {
@@ -85,7 +85,7 @@ func (c *Client) List(ctx context.Context, collection Collection, pageSize uint3
 	return fromProtoPage(response.Msg.GetDocuments(), response.Msg.GetNextPageToken())
 }
 
-func readMask(masks []DocumentMask) (*flashlightv1.DocumentMask, error) {
+func readMask(masks []DocumentMask) (*pb.DocumentMask, error) {
 	switch len(masks) {
 	case 0:
 		return nil, nil
@@ -115,7 +115,7 @@ func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
 // without changing it. Apply returns one shared update time for all Put
 // operations in the batch, or nil when the batch contains no Put.
 func (c *Client) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
-	request := &flashlightv1.ApplyRequest{Batch: make([]*flashlightv1.Operation, len(operations))}
+	request := &pb.ApplyRequest{Batch: make([]*pb.Operation, len(operations))}
 	hasPut := false
 	for i, operation := range operations {
 		if operation.message == nil {
@@ -123,13 +123,13 @@ func (c *Client) Apply(ctx context.Context, operations ...Operation) (*time.Time
 		}
 		condition := operation.message.GetCurrentDocument()
 		switch change := operation.message.GetChange().(type) {
-		case *flashlightv1.Operation_Put:
+		case *pb.Operation_Put:
 			if change.Put.GetBody() == nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("put operation %d has no body", i))
 			}
 			hasPut = true
-		case *flashlightv1.Operation_Delete:
-		case *flashlightv1.Operation_Check:
+		case *pb.Operation_Delete:
+		case *pb.Operation_Check:
 			if condition == nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("check operation %d has no precondition", i))
 			}
@@ -159,14 +159,14 @@ func (c *Client) Apply(ctx context.Context, operations ...Operation) (*time.Time
 	return &updated, nil
 }
 
-func validatePrecondition(condition *flashlightv1.Precondition) error {
+func validatePrecondition(condition *pb.Precondition) error {
 	if condition == nil {
 		return nil
 	}
 	switch value := condition.GetConditionType().(type) {
-	case *flashlightv1.Precondition_Exists:
+	case *pb.Precondition_Exists:
 		return nil
-	case *flashlightv1.Precondition_UpdateTime:
+	case *pb.Precondition_UpdateTime:
 		_, err := parseMicrosecondTime(value.UpdateTime)
 		return err
 	default:

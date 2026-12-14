@@ -41,7 +41,7 @@ curl --fail-with-body -sS --cacert ./server-ca.pem \
   -d '{"collection":"orders","index":"by_status_created","equalPrefix":[{"stringValue":"pending"}],"nextRange":{"lower":{"timestampValue":"2024-08-01T00:00:00Z"},"upper":{"timestampValue":"2024-08-02T00:00:00Z"}},"pageSize":25}'
 ```
 
-In the Go SDK, call `client.Query(ctx, sdk.Query{...})` with typed `flashlightv1.Scalar` operands. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Declare a separate single-field index when those documents must be included in a query by that field. A missing index returns `FAILED_PRECONDITION`.
+In the Go SDK, call `client.Query(ctx, sdk.Query{...})` with typed `pb.Scalar` operands. The [Go example](service-client-release.md#query-and-apply-update-time-checks) imports `github.com/anaregdesign/flashlight/pb/flashlight/v1` as `pb`. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Declare a separate single-field index when those documents must be included in a query by that field. A missing index returns `FAILED_PRECONDITION`.
 
 Set `sdk.Query.Mask` to a mask such as `sdk.DocumentMask{"status", "created_at"}` to return just those fields. In Connect JSON, the equivalent is `"mask":{"fieldPaths":[{"segments":["status"]},{"segments":["created_at"]}]}`. An omitted mask returns all fields. An explicit empty mask returns only the key and timestamps. A different mask can change the page boundary when the encoded response reaches its size limit. [Field masks](database-design.md#field-masks)
 

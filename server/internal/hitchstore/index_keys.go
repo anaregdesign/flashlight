@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
@@ -74,12 +74,12 @@ func (idx readyIndex) entryID(prefix, key []byte) (string, error) {
 	return id, nil
 }
 
-func (idx readyIndex) entryKey(body *flashlightv1.MapValue, id string) ([]byte, error) {
+func (idx readyIndex) entryKey(body *pb.MapValue, id string) ([]byte, error) {
 	var values [document.MaxIndexFields]document.Scalar
 	return idx.entryKeyForValues(idx.fieldValues(body, values[:]), id)
 }
 
-func (idx readyIndex) fieldValues(body *flashlightv1.MapValue, values []document.Scalar) []document.Scalar {
+func (idx readyIndex) fieldValues(body *pb.MapValue, values []document.Scalar) []document.Scalar {
 	for i, field := range idx.definition.Fields {
 		value, ok := document.IndexFieldValue(body, field)
 		if !ok {

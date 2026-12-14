@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"maps"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 )
 
 const MaxMaskPaths = 128
@@ -60,11 +60,11 @@ func (m FieldMask) ValidateUpdate() error {
 // Project returns document metadata and selected fields, omitting missing
 // fields and subpaths through arrays. An empty mask returns metadata only.
 // The result can share subtrees and metadata with doc. Treat both as immutable.
-func (m FieldMask) Project(doc *flashlightv1.Document) *flashlightv1.Document {
+func (m FieldMask) Project(doc *pb.Document) *pb.Document {
 	if doc == nil {
 		return nil
 	}
-	return &flashlightv1.Document{
+	return &pb.Document{
 		Key:        doc.GetKey(),
 		CreateTime: doc.GetCreateTime(),
 		UpdateTime: doc.GetUpdateTime(),
@@ -72,8 +72,8 @@ func (m FieldMask) Project(doc *flashlightv1.Document) *flashlightv1.Document {
 	}
 }
 
-func projectMaskFields(fields map[string]*flashlightv1.Value, nodes map[string]*fieldMaskNode) map[string]*flashlightv1.Value {
-	var result map[string]*flashlightv1.Value
+func projectMaskFields(fields map[string]*pb.Value, nodes map[string]*fieldMaskNode) map[string]*pb.Value {
+	var result map[string]*pb.Value
 	for name, node := range nodes {
 		value, ok := fields[name]
 		if !ok {
@@ -87,7 +87,7 @@ func projectMaskFields(fields map[string]*flashlightv1.Value, nodes map[string]*
 			value = maskMapValue(nil, children)
 		}
 		if result == nil {
-			result = make(map[string]*flashlightv1.Value)
+			result = make(map[string]*pb.Value)
 		}
 		result[name] = value
 	}
@@ -97,7 +97,7 @@ func projectMaskFields(fields map[string]*flashlightv1.Value, nodes map[string]*
 // Merge applies selected fields from incoming, deleting selected fields absent
 // from incoming. Only maps along changed paths are copied. The result can share
 // subtrees with current and incoming, so callers must treat them as immutable.
-func (m FieldMask) Merge(current, incoming *flashlightv1.MapValue) (*flashlightv1.MapValue, error) {
+func (m FieldMask) Merge(current, incoming *pb.MapValue) (*pb.MapValue, error) {
 	if err := m.ValidateUpdate(); err != nil {
 		return nil, err
 	}
@@ -106,15 +106,15 @@ func (m FieldMask) Merge(current, incoming *flashlightv1.MapValue) (*flashlightv
 		return replaceMaskMapFields(current, fields), nil
 	}
 	if current == nil {
-		return &flashlightv1.MapValue{}, nil
+		return &pb.MapValue{}, nil
 	}
 	return current, nil
 }
 
 // mergeMaskFields reports changes by returning a newly allocated map. A nil
 // result means the original map is unchanged.
-func mergeMaskFields(current, incoming map[string]*flashlightv1.Value, nodes map[string]*fieldMaskNode) map[string]*flashlightv1.Value {
-	var result map[string]*flashlightv1.Value
+func mergeMaskFields(current, incoming map[string]*pb.Value, nodes map[string]*fieldMaskNode) map[string]*pb.Value {
+	var result map[string]*pb.Value
 	for name, node := range nodes {
 		old, hadOld := current[name]
 		value, present := incoming[name]
@@ -131,7 +131,7 @@ func mergeMaskFields(current, incoming map[string]*flashlightv1.Value, nodes map
 		if result == nil {
 			result = maps.Clone(current)
 			if result == nil {
-				result = make(map[string]*flashlightv1.Value)
+				result = make(map[string]*pb.Value)
 			}
 		}
 		if present {
@@ -143,9 +143,9 @@ func mergeMaskFields(current, incoming map[string]*flashlightv1.Value, nodes map
 	return result
 }
 
-func maskMapValue(old *flashlightv1.Value, fields map[string]*flashlightv1.Value) *flashlightv1.Value {
+func maskMapValue(old *pb.Value, fields map[string]*pb.Value) *pb.Value {
 	oldMap := old.GetMapValue()
-	value := &flashlightv1.Value{Kind: &flashlightv1.Value_MapValue{MapValue: replaceMaskMapFields(oldMap, fields)}}
+	value := &pb.Value{Kind: &pb.Value_MapValue{MapValue: replaceMaskMapFields(oldMap, fields)}}
 	if oldMap != nil {
 		if unknown := old.ProtoReflect().GetUnknown(); len(unknown) != 0 {
 			value.ProtoReflect().SetUnknown(unknown)
@@ -154,8 +154,8 @@ func maskMapValue(old *flashlightv1.Value, fields map[string]*flashlightv1.Value
 	return value
 }
 
-func replaceMaskMapFields(old *flashlightv1.MapValue, fields map[string]*flashlightv1.Value) *flashlightv1.MapValue {
-	value := &flashlightv1.MapValue{Fields: fields}
+func replaceMaskMapFields(old *pb.MapValue, fields map[string]*pb.Value) *pb.MapValue {
+	value := &pb.MapValue{Fields: fields}
 	if old != nil {
 		if unknown := old.ProtoReflect().GetUnknown(); len(unknown) != 0 {
 			value.ProtoReflect().SetUnknown(unknown)

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -72,7 +72,7 @@ func TestRollingRetentionContinuesFromWarmup(t *testing.T) {
 	for i := range c.documents {
 		service.live[string(c.documentKey(i).ID)] = true
 	}
-	_, handler := flashlightv1connect.NewDocumentServiceHandler(service)
+	_, handler := pbconnect.NewDocumentServiceHandler(service)
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	client := sdk.NewClient(server.Client(), server.URL)
@@ -91,12 +91,12 @@ func TestRollingRetentionContinuesFromWarmup(t *testing.T) {
 }
 
 type retentionTestService struct {
-	flashlightv1connect.UnimplementedDocumentServiceHandler
+	pbconnect.UnimplementedDocumentServiceHandler
 	mu   sync.Mutex
 	live map[string]bool
 }
 
-func (s *retentionTestService) Apply(_ context.Context, request *connect.Request[flashlightv1.ApplyRequest]) (*connect.Response[flashlightv1.ApplyResponse], error) {
+func (s *retentionTestService) Apply(_ context.Context, request *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ops := request.Msg.GetBatch()
@@ -109,5 +109,5 @@ func (s *retentionTestService) Apply(_ context.Context, request *connect.Request
 	}
 	s.live[added] = true
 	delete(s.live, expired)
-	return connect.NewResponse(&flashlightv1.ApplyResponse{UpdateTime: &timestamppb.Timestamp{Seconds: fixtureEpoch}}), nil
+	return connect.NewResponse(&pb.ApplyResponse{UpdateTime: &timestamppb.Timestamp{Seconds: fixtureEpoch}}), nil
 }

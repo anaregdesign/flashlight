@@ -7,7 +7,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -36,9 +36,9 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Client, stderr i
 	if c.indexed() {
 		_, err := client.Query(ctx, sdk.Query{
 			Collection: sdk.Collection(c.collection), Index: queryIndex,
-			EqualPrefix: []*flashlightv1.Scalar{{Value: &flashlightv1.Scalar_StringValue{StringValue: tenant(0)}}},
-			NextRange: &flashlightv1.Range{Lower: &flashlightv1.Scalar{
-				Value: &flashlightv1.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch}},
+			EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: tenant(0)}}},
+			NextRange: &pb.Range{Lower: &pb.Scalar{
+				Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch}},
 			}},
 			PageSize: 1,
 		})
@@ -55,7 +55,7 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Client, stderr i
 		end := offset + min(c.batchSize, c.documents-offset)
 		for i := offset; i < end; i++ {
 			payload := makePayload(rand.NewPCG(c.seed, uint64(i)), scratch)
-			var body *flashlightv1.MapValue
+			var body *pb.MapValue
 			switch c.scenario {
 			case "hot-transaction":
 				body = inventoryBody(i, payload)
@@ -86,34 +86,34 @@ func tenant(number int) string {
 	return "tenant-" + strconv.Itoa(number)
 }
 
-func stringValue(value string) *flashlightv1.Value {
-	return &flashlightv1.Value{Kind: &flashlightv1.Value_StringValue{StringValue: value}}
+func stringValue(value string) *pb.Value {
+	return &pb.Value{Kind: &pb.Value_StringValue{StringValue: value}}
 }
 
-func integerValue(value int64) *flashlightv1.Value {
-	return &flashlightv1.Value{Kind: &flashlightv1.Value_IntegerValue{IntegerValue: value}}
+func integerValue(value int64) *pb.Value {
+	return &pb.Value{Kind: &pb.Value_IntegerValue{IntegerValue: value}}
 }
 
-func timestampValue(value int64) *flashlightv1.Value {
-	return &flashlightv1.Value{Kind: &flashlightv1.Value_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: value}}}
+func timestampValue(value int64) *pb.Value {
+	return &pb.Value{Kind: &pb.Value_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: value}}}
 }
 
-func mapValue(fields map[string]*flashlightv1.Value) *flashlightv1.Value {
-	return &flashlightv1.Value{Kind: &flashlightv1.Value_MapValue{MapValue: &flashlightv1.MapValue{Fields: fields}}}
+func mapValue(fields map[string]*pb.Value) *pb.Value {
+	return &pb.Value{Kind: &pb.Value_MapValue{MapValue: &pb.MapValue{Fields: fields}}}
 }
 
-func orderBody(c options, number int, payload string) *flashlightv1.MapValue {
-	return &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+func orderBody(c options, number int, payload string) *pb.MapValue {
+	return &pb.MapValue{Fields: map[string]*pb.Value{
 		"tenant":      stringValue(tenant(number % c.tenants())),
 		"updated_at":  timestampValue(fixtureEpoch + int64(number)),
 		"status":      stringValue(orderStatuses[number%len(orderStatuses)]),
 		"total_cents": integerValue(299 + int64(number%10000)),
 		"views":       integerValue(0),
-		"customer": mapValue(map[string]*flashlightv1.Value{
+		"customer": mapValue(map[string]*pb.Value{
 			"id":      stringValue("customer-" + strconv.Itoa(number%1000)),
 			"country": stringValue("JP"),
 		}),
-		"metadata": mapValue(map[string]*flashlightv1.Value{
+		"metadata": mapValue(map[string]*pb.Value{
 			"channel":   stringValue("web"),
 			"last_seen": timestampValue(fixtureEpoch),
 		}),
@@ -121,8 +121,8 @@ func orderBody(c options, number int, payload string) *flashlightv1.MapValue {
 	}}
 }
 
-func inventoryBody(number int, payload string) *flashlightv1.MapValue {
-	return &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+func inventoryBody(number int, payload string) *pb.MapValue {
+	return &pb.MapValue{Fields: map[string]*pb.Value{
 		"sku":       stringValue("product-" + strconv.Itoa(number/8)),
 		"warehouse": stringValue("warehouse-" + strconv.Itoa(number%8)),
 		"stock":     integerValue(1_000_000_000),
@@ -130,8 +130,8 @@ func inventoryBody(number int, payload string) *flashlightv1.MapValue {
 	}}
 }
 
-func eventBody(number uint64, tenantNumber int, payload string) *flashlightv1.MapValue {
-	return &flashlightv1.MapValue{Fields: map[string]*flashlightv1.Value{
+func eventBody(number uint64, tenantNumber int, payload string) *pb.MapValue {
+	return &pb.MapValue{Fields: map[string]*pb.Value{
 		"kind":        stringValue(eventTypes[number%uint64(len(eventTypes))]),
 		"tenant":      stringValue(tenant(tenantNumber)),
 		"received_at": timestampValue(fixtureEpoch + int64(number%2_000_000_000)),

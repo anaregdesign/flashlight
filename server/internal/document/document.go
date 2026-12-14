@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	flashlightv1 "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -30,7 +30,7 @@ type Key struct {
 	ID         string
 }
 
-func KeyFromProto(key *flashlightv1.DocumentKey) Key {
+func KeyFromProto(key *pb.DocumentKey) Key {
 	return Key{Collection: key.GetCollection(), ID: key.GetId()}
 }
 
@@ -57,7 +57,7 @@ func (t UpdateTime) Proto() *timestamppb.Timestamp {
 	return timestamppb.New(time.UnixMicro(int64(t)))
 }
 
-type Document = flashlightv1.Document
+type Document = pb.Document
 
 type OperationKind uint8
 
@@ -90,7 +90,7 @@ func (p *Precondition) valid() bool {
 type Operation struct {
 	Key          Key
 	Kind         OperationKind
-	Body         *flashlightv1.MapValue
+	Body         *pb.MapValue
 	Precondition *Precondition
 	UpdateMask   *FieldMask
 }

@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/documenttest"
 	"google.golang.org/protobuf/proto"
@@ -225,7 +225,7 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	}
 }
 
-func readQuery(t *testing.T, client flashlightv1connect.DocumentServiceClient, request *pb.QueryRequest) *pb.QueryResponse {
+func readQuery(t *testing.T, client pbconnect.DocumentServiceClient, request *pb.QueryRequest) *pb.QueryResponse {
 	t.Helper()
 	response, err := client.Query(t.Context(), connect.NewRequest(request))
 	if err != nil {

@@ -4,16 +4,16 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 var documentProcedures = [...]string{
-	flashlightv1connect.DocumentServiceGetProcedure,
-	flashlightv1connect.DocumentServiceBatchGetProcedure,
-	flashlightv1connect.DocumentServiceListProcedure,
-	flashlightv1connect.DocumentServiceQueryProcedure,
-	flashlightv1connect.DocumentServiceApplyProcedure,
+	pbconnect.DocumentServiceGetProcedure,
+	pbconnect.DocumentServiceBatchGetProcedure,
+	pbconnect.DocumentServiceListProcedure,
+	pbconnect.DocumentServiceQueryProcedure,
+	pbconnect.DocumentServiceApplyProcedure,
 }
 
 type transportMetrics map[string]transportObservers

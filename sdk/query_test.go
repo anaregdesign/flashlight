@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdk"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -40,7 +40,7 @@ func TestQueryOverConnect(t *testing.T) {
 				EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "pending"}}},
 				NextRange:   &pb.Range{Lower: &pb.Scalar{Value: &pb.Scalar_IntegerValue{IntegerValue: 9007199254740993}}},
 			}
-			_, handler := flashlightv1connect.NewDocumentServiceHandler(queryServer{
+			_, handler := pbconnect.NewDocumentServiceHandler(queryServer{
 				query: func(got *pb.QueryRequest) (*connect.Response[pb.QueryResponse], error) {
 					if !proto.Equal(got, request) {
 						t.Errorf("Query sent %v, want %v", got, request)
@@ -65,7 +65,7 @@ func TestQueryOverConnect(t *testing.T) {
 }
 
 type queryServer struct {
-	flashlightv1connect.UnimplementedDocumentServiceHandler
+	pbconnect.UnimplementedDocumentServiceHandler
 	query func(*pb.QueryRequest) (*connect.Response[pb.QueryResponse], error)
 }
 

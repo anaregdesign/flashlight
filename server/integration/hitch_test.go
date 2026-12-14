@@ -16,12 +16,12 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func liveClient(t *testing.T) (context.Context, flashlightv1connect.DocumentServiceClient) {
+func liveClient(t *testing.T) (context.Context, pbconnect.DocumentServiceClient) {
 	t.Helper()
 	baseURL := os.Getenv("FLASHLIGHT_TEST_URL")
 	if baseURL == "" {
@@ -45,7 +45,7 @@ func liveClient(t *testing.T) (context.Context, flashlightv1connect.DocumentServ
 	t.Cleanup(transport.CloseIdleConnections)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	t.Cleanup(cancel)
-	client := flashlightv1connect.NewDocumentServiceClient(&http.Client{Transport: transport, Timeout: 20 * time.Second}, baseURL)
+	client := pbconnect.NewDocumentServiceClient(&http.Client{Transport: transport, Timeout: 20 * time.Second}, baseURL)
 	return ctx, client
 }
 
@@ -68,7 +68,7 @@ func updated(at *timestamppb.Timestamp) *pb.Precondition {
 	return &pb.Precondition{ConditionType: &pb.Precondition_UpdateTime{UpdateTime: at}}
 }
 
-func apply(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient, ops ...*pb.Operation) *timestamppb.Timestamp {
+func apply(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, ops ...*pb.Operation) *timestamppb.Timestamp {
 	t.Helper()
 	res, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Batch: ops}))
 	if err != nil {
@@ -77,7 +77,7 @@ func apply(t *testing.T, ctx context.Context, client flashlightv1connect.Documen
 	return res.Msg.GetUpdateTime()
 }
 
-func read(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient, id string) *pb.Document {
+func read(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, id string) *pb.Document {
 	t.Helper()
 	res, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: orderKey(id)}))
 	if err != nil {
@@ -98,7 +98,7 @@ func statusRange() *pb.QueryRequest {
 		NextRange: &pb.Range{Lower: &pb.Scalar{Value: &pb.Scalar_StringValue{StringValue: "a"}}}}
 }
 
-func query(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient, request *pb.QueryRequest) *pb.QueryResponse {
+func query(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, request *pb.QueryRequest) *pb.QueryResponse {
 	t.Helper()
 	res, err := client.Query(ctx, connect.NewRequest(request))
 	if err != nil {
@@ -244,7 +244,7 @@ func TestLiveHitch(t *testing.T) {
 	checkConcurrentOrders(t, ctx, client)
 }
 
-func checkConcurrentOrders(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient) {
+func checkConcurrentOrders(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient) {
 	t.Helper()
 	parallel := func(a, b *pb.Operation) [2]error {
 		start := make(chan struct{})
@@ -288,7 +288,7 @@ func checkConcurrentOrders(t *testing.T, ctx context.Context, client flashlightv
 
 const deletedID = "0-deleted" // Sorts before the first live document, "a".
 
-func checkDeletedOrder(t *testing.T, ctx context.Context, client flashlightv1connect.DocumentServiceClient, prior *timestamppb.Timestamp) {
+func checkDeletedOrder(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, prior *timestamppb.Timestamp) {
 	t.Helper()
 	key := orderKey(deletedID)
 	_, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key}))
