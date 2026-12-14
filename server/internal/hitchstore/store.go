@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	manifestVersion = 2
+	manifestVersion = 3
 	maxHitchEntries = 128
 	maxHitchMessage = 4 << 20
 	maxHitchKey     = 16 << 10
@@ -55,6 +55,7 @@ type Store struct {
 	space    Keyspace
 	catalog  []byte
 	indexes  indexCatalog
+	feed     *document.ChangeFeed
 	now      func() time.Time
 	claims   keyClaims
 	unready  atomic.Bool
@@ -62,15 +63,19 @@ type Store struct {
 }
 
 type manifest struct {
+	Feed    *document.ChangeFeed       `json:"feed,omitempty"`
 	Version int                        `json:"version"`
 	Indexes []document.IndexDefinition `json:"indexes"`
 }
 
-func Initialize(ctx context.Context, space Keyspace, definitions []document.IndexDefinition) error {
+func Initialize(ctx context.Context, space Keyspace, definitions []document.IndexDefinition, feed *document.ChangeFeed) error {
+	if err := feed.Validate(definitions); err != nil {
+		return err
+	}
 	if _, err := buildCatalog(definitions); err != nil {
 		return err
 	}
-	data, err := json.Marshal(manifest{Version: manifestVersion, Indexes: definitions})
+	data, err := json.Marshal(manifest{Feed: feed, Version: manifestVersion, Indexes: definitions})
 	if err != nil {
 		return err
 	}
@@ -128,11 +133,14 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion {
 		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
 	}
+	if err := m.Feed.Validate(m.Indexes); err != nil {
+		return nil, err
+	}
 	catalog, err := buildCatalog(m.Indexes)
 	if err != nil {
 		return nil, fmt.Errorf("invalid stored index catalog: %w", err)
 	}
-	s := &Store{space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
+	s := &Store{feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if observer != nil {
 		observer.ObserveHitchReady(true)

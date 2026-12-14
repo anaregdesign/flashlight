@@ -140,7 +140,7 @@ func (s *Store) List(ctx context.Context, collection, afterID string, page *docu
 
 func (s *Store) Query(ctx context.Context, request document.Query, page *document.Page) error {
 	idx, ok := s.indexes[request.Collection][request.Index]
-	if !ok {
+	if !ok || (idx.definition.Async && !request.AllowEventual) {
 		return fmt.Errorf("index %q: %w", request.Index, document.ErrIndexNotReady)
 	}
 	prefix := idx.prefix()

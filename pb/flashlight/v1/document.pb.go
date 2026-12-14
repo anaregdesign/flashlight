@@ -970,7 +970,9 @@ type QueryRequest struct {
 	PageSize  uint32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// An omitted mask returns all fields. An empty mask returns metadata only.
-	Mask          *DocumentMask `protobuf:"bytes,7,opt,name=mask,proto3" json:"mask,omitempty"`
+	Mask *DocumentMask `protobuf:"bytes,7,opt,name=mask,proto3" json:"mask,omitempty"`
+	// Required when the index is maintained asynchronously.
+	AllowEventual bool `protobuf:"varint,8,opt,name=allow_eventual,json=allowEventual,proto3" json:"allow_eventual,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1052,6 +1054,13 @@ func (x *QueryRequest) GetMask() *DocumentMask {
 		return x.Mask
 	}
 	return nil
+}
+
+func (x *QueryRequest) GetAllowEventual() bool {
+	if x != nil {
+		return x.AllowEventual
+	}
+	return false
 }
 
 type Scalar struct {
@@ -1812,6 +1821,442 @@ func (*CommitOutcomeUnknown) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{24}
 }
 
+// Read a materialized, eventually consistent count by complete index tuple.
+type CountRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Collection    string                 `protobuf:"bytes,1,opt,name=collection,proto3" json:"collection,omitempty"`
+	Index         string                 `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`
+	Tuple         []*Scalar              `protobuf:"bytes,3,rep,name=tuple,proto3" json:"tuple,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountRequest) Reset() {
+	*x = CountRequest{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountRequest) ProtoMessage() {}
+
+func (x *CountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountRequest.ProtoReflect.Descriptor instead.
+func (*CountRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CountRequest) GetCollection() string {
+	if x != nil {
+		return x.Collection
+	}
+	return ""
+}
+
+func (x *CountRequest) GetIndex() string {
+	if x != nil {
+		return x.Index
+	}
+	return ""
+}
+
+func (x *CountRequest) GetTuple() []*Scalar {
+	if x != nil {
+		return x.Tuple
+	}
+	return nil
+}
+
+type CountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Count         uint64                 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountResponse) Reset() {
+	*x = CountResponse{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountResponse) ProtoMessage() {}
+
+func (x *CountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountResponse.ProtoReflect.Descriptor instead.
+func (*CountResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *CountResponse) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+// Each notification represents one primary mutation. A delete carries the
+// last live update time. Deduplicate by event_id, never by update_time.
+type DocumentChange struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EventId       []byte                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	Offset        uint64                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Key           *DocumentKey           `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Deleted       bool                   `protobuf:"varint,5,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DocumentChange) Reset() {
+	*x = DocumentChange{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DocumentChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DocumentChange) ProtoMessage() {}
+
+func (x *DocumentChange) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DocumentChange.ProtoReflect.Descriptor instead.
+func (*DocumentChange) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *DocumentChange) GetEventId() []byte {
+	if x != nil {
+		return x.EventId
+	}
+	return nil
+}
+
+func (x *DocumentChange) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *DocumentChange) GetKey() *DocumentKey {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *DocumentChange) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+func (x *DocumentChange) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+type PullChangesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The verified client certificate selects the group.
+	Consumer  string `protobuf:"bytes,1,opt,name=consumer,proto3" json:"consumer,omitempty"`
+	Partition uint32 `protobuf:"varint,2,opt,name=partition,proto3" json:"partition,omitempty"`
+	// Set once to require complete history on group creation.
+	RequireOrigin bool `protobuf:"varint,3,opt,name=require_origin,json=requireOrigin,proto3" json:"require_origin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullChangesRequest) Reset() {
+	*x = PullChangesRequest{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullChangesRequest) ProtoMessage() {}
+
+func (x *PullChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullChangesRequest.ProtoReflect.Descriptor instead.
+func (*PullChangesRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *PullChangesRequest) GetConsumer() string {
+	if x != nil {
+		return x.Consumer
+	}
+	return ""
+}
+
+func (x *PullChangesRequest) GetPartition() uint32 {
+	if x != nil {
+		return x.Partition
+	}
+	return 0
+}
+
+func (x *PullChangesRequest) GetRequireOrigin() bool {
+	if x != nil {
+		return x.RequireOrigin
+	}
+	return false
+}
+
+type PullChangesResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Changes []*DocumentChange      `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	// Acknowledge the entire nonempty delivery after durable processing.
+	AckToken []byte `protobuf:"bytes,2,opt,name=ack_token,json=ackToken,proto3" json:"ack_token,omitempty"`
+	// First unacknowledged, first retained and exclusive end offsets.
+	NextOffset   uint64 `protobuf:"varint,3,opt,name=next_offset,json=nextOffset,proto3" json:"next_offset,omitempty"`
+	OldestOffset uint64 `protobuf:"varint,4,opt,name=oldest_offset,json=oldestOffset,proto3" json:"oldest_offset,omitempty"`
+	EndOffset    uint64 `protobuf:"varint,5,opt,name=end_offset,json=endOffset,proto3" json:"end_offset,omitempty"`
+	// Stop and reconcile when true. No event was acknowledged or skipped.
+	OffsetExpired bool `protobuf:"varint,6,opt,name=offset_expired,json=offsetExpired,proto3" json:"offset_expired,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullChangesResponse) Reset() {
+	*x = PullChangesResponse{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullChangesResponse) ProtoMessage() {}
+
+func (x *PullChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullChangesResponse.ProtoReflect.Descriptor instead.
+func (*PullChangesResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *PullChangesResponse) GetChanges() []*DocumentChange {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+func (x *PullChangesResponse) GetAckToken() []byte {
+	if x != nil {
+		return x.AckToken
+	}
+	return nil
+}
+
+func (x *PullChangesResponse) GetNextOffset() uint64 {
+	if x != nil {
+		return x.NextOffset
+	}
+	return 0
+}
+
+func (x *PullChangesResponse) GetOldestOffset() uint64 {
+	if x != nil {
+		return x.OldestOffset
+	}
+	return 0
+}
+
+func (x *PullChangesResponse) GetEndOffset() uint64 {
+	if x != nil {
+		return x.EndOffset
+	}
+	return 0
+}
+
+func (x *PullChangesResponse) GetOffsetExpired() bool {
+	if x != nil {
+		return x.OffsetExpired
+	}
+	return false
+}
+
+type AckChangesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Consumer      string                 `protobuf:"bytes,1,opt,name=consumer,proto3" json:"consumer,omitempty"`
+	Partition     uint32                 `protobuf:"varint,2,opt,name=partition,proto3" json:"partition,omitempty"`
+	AckToken      []byte                 `protobuf:"bytes,3,opt,name=ack_token,json=ackToken,proto3" json:"ack_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AckChangesRequest) Reset() {
+	*x = AckChangesRequest{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AckChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AckChangesRequest) ProtoMessage() {}
+
+func (x *AckChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AckChangesRequest.ProtoReflect.Descriptor instead.
+func (*AckChangesRequest) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *AckChangesRequest) GetConsumer() string {
+	if x != nil {
+		return x.Consumer
+	}
+	return ""
+}
+
+func (x *AckChangesRequest) GetPartition() uint32 {
+	if x != nil {
+		return x.Partition
+	}
+	return 0
+}
+
+func (x *AckChangesRequest) GetAckToken() []byte {
+	if x != nil {
+		return x.AckToken
+	}
+	return nil
+}
+
+type AckChangesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NextOffset    uint64                 `protobuf:"varint,1,opt,name=next_offset,json=nextOffset,proto3" json:"next_offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AckChangesResponse) Reset() {
+	*x = AckChangesResponse{}
+	mi := &file_flashlight_v1_document_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AckChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AckChangesResponse) ProtoMessage() {}
+
+func (x *AckChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_flashlight_v1_document_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AckChangesResponse.ProtoReflect.Descriptor instead.
+func (*AckChangesResponse) Descriptor() ([]byte, []int) {
+	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *AckChangesResponse) GetNextOffset() uint64 {
+	if x != nil {
+		return x.NextOffset
+	}
+	return 0
+}
+
 var File_flashlight_v1_document_proto protoreflect.FileDescriptor
 
 const file_flashlight_v1_document_proto_rawDesc = "" +
@@ -1885,7 +2330,7 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x04mask\x18\x04 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\"m\n" +
 	"\fListResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa8\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xcf\x02\n" +
 	"\fQueryRequest\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
@@ -1897,7 +2342,8 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\tpage_size\x18\x05 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x06 \x01(\tR\tpageToken\x12/\n" +
-	"\x04mask\x18\a \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04maskR\x06select\"\xbe\x03\n" +
+	"\x04mask\x18\a \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\x12%\n" +
+	"\x0eallow_eventual\x18\b \x01(\bR\rallowEventualR\x06select\"\xbe\x03\n" +
 	"\x06Scalar\x12#\n" +
 	"\fstring_value\x18\x01 \x01(\tH\x00R\vstringValue\x12%\n" +
 	"\rinteger_value\x18\x02 \x01(\x03H\x00R\fintegerValue\x12%\n" +
@@ -1941,16 +2387,55 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\rApplyResponse\x12;\n" +
 	"\vupdate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTimeJ\x04\b\x01\x10\x02R\fupdate_times\"\x16\n" +
-	"\x14CommitOutcomeUnknown*<\n" +
+	"\x14CommitOutcomeUnknown\"q\n" +
+	"\fCountRequest\x12\x1e\n" +
+	"\n" +
+	"collection\x18\x01 \x01(\tR\n" +
+	"collection\x12\x14\n" +
+	"\x05index\x18\x02 \x01(\tR\x05index\x12+\n" +
+	"\x05tuple\x18\x03 \x03(\v2\x15.flashlight.v1.ScalarR\x05tuple\"%\n" +
+	"\rCountResponse\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x04R\x05count\"\xc8\x01\n" +
+	"\x0eDocumentChange\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\fR\aeventId\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12,\n" +
+	"\x03key\x18\x03 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12;\n" +
+	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\x12\x18\n" +
+	"\adeleted\x18\x05 \x01(\bR\adeleted\"u\n" +
+	"\x12PullChangesRequest\x12\x1a\n" +
+	"\bconsumer\x18\x01 \x01(\tR\bconsumer\x12\x1c\n" +
+	"\tpartition\x18\x02 \x01(\rR\tpartition\x12%\n" +
+	"\x0erequire_origin\x18\x03 \x01(\bR\rrequireOrigin\"\xf7\x01\n" +
+	"\x13PullChangesResponse\x127\n" +
+	"\achanges\x18\x01 \x03(\v2\x1d.flashlight.v1.DocumentChangeR\achanges\x12\x1b\n" +
+	"\tack_token\x18\x02 \x01(\fR\backToken\x12\x1f\n" +
+	"\vnext_offset\x18\x03 \x01(\x04R\n" +
+	"nextOffset\x12#\n" +
+	"\roldest_offset\x18\x04 \x01(\x04R\foldestOffset\x12\x1d\n" +
+	"\n" +
+	"end_offset\x18\x05 \x01(\x04R\tendOffset\x12%\n" +
+	"\x0eoffset_expired\x18\x06 \x01(\bR\roffsetExpired\"j\n" +
+	"\x11AckChangesRequest\x12\x1a\n" +
+	"\bconsumer\x18\x01 \x01(\tR\bconsumer\x12\x1c\n" +
+	"\tpartition\x18\x02 \x01(\rR\tpartition\x12\x1b\n" +
+	"\tack_token\x18\x03 \x01(\fR\backToken\"5\n" +
+	"\x12AckChangesResponse\x12\x1f\n" +
+	"\vnext_offset\x18\x01 \x01(\x04R\n" +
+	"nextOffset*<\n" +
 	"\tNullValue\x12\x1a\n" +
 	"\x16NULL_VALUE_UNSPECIFIED\x10\x00\x12\x13\n" +
-	"\x0fNULL_VALUE_NULL\x10\x012\xe5\x02\n" +
+	"\x0fNULL_VALUE_NULL\x10\x012\xd2\x04\n" +
 	"\x0fDocumentService\x12<\n" +
 	"\x03Get\x12\x19.flashlight.v1.GetRequest\x1a\x1a.flashlight.v1.GetResponse\x12K\n" +
 	"\bBatchGet\x12\x1e.flashlight.v1.BatchGetRequest\x1a\x1f.flashlight.v1.BatchGetResponse\x12?\n" +
 	"\x04List\x12\x1a.flashlight.v1.ListRequest\x1a\x1b.flashlight.v1.ListResponse\x12B\n" +
 	"\x05Query\x12\x1b.flashlight.v1.QueryRequest\x1a\x1c.flashlight.v1.QueryResponse\x12B\n" +
-	"\x05Apply\x12\x1b.flashlight.v1.ApplyRequest\x1a\x1c.flashlight.v1.ApplyResponseB\xb9\x01\n" +
+	"\x05Apply\x12\x1b.flashlight.v1.ApplyRequest\x1a\x1c.flashlight.v1.ApplyResponse\x12B\n" +
+	"\x05Count\x12\x1b.flashlight.v1.CountRequest\x1a\x1c.flashlight.v1.CountResponse\x12T\n" +
+	"\vPullChanges\x12!.flashlight.v1.PullChangesRequest\x1a\".flashlight.v1.PullChangesResponse\x12Q\n" +
+	"\n" +
+	"AckChanges\x12 .flashlight.v1.AckChangesRequest\x1a!.flashlight.v1.AckChangesResponseB\xb9\x01\n" +
 	"\x11com.flashlight.v1B\rDocumentProtoP\x01Z@github.com/anaregdesign/flashlight/pb/flashlight/v1;flashlightv1\xa2\x02\x03FXX\xaa\x02\rFlashlight.V1\xca\x02\rFlashlight\\V1\xe2\x02\x19Flashlight\\V1\\GPBMetadata\xea\x02\x0eFlashlight::V1b\x06proto3"
 
 var (
@@ -1966,7 +2451,7 @@ func file_flashlight_v1_document_proto_rawDescGZIP() []byte {
 }
 
 var file_flashlight_v1_document_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_flashlight_v1_document_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_flashlight_v1_document_proto_goTypes = []any{
 	(NullValue)(0),                // 0: flashlight.v1.NullValue
 	(*DocumentKey)(nil),           // 1: flashlight.v1.DocumentKey
@@ -1994,24 +2479,31 @@ var file_flashlight_v1_document_proto_goTypes = []any{
 	(*Precondition)(nil),          // 23: flashlight.v1.Precondition
 	(*ApplyResponse)(nil),         // 24: flashlight.v1.ApplyResponse
 	(*CommitOutcomeUnknown)(nil),  // 25: flashlight.v1.CommitOutcomeUnknown
-	nil,                           // 26: flashlight.v1.Document.FieldsEntry
-	nil,                           // 27: flashlight.v1.MapValue.FieldsEntry
-	(*timestamppb.Timestamp)(nil), // 28: google.protobuf.Timestamp
-	(*date.Date)(nil),             // 29: google.type.Date
-	(*FieldPath)(nil),             // 30: flashlight.v1.FieldPath
+	(*CountRequest)(nil),          // 26: flashlight.v1.CountRequest
+	(*CountResponse)(nil),         // 27: flashlight.v1.CountResponse
+	(*DocumentChange)(nil),        // 28: flashlight.v1.DocumentChange
+	(*PullChangesRequest)(nil),    // 29: flashlight.v1.PullChangesRequest
+	(*PullChangesResponse)(nil),   // 30: flashlight.v1.PullChangesResponse
+	(*AckChangesRequest)(nil),     // 31: flashlight.v1.AckChangesRequest
+	(*AckChangesResponse)(nil),    // 32: flashlight.v1.AckChangesResponse
+	nil,                           // 33: flashlight.v1.Document.FieldsEntry
+	nil,                           // 34: flashlight.v1.MapValue.FieldsEntry
+	(*timestamppb.Timestamp)(nil), // 35: google.protobuf.Timestamp
+	(*date.Date)(nil),             // 36: google.type.Date
+	(*FieldPath)(nil),             // 37: flashlight.v1.FieldPath
 }
 var file_flashlight_v1_document_proto_depIdxs = []int32{
 	1,  // 0: flashlight.v1.Document.key:type_name -> flashlight.v1.DocumentKey
-	26, // 1: flashlight.v1.Document.fields:type_name -> flashlight.v1.Document.FieldsEntry
-	28, // 2: flashlight.v1.Document.update_time:type_name -> google.protobuf.Timestamp
-	28, // 3: flashlight.v1.Document.create_time:type_name -> google.protobuf.Timestamp
-	27, // 4: flashlight.v1.MapValue.fields:type_name -> flashlight.v1.MapValue.FieldsEntry
+	33, // 1: flashlight.v1.Document.fields:type_name -> flashlight.v1.Document.FieldsEntry
+	35, // 2: flashlight.v1.Document.update_time:type_name -> google.protobuf.Timestamp
+	35, // 3: flashlight.v1.Document.create_time:type_name -> google.protobuf.Timestamp
+	34, // 4: flashlight.v1.MapValue.fields:type_name -> flashlight.v1.MapValue.FieldsEntry
 	5,  // 5: flashlight.v1.ArrayValue.values:type_name -> flashlight.v1.Value
 	0,  // 6: flashlight.v1.Value.null_value:type_name -> flashlight.v1.NullValue
 	3,  // 7: flashlight.v1.Value.map_value:type_name -> flashlight.v1.MapValue
 	4,  // 8: flashlight.v1.Value.array_value:type_name -> flashlight.v1.ArrayValue
-	29, // 9: flashlight.v1.Value.date_value:type_name -> google.type.Date
-	28, // 10: flashlight.v1.Value.timestamp_value:type_name -> google.protobuf.Timestamp
+	36, // 9: flashlight.v1.Value.date_value:type_name -> google.type.Date
+	35, // 10: flashlight.v1.Value.timestamp_value:type_name -> google.protobuf.Timestamp
 	1,  // 11: flashlight.v1.GetRequest.key:type_name -> flashlight.v1.DocumentKey
 	11, // 12: flashlight.v1.GetRequest.mask:type_name -> flashlight.v1.DocumentMask
 	2,  // 13: flashlight.v1.GetResponse.document:type_name -> flashlight.v1.Document
@@ -2020,14 +2512,14 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	10, // 16: flashlight.v1.BatchGetResponse.results:type_name -> flashlight.v1.BatchGetResult
 	2,  // 17: flashlight.v1.BatchGetResult.found:type_name -> flashlight.v1.Document
 	1,  // 18: flashlight.v1.BatchGetResult.missing:type_name -> flashlight.v1.DocumentKey
-	30, // 19: flashlight.v1.DocumentMask.field_paths:type_name -> flashlight.v1.FieldPath
+	37, // 19: flashlight.v1.DocumentMask.field_paths:type_name -> flashlight.v1.FieldPath
 	11, // 20: flashlight.v1.ListRequest.mask:type_name -> flashlight.v1.DocumentMask
 	2,  // 21: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
 	15, // 22: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
 	16, // 23: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
 	11, // 24: flashlight.v1.QueryRequest.mask:type_name -> flashlight.v1.DocumentMask
-	29, // 25: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
-	28, // 26: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
+	36, // 25: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
+	35, // 26: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
 	0,  // 27: flashlight.v1.Scalar.null_value:type_name -> flashlight.v1.NullValue
 	15, // 28: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
 	15, // 29: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
@@ -2040,25 +2532,35 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	23, // 36: flashlight.v1.Operation.current_document:type_name -> flashlight.v1.Precondition
 	3,  // 37: flashlight.v1.Put.body:type_name -> flashlight.v1.MapValue
 	11, // 38: flashlight.v1.Put.update_mask:type_name -> flashlight.v1.DocumentMask
-	28, // 39: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
-	28, // 40: flashlight.v1.ApplyResponse.update_time:type_name -> google.protobuf.Timestamp
-	5,  // 41: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
-	5,  // 42: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
-	6,  // 43: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
-	8,  // 44: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
-	12, // 45: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	14, // 46: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
-	18, // 47: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
-	7,  // 48: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
-	9,  // 49: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
-	13, // 50: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	17, // 51: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
-	24, // 52: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
-	48, // [48:53] is the sub-list for method output_type
-	43, // [43:48] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	35, // 39: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
+	35, // 40: flashlight.v1.ApplyResponse.update_time:type_name -> google.protobuf.Timestamp
+	15, // 41: flashlight.v1.CountRequest.tuple:type_name -> flashlight.v1.Scalar
+	1,  // 42: flashlight.v1.DocumentChange.key:type_name -> flashlight.v1.DocumentKey
+	35, // 43: flashlight.v1.DocumentChange.update_time:type_name -> google.protobuf.Timestamp
+	28, // 44: flashlight.v1.PullChangesResponse.changes:type_name -> flashlight.v1.DocumentChange
+	5,  // 45: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
+	5,  // 46: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
+	6,  // 47: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
+	8,  // 48: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
+	12, // 49: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
+	14, // 50: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
+	18, // 51: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
+	26, // 52: flashlight.v1.DocumentService.Count:input_type -> flashlight.v1.CountRequest
+	29, // 53: flashlight.v1.DocumentService.PullChanges:input_type -> flashlight.v1.PullChangesRequest
+	31, // 54: flashlight.v1.DocumentService.AckChanges:input_type -> flashlight.v1.AckChangesRequest
+	7,  // 55: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
+	9,  // 56: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
+	13, // 57: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
+	17, // 58: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
+	24, // 59: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
+	27, // 60: flashlight.v1.DocumentService.Count:output_type -> flashlight.v1.CountResponse
+	30, // 61: flashlight.v1.DocumentService.PullChanges:output_type -> flashlight.v1.PullChangesResponse
+	32, // 62: flashlight.v1.DocumentService.AckChanges:output_type -> flashlight.v1.AckChangesResponse
+	55, // [55:63] is the sub-list for method output_type
+	47, // [47:55] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_v1_document_proto_init() }
@@ -2110,7 +2612,7 @@ func file_flashlight_v1_document_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flashlight_v1_document_proto_rawDesc), len(file_flashlight_v1_document_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   27,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

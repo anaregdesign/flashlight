@@ -51,12 +51,17 @@ type IndexDefinition struct {
 	Collection string       `json:"collection"`
 	Name       string       `json:"name"`
 	Fields     []IndexField `json:"fields"`
+	Async      bool         `json:"async,omitempty"`
+	Count      bool         `json:"count,omitempty"`
 }
 
 // Validate checks the structure of an index definition, including stored definitions.
 func (d IndexDefinition) Validate() error {
 	if err := ValidateIndexName(d.Collection, d.Name); err != nil {
 		return err
+	}
+	if d.Count && !d.Async {
+		return fmt.Errorf("a materialized count requires an asynchronous index: %w", ErrInvalidArgument)
 	}
 	if len(d.Fields) == 0 || len(d.Fields) > MaxIndexFields {
 		return fmt.Errorf("index must have 1 to %d fields: %w", MaxIndexFields, ErrInvalidArgument)
@@ -133,12 +138,13 @@ type QueryRange struct {
 }
 
 type Query struct {
-	Collection  string
-	Index       string
-	EqualPrefix []Scalar
-	NextRange   *QueryRange
-	PageSize    uint32
-	PageToken   string
+	Collection    string
+	Index         string
+	EqualPrefix   []Scalar
+	NextRange     *QueryRange
+	PageSize      uint32
+	PageToken     string
+	AllowEventual bool
 }
 
 func (s *Service) Query(ctx context.Context, query Query, budget *PageBudget) (Page, error) {

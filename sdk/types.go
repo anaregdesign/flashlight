@@ -87,6 +87,9 @@ type Query struct {
 	PageSize    uint32
 	PageToken   string
 	Mask        DocumentMask
+
+	// AllowEventual permits reading an asynchronous index that can lag primary writes.
+	AllowEventual bool
 }
 
 func (query Query) toProto() (*pb.QueryRequest, error) {
@@ -95,13 +98,14 @@ func (query Query) toProto() (*pb.QueryRequest, error) {
 		return nil, err
 	}
 	return &pb.QueryRequest{
-		Collection:  string(query.Collection),
-		Index:       string(query.Index),
-		EqualPrefix: query.EqualPrefix,
-		NextRange:   query.NextRange,
-		PageSize:    query.PageSize,
-		PageToken:   query.PageToken,
-		Mask:        mask,
+		Collection:    string(query.Collection),
+		Index:         string(query.Index),
+		EqualPrefix:   query.EqualPrefix,
+		NextRange:     query.NextRange,
+		PageSize:      query.PageSize,
+		PageToken:     query.PageToken,
+		Mask:          mask,
+		AllowEventual: query.AllowEventual,
 	}, nil
 }
 

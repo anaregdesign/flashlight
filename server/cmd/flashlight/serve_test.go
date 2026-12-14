@@ -258,7 +258,7 @@ func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *
 func testOpener(t *testing.T, closeStore func()) func(context.Context, config.Database, *metrics.Metrics) (database, func(), error) {
 	t.Helper()
 	space := hitchtest.New()
-	if err := hitchstore.Initialize(t.Context(), space, nil); err != nil {
+	if err := hitchstore.Initialize(t.Context(), space, nil, nil); err != nil {
 		t.Fatalf("initialize keyspace: %v", err)
 	}
 	return func(ctx context.Context, _ config.Database, observer *metrics.Metrics) (database, func(), error) {

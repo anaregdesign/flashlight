@@ -39,7 +39,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 		Collection: "private-collection",
 		Name:       "by_status",
 		Fields:     []document.IndexField{{Path: []string{"status"}, Type: document.StringField}},
-	}}); err != nil {
+	}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	store, err := hitchstore.Open(t.Context(), space, telemetry)

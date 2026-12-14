@@ -15,6 +15,9 @@ const (
 
 // Store reads committed records and atomically applies validated operations.
 type Store interface {
+	Count(context.Context, Query) (uint64, error)
+	PullChanges(context.Context, Subscription, bool) (Delivery, error)
+	AckChanges(context.Context, Subscription, []byte) (uint64, error)
 	Get(context.Context, Key) (*Document, error)
 	BatchGet(context.Context, []Key) iter.Seq2[LookupResult, error]
 	List(ctx context.Context, collection, afterID string, page *Page) (resumeAfter string, err error)

@@ -12,6 +12,9 @@ service DocumentService {
   rpc List(ListRequest) returns (ListResponse);
   rpc Query(QueryRequest) returns (QueryResponse);
   rpc Apply(ApplyRequest) returns (ApplyResponse);
+  rpc Count(CountRequest) returns (CountResponse);
+  rpc PullChanges(PullChangesRequest) returns (PullChangesResponse);
+  rpc AckChanges(AckChangesRequest) returns (AckChangesResponse);
 }
 
 message DocumentKey {
@@ -129,6 +132,8 @@ message QueryRequest {
   string page_token = 6;
   // An omitted mask returns all fields. An empty mask returns metadata only.
   DocumentMask mask = 7;
+  // Required when the index is maintained asynchronously.
+  bool allow_eventual = 8;
 }
 
 message Scalar {
@@ -221,3 +226,54 @@ message ApplyResponse {
 
 // Detail on UNAVAILABLE when the server cannot determine whether Apply committed.
 message CommitOutcomeUnknown {}
+
+// Read a materialized, eventually consistent count by complete index tuple.
+message CountRequest {
+  string collection = 1;
+  string index = 2;
+  repeated Scalar tuple = 3;
+}
+
+message CountResponse {
+  uint64 count = 1;
+}
+
+// Each notification represents one primary mutation. A delete carries the
+// last live update time. Deduplicate by event_id, never by update_time.
+message DocumentChange {
+  bytes event_id = 1;
+  uint64 offset = 2;
+  DocumentKey key = 3;
+  google.protobuf.Timestamp update_time = 4;
+  bool deleted = 5;
+}
+
+message PullChangesRequest {
+  // The verified client certificate selects the group.
+  string consumer = 1;
+  uint32 partition = 2;
+  // Set once to require complete history on group creation.
+  bool require_origin = 3;
+}
+
+message PullChangesResponse {
+  repeated DocumentChange changes = 1;
+  // Acknowledge the entire nonempty delivery after durable processing.
+  bytes ack_token = 2;
+  // First unacknowledged, first retained and exclusive end offsets.
+  uint64 next_offset = 3;
+  uint64 oldest_offset = 4;
+  uint64 end_offset = 5;
+  // Stop and reconcile when true. No event was acknowledged or skipped.
+  bool offset_expired = 6;
+}
+
+message AckChangesRequest {
+  string consumer = 1;
+  uint32 partition = 2;
+  bytes ack_token = 3;
+}
+
+message AckChangesResponse {
+  uint64 next_offset = 1;
+}

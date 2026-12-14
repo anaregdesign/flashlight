@@ -44,6 +44,14 @@ const (
 	DocumentServiceQueryProcedure = "/flashlight.v1.DocumentService/Query"
 	// DocumentServiceApplyProcedure is the fully-qualified name of the DocumentService's Apply RPC.
 	DocumentServiceApplyProcedure = "/flashlight.v1.DocumentService/Apply"
+	// DocumentServiceCountProcedure is the fully-qualified name of the DocumentService's Count RPC.
+	DocumentServiceCountProcedure = "/flashlight.v1.DocumentService/Count"
+	// DocumentServicePullChangesProcedure is the fully-qualified name of the DocumentService's
+	// PullChanges RPC.
+	DocumentServicePullChangesProcedure = "/flashlight.v1.DocumentService/PullChanges"
+	// DocumentServiceAckChangesProcedure is the fully-qualified name of the DocumentService's
+	// AckChanges RPC.
+	DocumentServiceAckChangesProcedure = "/flashlight.v1.DocumentService/AckChanges"
 )
 
 // DocumentServiceClient is a client for the flashlight.v1.DocumentService service.
@@ -53,6 +61,9 @@ type DocumentServiceClient interface {
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
+	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
+	PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error)
+	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }
 
 // NewDocumentServiceClient constructs a client for the flashlight.v1.DocumentService service. By
@@ -96,16 +107,37 @@ func NewDocumentServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(documentServiceMethods.ByName("Apply")),
 			connect.WithClientOptions(opts...),
 		),
+		count: connect.NewClient[v1.CountRequest, v1.CountResponse](
+			httpClient,
+			baseURL+DocumentServiceCountProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("Count")),
+			connect.WithClientOptions(opts...),
+		),
+		pullChanges: connect.NewClient[v1.PullChangesRequest, v1.PullChangesResponse](
+			httpClient,
+			baseURL+DocumentServicePullChangesProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("PullChanges")),
+			connect.WithClientOptions(opts...),
+		),
+		ackChanges: connect.NewClient[v1.AckChangesRequest, v1.AckChangesResponse](
+			httpClient,
+			baseURL+DocumentServiceAckChangesProcedure,
+			connect.WithSchema(documentServiceMethods.ByName("AckChanges")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // documentServiceClient implements DocumentServiceClient.
 type documentServiceClient struct {
-	get      *connect.Client[v1.GetRequest, v1.GetResponse]
-	batchGet *connect.Client[v1.BatchGetRequest, v1.BatchGetResponse]
-	list     *connect.Client[v1.ListRequest, v1.ListResponse]
-	query    *connect.Client[v1.QueryRequest, v1.QueryResponse]
-	apply    *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
+	get         *connect.Client[v1.GetRequest, v1.GetResponse]
+	batchGet    *connect.Client[v1.BatchGetRequest, v1.BatchGetResponse]
+	list        *connect.Client[v1.ListRequest, v1.ListResponse]
+	query       *connect.Client[v1.QueryRequest, v1.QueryResponse]
+	apply       *connect.Client[v1.ApplyRequest, v1.ApplyResponse]
+	count       *connect.Client[v1.CountRequest, v1.CountResponse]
+	pullChanges *connect.Client[v1.PullChangesRequest, v1.PullChangesResponse]
+	ackChanges  *connect.Client[v1.AckChangesRequest, v1.AckChangesResponse]
 }
 
 // Get calls flashlight.v1.DocumentService.Get.
@@ -133,6 +165,21 @@ func (c *documentServiceClient) Apply(ctx context.Context, req *connect.Request[
 	return c.apply.CallUnary(ctx, req)
 }
 
+// Count calls flashlight.v1.DocumentService.Count.
+func (c *documentServiceClient) Count(ctx context.Context, req *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error) {
+	return c.count.CallUnary(ctx, req)
+}
+
+// PullChanges calls flashlight.v1.DocumentService.PullChanges.
+func (c *documentServiceClient) PullChanges(ctx context.Context, req *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error) {
+	return c.pullChanges.CallUnary(ctx, req)
+}
+
+// AckChanges calls flashlight.v1.DocumentService.AckChanges.
+func (c *documentServiceClient) AckChanges(ctx context.Context, req *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error) {
+	return c.ackChanges.CallUnary(ctx, req)
+}
+
 // DocumentServiceHandler is an implementation of the flashlight.v1.DocumentService service.
 type DocumentServiceHandler interface {
 	Get(context.Context, *connect.Request[v1.GetRequest]) (*connect.Response[v1.GetResponse], error)
@@ -140,6 +187,9 @@ type DocumentServiceHandler interface {
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	Query(context.Context, *connect.Request[v1.QueryRequest]) (*connect.Response[v1.QueryResponse], error)
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
+	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
+	PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error)
+	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }
 
 // NewDocumentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -179,6 +229,24 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 		connect.WithSchema(documentServiceMethods.ByName("Apply")),
 		connect.WithHandlerOptions(opts...),
 	)
+	documentServiceCountHandler := connect.NewUnaryHandler(
+		DocumentServiceCountProcedure,
+		svc.Count,
+		connect.WithSchema(documentServiceMethods.ByName("Count")),
+		connect.WithHandlerOptions(opts...),
+	)
+	documentServicePullChangesHandler := connect.NewUnaryHandler(
+		DocumentServicePullChangesProcedure,
+		svc.PullChanges,
+		connect.WithSchema(documentServiceMethods.ByName("PullChanges")),
+		connect.WithHandlerOptions(opts...),
+	)
+	documentServiceAckChangesHandler := connect.NewUnaryHandler(
+		DocumentServiceAckChangesProcedure,
+		svc.AckChanges,
+		connect.WithSchema(documentServiceMethods.ByName("AckChanges")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/flashlight.v1.DocumentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DocumentServiceGetProcedure:
@@ -191,6 +259,12 @@ func NewDocumentServiceHandler(svc DocumentServiceHandler, opts ...connect.Handl
 			documentServiceQueryHandler.ServeHTTP(w, r)
 		case DocumentServiceApplyProcedure:
 			documentServiceApplyHandler.ServeHTTP(w, r)
+		case DocumentServiceCountProcedure:
+			documentServiceCountHandler.ServeHTTP(w, r)
+		case DocumentServicePullChangesProcedure:
+			documentServicePullChangesHandler.ServeHTTP(w, r)
+		case DocumentServiceAckChangesProcedure:
+			documentServiceAckChangesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -218,4 +292,16 @@ func (UnimplementedDocumentServiceHandler) Query(context.Context, *connect.Reque
 
 func (UnimplementedDocumentServiceHandler) Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Apply is not implemented"))
+}
+
+func (UnimplementedDocumentServiceHandler) Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.Count is not implemented"))
+}
+
+func (UnimplementedDocumentServiceHandler) PullChanges(context.Context, *connect.Request[v1.PullChangesRequest]) (*connect.Response[v1.PullChangesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.PullChanges is not implemented"))
+}
+
+func (UnimplementedDocumentServiceHandler) AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flashlight.v1.DocumentService.AckChanges is not implemented"))
 }
