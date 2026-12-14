@@ -45,7 +45,7 @@ done
 
 cd -- "$repo"
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
-fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retention_millis":3600000}]'
+fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 fixture_wait_for_uninitialized
 fixture_init '[
   {"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]},
@@ -76,6 +76,9 @@ docker stop --time 10 "$fixture_name-worker" >/dev/null
 check_changes TestLiveBeforeRebuild
 fixture_flashlight --rm --entrypoint /usr/local/bin/flashlight-rebuild "$fixture_image"
 check_changes TestLiveAfterRebuild
+docker start "$fixture_name-worker" >/dev/null
+check_changes TestLiveCatchUp
+docker stop --time 10 "$fixture_name-worker" >/dev/null
 
 if fixture_init '[]' > "$fixture_dir/reinit.log" 2>&1 || ! grep -Fq 'requires an empty Hitch keyspace' "$fixture_dir/reinit.log"; then
     echo 'Initializer did not refuse a populated Keyspace.' >&2

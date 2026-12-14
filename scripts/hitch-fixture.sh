@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared by the live check and benchmark runner. All resources are disposable.
 
-# Hitch Store v0.9.0 beta, multi-platform OCI index.
-fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:91fd847c6c7270fe13748315da82d145c52ac3dc024d743636670c0544687964
+# Hitch Store v0.10.0 beta, multi-platform OCI index.
+fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:fda2f8d376abe45d44854983bdf52b1eaee16db56960300945a1b24ce9eab052
 fixture_seeds=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 fixture_keyspace=flashlight
 # Split orders IDs at m, separate document and index records, then split by_status at m.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -56,6 +57,26 @@ func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscr
 	return m, hitch.Subscription{TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
 }
 
+// A relay append can invalidate the partition revision between Subscribe
+// or Ack and its proposal. Hitch also refreshes routes on stale leaders.
+// Repeat only the same consumer request or the exact same ACK token. This
+// helper must never submit a document mutation or re-run an effect.
+func retryDelivery[T any](ctx context.Context, call func() (T, error)) (T, error) {
+	for attempt := 0; ; attempt++ {
+		value, err := call()
+		code := connect.CodeOf(err)
+		if attempt >= 2 || (code != connect.CodeUnavailable && code != connect.CodeFailedPrecondition) {
+			return value, err
+		}
+		select {
+		case <-ctx.Done():
+			var zero T
+			return zero, ctx.Err()
+		case <-time.After((20 * time.Millisecond) << attempt):
+		}
+	}
+}
+
 func deliveryError(err error) error {
 	switch connect.CodeOf(err) {
 	case connect.CodeAborted:
@@ -76,7 +97,9 @@ func (s *Store) PullChanges(ctx context.Context, sub document.Subscription, orig
 	if origin {
 		start = new(uint64)
 	}
-	d, err := m.Subscribe(ctx, h, start, 32, 128<<10)
+	d, err := retryDelivery(ctx, func() (*hitch.Delivery, error) {
+		return m.Subscribe(ctx, h, start, 32, 128<<10)
+	})
 	if err != nil && !errors.Is(err, hitch.ErrOffsetExpired) {
 		return out, deliveryError(err)
 	}
@@ -121,7 +144,9 @@ func (s *Store) AckChanges(ctx context.Context, sub document.Subscription, token
 	if err != nil {
 		return 0, err
 	}
-	next, err := m.Ack(ctx, h, token)
+	next, err := retryDelivery(ctx, func() (uint64, error) {
+		return m.Ack(ctx, h, token)
+	})
 	if err != nil {
 		return 0, deliveryError(err)
 	}

@@ -6,14 +6,14 @@
 
 Choose the retention policy, Topic, partition count and Groups **before** bootstrapping Hitch. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. Every authorized Group receives notices for every enrolled collection. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
 
-The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.9.0 Stores with the timed policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, and rebuild after a worker stop. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
+The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.10.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
 
 ```sh
-export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retention_millis":3600000}]'
+export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 ```
 
-- **Timed replay on v0.9.0** can lose unacknowledged history when either time or byte retention runs out. In the example, one hour is an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
-- **For retention until ACK**, provision a [protected Topic on Hitch v0.10.0](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/design/messaging.md#protected-delivery) with `"retain_until_ack":true` in place of `"retention_millis":3600000`. Keep `retention_bytes`. This is a separate deployment choice beyond the pinned v0.9.0 test. Every configured Group starts at zero, including one that has never polled. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
+- **Timed replay**, verified separately on [Hitch v0.9.0](https://github.com/anaregdesign/flashlight/pull/88), can lose unacknowledged history when either time or byte retention runs out. To use it, replace `"retain_until_ack":true` with `"retention_millis":3600000`. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
+- **For retention until ACK**, provision a [protected Topic on Hitch v0.10.0](https://github.com/anaregdesign/hitch/blob/v0.10.0/docs/design/messaging.md#protected-delivery) as shown above. Keep `retention_bytes`. Every configured Group starts at zero, including one that has never polled. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
 
 The Store policy is static. Do not change it in place or during restore. Keep the same Keyspace, Topic and partition count in the Flashlight manifest. Store permissions use Hitch coordinator IDs. Client access uses separate [Flashlight mTLS identities](mutual-tls.md).
 
@@ -66,6 +66,8 @@ func consume(ctx context.Context, client *sdk.Client, requireOrigin bool,
 ```
 
 Return success from the handler only after durably recording the effect with the event ID or completing an idempotent operation. Watch handles changes sequentially and acknowledges the entire delivery only after all handlers succeed. Cancellation, handler failure, a gap or an RPC error ends the loop. A lost reply or failed handler can cause redelivery, including events already processed.
+
+Under a transient partition conflict or route change, the Server can repeat an identical pull or ACK up to twice within the request deadline. It preserves the consumer and token. A fenced consumer must reacquire its assignment. The SDK reports any remaining RPC failure to the caller.
 
 For manual control, use `client.PullChanges(ctx, sub)` and `client.AckChanges(ctx, sub, delivery.AckToken)`.
 
