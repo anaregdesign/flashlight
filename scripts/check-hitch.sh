@@ -34,6 +34,15 @@ if [[ -z ${FLASHLIGHT_TEST_IMAGE:-} ]]; then
     docker build --tag "$fixture_image" "$repo" > "$fixture_dir/build.log" 2>&1
 fi
 
+# Verify the worker entrypoints in both local and published images.
+for command in flashlight-project flashlight-rebuild; do
+    if output=$(docker run --rm --entrypoint "/usr/local/bin/$command" "$fixture_image" unexpected 2>&1) ||
+        [[ "$output" != *'accepts no command-line arguments'* ]]; then
+        printf '%s did not reject an unexpected argument: %s\n' "$command" "$output" >&2
+        exit 1
+    fi
+done
+
 cd -- "$repo"
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
 fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retention_millis":3600000}]'
