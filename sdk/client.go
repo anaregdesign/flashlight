@@ -110,6 +110,18 @@ func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
 	return fromProtoPage(response.Msg.GetDocuments(), response.Msg.GetNextPageToken())
 }
 
+// Count reads an eventually consistent materialized count. Supply every
+// scalar of the asynchronous index tuple in the declared order and type.
+func (c *Client) Count(ctx context.Context, collection Collection, index Index, tuple []*pb.Scalar) (uint64, error) {
+	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{
+		Collection: string(collection), Index: string(index), Tuple: tuple,
+	}))
+	if err != nil {
+		return 0, err
+	}
+	return res.Msg.Count, nil
+}
+
 // Apply evaluates all operations against the same committed state and applies
 // their mutations atomically. A CheckOperation guards a document's state
 // without changing it. Apply returns one shared update time for all Put

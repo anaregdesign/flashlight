@@ -127,6 +127,7 @@ func LoadServer(lookup Lookup) (Server, error) {
 			DocumentClientURIs: read(&env, tlsDocumentURIs),
 			MetricsClientURIs:  read(&env, tlsMetricsURIs),
 			ProbeClientURIs:    read(&env, tlsProbeURIs),
+			ChangeGroups:       read(&env, changeGroups),
 			ReadHeaderTimeout:  read(&env, readHeaderTimeout),
 			ReadTimeout:        read(&env, readTimeout),
 			WriteTimeout:       read(&env, writeTimeout),
@@ -143,11 +144,12 @@ func LoadServer(lookup Lookup) (Server, error) {
 	return settings, nil
 }
 
-func LoadInitializer(lookup Lookup) (Database, []document.IndexDefinition, error) {
+func LoadInitializer(lookup Lookup) (Database, []document.IndexDefinition, *document.ChangeFeed, error) {
 	env := environment{lookup: lookup}
 	settings := env.database()
 	definitions := read(&env, indexes)
-	return settings, definitions, env.err
+	feed := read(&env, changes)
+	return settings, definitions, feed, env.err
 }
 
 // LoadProbe reads the settings needed to check Server readiness with mTLS.

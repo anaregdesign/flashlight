@@ -150,7 +150,7 @@ func TestTypedIndexQueryBoundsAndPagination(t *testing.T) {
 		},
 	}
 	space := hitchtest.New()
-	if err := Initialize(ctx, space, []document.IndexDefinition{definition}); err != nil {
+	if err := Initialize(ctx, space, []document.IndexDefinition{definition}, nil); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(ctx, space, nil)

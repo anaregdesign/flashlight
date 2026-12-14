@@ -1,15 +1,31 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/flashlight/server/internal/document"
 )
 
+type ChangeBinding struct {
+	URI   string `json:"uri"`
+	Group string `json:"group"`
+}
+
+type groupKey struct{}
+
+// ChangeGroup is supplied only by the verified client-certificate boundary.
+func ChangeGroup(ctx context.Context) string {
+	group, _ := ctx.Value(groupKey{}).(string)
+	return group
+}
+
 type clientAuth struct {
+	groups   map[string]string
 	document map[string]struct{}
 	metrics  map[string]struct{}
 	probe    map[string]struct{}
@@ -17,7 +33,7 @@ type clientAuth struct {
 
 func loadClientAuth(config Config) (*clientAuth, error) {
 	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 &&
-		len(config.ProbeClientURIs) == 0 {
+		len(config.ProbeClientURIs) == 0 && len(config.ChangeGroups) == 0 {
 		return nil, nil
 	}
 	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
@@ -46,6 +62,13 @@ func loadClientAuth(config Config) (*clientAuth, error) {
 		}
 		*role.set = identities
 	}
+	auth.groups = make(map[string]string)
+	for _, b := range config.ChangeGroups {
+		if _, ok := auth.document[b.URI]; !ok || !document.ValidMessagingName(b.Group) || b.Group == document.ProjectionGroup || auth.groups[b.URI] != "" {
+			return nil, errors.New("each change group requires a unique document client URI and a valid, non-reserved group")
+		}
+		auth.groups[b.URI] = b.Group
+	}
 	return auth, nil
 }
 
@@ -66,7 +89,10 @@ func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if clientIdentityAllowed(r, a.document) {
+		if uri := allowedClientIdentity(r, a.document); uri != "" {
+			if group := a.groups[uri]; group != "" {
+				r = r.WithContext(context.WithValue(r.Context(), groupKey{}, group))
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

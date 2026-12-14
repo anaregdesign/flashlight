@@ -54,11 +54,14 @@ func TestRPCContractMutualTLS(t *testing.T) {
 		t.Fatalf("%s is not a service", service.FullName())
 	}
 	expectations := map[protoreflect.Name]rpcExpectation{
-		"Get":      {status: http.StatusBadRequest, code: "invalid_argument"},
-		"BatchGet": {status: http.StatusOK},
-		"List":     {status: http.StatusBadRequest, code: "invalid_argument"},
-		"Query":    {status: http.StatusBadRequest, code: "invalid_argument"},
-		"Apply":    {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Get":         {status: http.StatusBadRequest, code: "invalid_argument"},
+		"BatchGet":    {status: http.StatusOK},
+		"List":        {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Query":       {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Apply":       {status: http.StatusBadRequest, code: "invalid_argument"},
+		"Count":       {status: http.StatusBadRequest, code: "invalid_argument"},
+		"PullChanges": {status: http.StatusForbidden, code: "permission_denied"},
+		"AckChanges":  {status: http.StatusForbidden, code: "permission_denied"},
 	}
 	wires := []struct {
 		name        string

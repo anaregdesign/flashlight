@@ -8,6 +8,8 @@ To import an unreleased SDK from a separate Go module, add its module and the Fl
 go work init /path/to/consumer /path/to/flashlight/pb /path/to/flashlight/sdk
 ```
 
+The Server image includes all [five commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format). Install or build the SDK against the matching published `pb` module outside the workspace when validating a release.
+
 ## Start the Server with an expiry index
 
 To test a source checkout, build and tag its image locally.
@@ -132,6 +134,10 @@ func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient,
 ```
 
 `Check` leaves the checked document and its timestamps intact. Use a timestamp only with its original key and database history. It increases across deletion and recreation on that key. Different keys may have equal or out-of-order timestamps. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
+
+## Consume document changes
+
+The expiry index above is synchronous. To consume changes or move index maintenance to a worker, [provision a feed](changes.md#provision-the-feed) before initialization of a fresh Keyspace. Use [Watch or manual polling](changes.md#consume-changes) with a Group-bound mTLS certificate. A consumer must tolerate redelivery. For indexes declared asynchronous, see [Query and Count](changes.md#query-and-count). Use a synchronous index when delayed visibility would break expiry processing.
 
 ## Run an optimistic transaction
 

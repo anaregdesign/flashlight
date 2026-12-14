@@ -54,7 +54,7 @@ fixture_start_stores() {
             --env HITCH_STORE_SEEDS="$fixture_seeds" --env HITCH_STORE_BOOTSTRAP=true \
             --env HITCH_CLUSTER_INCARNATION="$incarnation" --env HITCH_STORE_SPLITS="$fixture_splits" \
             --env HITCH_TLS_CA_FILE=/tls/ca.pem --env HITCH_TLS_CERT_FILE=/tls/cert.pem \
-            --env HITCH_TLS_KEY_FILE=/tls/key.pem "$fixture_hitch_image" >/dev/null
+            --env HITCH_TLS_KEY_FILE=/tls/key.pem "$@" "$fixture_hitch_image" >/dev/null
     done
 }
 
@@ -84,8 +84,10 @@ fixture_wait_for_uninitialized() {
 }
 
 fixture_init() {
+    local indexes=$1
+    shift
     fixture_timeout=45s fixture_flashlight --rm --entrypoint /usr/local/bin/flashlight-init \
-        --env FLASHLIGHT_INDEXES="$1" "$fixture_image"
+        --env FLASHLIGHT_INDEXES="$indexes" "$@" "$fixture_image"
 }
 
 fixture_start_server() {

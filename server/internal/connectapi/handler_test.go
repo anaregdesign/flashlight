@@ -26,7 +26,7 @@ import (
 
 func TestConditionalApplyAndReopen(t *testing.T) {
 	space := hitchtest.New()
-	if err := hitchstore.Initialize(t.Context(), space, nil); err != nil {
+	if err := hitchstore.Initialize(t.Context(), space, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	store := openTestStore(t, space)
@@ -484,7 +484,7 @@ func (unknownCommitStore) Apply(context.Context, []document.Operation) (*documen
 func newTestStore(t *testing.T, indexes ...document.IndexDefinition) *hitchstore.Store {
 	t.Helper()
 	space := hitchtest.New()
-	if err := hitchstore.Initialize(t.Context(), space, indexes); err != nil {
+	if err := hitchstore.Initialize(t.Context(), space, indexes, nil); err != nil {
 		t.Fatal(err)
 	}
 	return openTestStore(t, space)

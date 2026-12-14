@@ -1,0 +1,79 @@
+package document
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+)
+
+// ChangeFeed is immutable for a Keyspace. Only the listed collections publish.
+type ChangeFeed struct {
+	Topic       string   `json:"topic"`
+	Partitions  uint32   `json:"partitions"`
+	Collections []string `json:"collections"`
+}
+
+const ProjectionGroup = "flashlight-projections"
+
+var messagingName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$")
+
+func ValidMessagingName(name string) bool { return messagingName.MatchString(name) }
+
+func (f *ChangeFeed) Includes(collection string) bool {
+	return f != nil && slices.Contains(f.Collections, collection)
+}
+
+func (f *ChangeFeed) Validate(defs []IndexDefinition) error {
+	if f != nil {
+		if !ValidMessagingName(f.Topic) || f.Partitions == 0 || f.Partitions > 256 || len(f.Collections) == 0 || len(f.Collections) > 256 {
+			return fmt.Errorf("invalid change topic, partition count or collection list: %w", ErrInvalidArgument)
+		}
+		for i, col := range f.Collections {
+			if !validName(col, MaxCollectionBytes) || slices.Contains(f.Collections[:i], col) {
+				return fmt.Errorf("invalid or repeated change collection: %w", ErrInvalidArgument)
+			}
+		}
+	}
+	for _, d := range defs {
+		if d.Async && !f.Includes(d.Collection) {
+			return fmt.Errorf("asynchronous index %q requires an enrolled collection: %w", d.Name, ErrInvalidArgument)
+		}
+	}
+	return nil
+}
+
+type Subscription struct {
+	Group, Consumer string
+	Partition       uint32
+}
+
+type Change struct {
+	EventID []byte
+	Offset  uint64
+	Key     Key
+	Updated UpdateTime
+	Deleted bool
+}
+
+type Delivery struct {
+	Changes           []Change
+	Token             []byte
+	Next, Oldest, End uint64
+	Expired           bool
+}
+
+func (s *Service) PullChanges(ctx context.Context, sub Subscription, origin bool) (Delivery, error) {
+	return s.store.PullChanges(ctx, sub, origin)
+}
+
+func (s *Service) AckChanges(ctx context.Context, sub Subscription, token []byte) (uint64, error) {
+	return s.store.AckChanges(ctx, sub, token)
+}
+
+func (s *Service) Count(ctx context.Context, q Query) (uint64, error) {
+	if err := ValidateIndexName(q.Collection, q.Index); err != nil {
+		return 0, err
+	}
+	return s.store.Count(ctx, q)
+}

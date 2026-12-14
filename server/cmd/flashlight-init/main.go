@@ -17,7 +17,7 @@ func main() {
 }
 
 func run(ctx context.Context, lookup config.Lookup) error {
-	database, indexes, err := config.LoadInitializer(lookup)
+	database, indexes, feed, err := config.LoadInitializer(lookup)
 	if err != nil {
 		return err
 	}
@@ -26,7 +26,7 @@ func run(ctx context.Context, lookup config.Lookup) error {
 		return err
 	}
 	defer client.Close()
-	if err := hitchstore.Initialize(ctx, space, indexes); err != nil {
+	if err := hitchstore.Initialize(ctx, space, indexes, feed); err != nil {
 		return fmt.Errorf("initialize Flashlight keyspace: %w", err)
 	}
 	return nil

@@ -14,6 +14,9 @@ var documentProcedures = [...]string{
 	pbconnect.DocumentServiceListProcedure,
 	pbconnect.DocumentServiceQueryProcedure,
 	pbconnect.DocumentServiceApplyProcedure,
+	pbconnect.DocumentServiceCountProcedure,
+	pbconnect.DocumentServicePullChangesProcedure,
+	pbconnect.DocumentServiceAckChangesProcedure,
 }
 
 type transportMetrics map[string]transportObservers

@@ -12,7 +12,7 @@ From a source checkout with Go, Docker, Bash, curl, and OpenSSL 1.1.1 or later, 
 scripts/check-hitch.sh
 ```
 
-The script builds Flashlight, creates a private three-Store Hitch cluster, initializes one Keyspace, and exercises reads, writes, indexed queries, and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script builds Flashlight, creates a private three-Store Hitch cluster, initializes one Keyspace, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
 ## API
 
@@ -23,6 +23,9 @@ The script builds Flashlight, creates a private three-Store Hitch cluster, initi
 | `List` | Read one page of a collection in ID order. |
 | `Query` | Read one page of matching documents in secondary index order. See [indexed queries](docs/query.md). |
 | `Apply` | Evaluate preconditions and commit `Put` and `Delete` operations atomically. |
+| `Count` | Read an eventually consistent materialized count for one complete index tuple. |
+| `PullChanges` | Poll one partition of the change feed for the Group assigned to the caller's mTLS identity. |
+| `AckChanges` | Advance that Group after processing an entire delivery. |
 
 `Get`, `BatchGet`, `List`, and `Query` accept an optional field mask. Omit it to read all fields or supply an empty mask to read only the key and timestamps.
 
@@ -74,13 +77,17 @@ func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Docume
 
 The SDK converts JSON to typed values and uses binary Protobuf by default. Reads return typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`. [JSON writes, batches, and transactions](docs/service-client-release.md#write-and-patch-with-json)
 
+## Changes and asynchronous indexes
+
+Indexes are synchronous by default. At initialization, enroll selected collections in a change feed to consume key notifications with `client.Watch` or maintain asynchronous indexes with `flashlight-project`. Asynchronous Query requires `AllowEventual: true`. Count and asynchronous Query can both lag primary writes. See [setup, Go examples and gap recovery](docs/changes.md) before choosing a retention policy. The pinned Hitch v0.9.0 replay policy can expire unacknowledged events.
+
 ## Parallel writes and upgrades
 
 Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use the Hitch v0.9.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 2. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
+Use the Hitch v0.9.0 beta on fresh Store volumes (format 8). For a new database, initialize a dedicated Keyspace with Flashlight manifest version 3. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
 
 ## Recover from an uncertain commit
 
@@ -88,9 +95,9 @@ A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can
 
 ## Administration
 
-Initialize a dedicated, empty Keyspace with `flashlight-init`; any indexes are declared at that point. Flashlight does not provide Admin RPCs, online index rebuilds, a local backup format, or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
+Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
 
-`/readyz` combines the latest authenticated Hitch manifest check and drain state. It is not an all-shard health check. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
+`/readyz` combines the latest authenticated Hitch manifest check and drain state. It does not verify all shards or projection progress. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
 
 ## Prometheus metrics
 
@@ -119,7 +126,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 ## Go module releases
 
-Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release.
+Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [five commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
@@ -128,7 +135,7 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 | Directory | Responsibility |
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
-| [`sdk/`](sdk) | Go client for typed reads and queries, JSON writes and patches, atomic batches, and optimistic transactions. |
+| [`sdk/`](sdk) | Go client for typed reads and queries, JSON writes and patches, atomic batches, optimistic transactions, change consumption and materialized counts. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Hitch SDK storage adapter. |
 
 `pb` is the shared API contract. Both client and server code can use it without depending on each other. The root workspace includes all three modules for local development.

@@ -131,6 +131,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 		case document.Delete:
 			if current != nil {
 				request.Mutations = append(request.Mutations, hitch.PutMutation(keys[i], deletionMarker(rows[i].last)))
+				s.publish(request, op.Key, keys[i], rows[i].last, true)
 				if err := s.updateIndexes(request, op.Key, previous, nil, nil); err != nil {
 					return nil, nil, err
 				}
@@ -155,6 +156,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 				return nil, nil, err
 			}
 			request.Mutations = append(request.Mutations, hitch.PutMutation(keys[i], value))
+			s.publish(request, op.Key, keys[i], *stamp, false)
 			if err := s.updateIndexes(request, op.Key, previous, body, value); err != nil {
 				return nil, nil, err
 			}
@@ -168,6 +170,13 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 
 func (s *Store) updateIndexes(request *kv.ApplyRequest, key document.Key, oldBody, newBody *pb.MapValue, value []byte) error {
 	for _, idx := range s.indexes[key.Collection] {
+		if idx.definition.Async {
+			// Reject values the projection worker could never encode before committing.
+			if _, err := idx.entryKey(newBody, key.ID); err != nil {
+				return err
+			}
+			continue
+		}
 		oldKey, err := idx.entryKey(oldBody, key.ID)
 		if err != nil {
 			return fmt.Errorf("invalid previous index entry: %v", err)

@@ -1,10 +1,10 @@
 # Configuration
 
-`flashlight`, `flashlight-init`, and `flashlight-probe` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default; override the entrypoint to initialize or probe. Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Flashlight needs no data volume.
+`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Flashlight needs no data volume.
 
 ## Hitch connection
 
-Provision three seed Stores using the [Hitch v0.9.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.9.0/docs/configuration.md#store). Both `flashlight-init` and `flashlight` use the public Hitch Go SDK `v0.7.0` over mTLS. Make every advertised Store origin reachable from both commands, including from within their containers.
+Provision three seed Stores using the [Hitch v0.9.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.9.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project` and `flashlight-rebuild` use the public Hitch Go SDK `v0.7.0` over mTLS. Make every advertised Store origin reachable from all four commands, including from within their containers.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -14,9 +14,21 @@ Provision three seed Stores using the [Hitch v0.9.0 configuration](https://githu
 | `FLASHLIGHT_HITCH_CERT_FILE` | Required | PEM chain for the outbound Hitch coordinator client certificate (`hitch://coordinator/<name>` URI SAN). |
 | `FLASHLIGHT_HITCH_KEY_FILE` | Required | PEM private key for the coordinator certificate. |
 | `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | `10s` | Time budget per Hitch SDK operation, also bounded by its caller context. |
-| `FLASHLIGHT_INDEXES` | `[]` | Initializer only. JSON array of index definitions with `collection`, `name`, and `fields`, whose entries have `path` (an array of field names) and `type` (a scalar type name). |
+| `FLASHLIGHT_INDEXES` | `[]` | Initializer only. JSON array of index definitions with `collection`, `name`, and `fields`, whose entries have `path` (an array of field names) and `type` (a scalar type name). Optional booleans `async` and `count` default to false. Count requires an asynchronous index. |
+| `FLASHLIGHT_CHANGES` | Unset | Initializer only. JSON object containing a `topic` name, `partitions` (1–256) and `collections` (1–256 distinct collection names). Enroll every asynchronously indexed collection. |
 
-Use the initializer only on a new, empty Keyspace. The Server reads the immutable manifest; setting `FLASHLIGHT_INDEXES` in its environment does not alter the catalog. See [index definitions](query.md#declare-indexes-at-initialization). The Hitch client loads its credentials at startup. They are separate from the reloadable inbound listener credentials.
+Use the initializer only on a new, empty Keyspace. The Server and workers read the immutable manifest. Neither initializer setting can change an existing Keyspace. See [index definitions](query.md#declare-indexes-at-initialization). The Hitch client loads its credentials at startup. They are separate from the reloadable inbound listener credentials.
+
+## Projection worker
+
+Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistently on every Store before bootstrap. Topic, Group and consumer names use `[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}`. Run one `flashlight-project` per partition. The worker uses the reserved Group `flashlight-projections`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_PROJECTION_PARTITION` | Required | Worker only. Zero-based partition (0–255) below the manifest partition count. |
+| `FLASHLIGHT_PROJECTION_CONSUMER` | Required | Worker only. Unique consumer name for this worker. |
+
+`flashlight-rebuild` needs only the Hitch connection settings. It sweeps all asynchronously indexed collections. See [gap recovery](changes.md#recover-after-a-gap).
 
 ## Listener and TLS
 
@@ -27,6 +39,7 @@ Use the initializer only on a new, empty Keyspace. The Server reads the immutabl
 | `FLASHLIGHT_TLS_KEY_FILE` | Unset | PEM server private key. Set with the server certificate. |
 | `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Unset | PEM bundle of trusted client issuers. Set with the server certificate, key, and a nonempty Document URI list to enable mTLS. |
 | `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | `[]` | JSON array of exact certificate URI SANs authorized for the Document API. |
+| `FLASHLIGHT_TLS_CHANGE_GROUPS` | `[]` | JSON array of `{"uri":"spiffe://example.internal/services/auth","group":"external"}` bindings. Requires mTLS and an allowlisted Document URI per entry. At most one Group per URI. The projection Group is reserved. |
 | `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | `[]` | JSON array of exact URI SANs authorized for `/metrics`. An empty list denies scraping in mTLS mode. |
 | `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | `[]` | JSON array of exact URI SANs authorized only for `/readyz` and `/livez`. |
 
@@ -56,4 +69,4 @@ Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` ins
 | `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | `32` | Maximum concurrent admitted Document requests per process. |
 | `FLASHLIGHT_HTTP_MAX_HEADER_BYTES` | `1048576` | Request-line and header limit in bytes. |
 
-Use positive Go duration strings such as `750ms` or `15s`, and positive decimal integers for counts. HTTP settings apply only to the Server. Request and storage limits are specified in the [database design](database-design.md).
+Use positive Go duration strings such as `750ms` or `15s`, and positive decimal integers for counts. HTTP settings apply only to the Server. All eight unary Document RPCs, including Count, PullChanges and AckChanges, share the admission limit and request deadline. Watch polls through ordinary RPCs. The standalone worker and rebuild commands connect directly to Hitch. Request and storage limits are specified in the [database design](database-design.md).

@@ -33,11 +33,12 @@ func fromQuery(msg *pb.QueryRequest) (document.Query, error) {
 		return document.Query{}, document.ErrInvalidArgument
 	}
 	query := document.Query{
-		Collection:  msg.GetCollection(),
-		Index:       msg.GetIndex(),
-		EqualPrefix: make([]document.Scalar, len(msg.GetEqualPrefix())),
-		PageSize:    msg.GetPageSize(),
-		PageToken:   msg.GetPageToken(),
+		Collection:    msg.GetCollection(),
+		Index:         msg.GetIndex(),
+		EqualPrefix:   make([]document.Scalar, len(msg.GetEqualPrefix())),
+		AllowEventual: msg.GetAllowEventual(),
+		PageSize:      msg.GetPageSize(),
+		PageToken:     msg.GetPageToken(),
 	}
 	for i, value := range msg.GetEqualPrefix() {
 		scalar, err := fromScalar(value)

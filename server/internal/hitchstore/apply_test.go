@@ -23,7 +23,7 @@ func indexedFixture(t *testing.T, count int) (*hitchtest.Space, *Store) {
 			Fields: []document.IndexField{{Path: []string{"status"}, Type: document.StringField}}}
 	}
 	space := hitchtest.New()
-	if err := Initialize(t.Context(), space, defs); err != nil {
+	if err := Initialize(t.Context(), space, defs, nil); err != nil {
 		t.Fatal(err)
 	}
 	return space, openFixture(t, space)

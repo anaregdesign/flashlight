@@ -21,6 +21,7 @@ type Config struct {
 	DocumentClientURIs []string
 	MetricsClientURIs  []string
 	ProbeClientURIs    []string
+	ChangeGroups       []ChangeBinding
 
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration

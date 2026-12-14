@@ -9,6 +9,8 @@ Flashlight participates in two distinct TLS connections. Use separate certificat
 
 Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.9.0/docs/configuration.md#store).
 
+PullChanges and AckChanges also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Use distinct outbound Hitch coordinator credentials and authorize the matching coordinator ID for the Topic's required roles. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
+
 ## Local development
 
 For an automated disposable setup with both mTLS connections, run `scripts/check-hitch.sh` from the repository root. To use a development Hitch cluster you already provisioned, export its [connection variables](configuration.md#hitch-connection) from the host and reserve a fresh Keyspace. The following creates only the inbound Flashlight certificates. Do not reuse the development CA or credentials outside this environment.
@@ -85,7 +87,7 @@ Mount inbound server, client trust, probe, and outbound Hitch material separatel
 
 For Kubernetes, use short-lived certificates from a restricted issuer, such as cert-manager with `privateKey.rotationPolicy: Always`. Create the inbound server certificate for the Service DNS name and the IP or name used by the local probe. Issue client certificates with `client auth` and the approved URI SAN. Restrict Secret access, enable encryption at rest, and allow connections only from intended callers and to the advertised Hitch origins. End-to-end mTLS preserves the caller identity; a terminating proxy that opens a new connection supplies its own identity.
 
-Run `flashlight-init` as a one-time Job with the Hitch settings and optional `FLASHLIGHT_INDEXES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. The Deployment needs no PVC. Use the same Keyspace and separate credential mounts. With the four [probe variables](configuration.md#https-readiness-probe) set in the container, configure:
+Run `flashlight-init` as a one-time Job with the Hitch settings and optional `FLASHLIGHT_INDEXES` and `FLASHLIGHT_CHANGES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. For asynchronous indexes, run [separate workers](changes.md#initialize-and-run) with outbound Hitch credentials. The Deployment needs no PVC. Use the same Keyspace and separate credential mounts. With the four [probe variables](configuration.md#https-readiness-probe) set in the container, configure:
 
 ```yaml
 startupProbe:
