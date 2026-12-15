@@ -39,7 +39,7 @@ function productMap(copy) {
           <path d="M48 65L37 76 48 87M77 65l11 11-11 11M68 58L57 94"/>
         </g>
         <text x="245" y="56" font-size="25" fill="#edf3ff">${t.app}</text>
-        <text x="245" y="92" fill="#c2ceea" font-size="21" font-family="ui-monospace,monospace" font-weight="500">items / 042</text>
+        <text x="245" y="92" fill="#c2ceea" font-size="21" font-weight="500">${overview[current].caption}</text>
       </g>
       ${wire("M310 142V207",blue)}
       <path d="M302 196l8 11 8-11" stroke="${blue}" stroke-width="2.5" fill="none"/>

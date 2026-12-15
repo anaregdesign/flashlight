@@ -41,14 +41,19 @@
 #document-demo .doc-marker { font-size:14px; color:var(--accent); margin-bottom:12px; line-height:1.55 }
 #document-demo .doc-marker[data-state="conflict"] { color:#ffb788 }
 #document-demo .doc-marker code { color:var(--muted); font-size:12px }
-#document-demo .doc-fields dl { margin:0 }
-#document-demo .doc-fields dl div { display:grid; grid-template-columns:32% 1fr; gap:12px; padding:10px 0; align-items:baseline; border-top:1px solid var(--line) }
-#document-demo .doc-fields dt { color:#e4e5fa; font-size:14px; line-height:1.45; display:flex; flex-wrap:wrap; align-items:baseline; gap:1px 9px }
-#document-demo .doc-fields dt code { color:var(--muted); font-size:12px }
-#document-demo .doc-fields dt:lang(en) code { color:#e4e5fa; font-size:14px }
-#document-demo .doc-fields dd { margin:0; color:#f0f0ff; font-size:16px; line-height:1.5 }
-#document-demo .doc-fields del { color:var(--muted) }
-#document-demo .doc-fields strong { font-size:1.1em; color:var(--accent) }
+#document-demo .doc-marker b { float:right; font:600 13px/1.6 ui-monospace,monospace }
+.task-json { container-type:inline-size; margin:0; white-space:pre-wrap; overflow-wrap:anywhere }
+.task-json code { display:block; color:#d7dbf7; font:500 clamp(13px,3.4cqw,16px)/1.95 ui-monospace,SFMono-Regular,Consolas,monospace }
+.json-key { color:#85defc }
+.json-value { color:#b3f5cf }
+.json-line { display:inline-block; position:relative; width:100%; vertical-align:top }
+.json-line.changed { background:#79f2ff14; box-shadow:inset 2px 0 #76f5ff; border-radius:2px }
+.json-line.changed .json-value { font-weight:730; color:#fff }
+@container (min-width:430px) {
+  .json-line { padding-right:115px }
+  .json-line:after { content:attr(data-label); position:absolute; right:0; top:0; color:#bcc1dd; user-select:none; font:400 13px/2.35 system-ui,sans-serif }
+}
+#demo #json { border-top:0; margin-top:0 }
 #document-demo .doc-columns,#document-demo .doc-result { display:grid; grid-template-columns:3ch 1fr minmax(84px,22%) minmax(114px,26%); gap:12px; align-items:center; padding:10px; font-size:14px; border-bottom:1px solid var(--line) }
 #document-demo .doc-columns { margin-top:8px; color:var(--muted) }
 #document-demo .doc-columns span { font-size:13px }
@@ -83,7 +88,4 @@
   #document-demo .doc-fields,#document-demo .doc-list { padding:14px }
   #document-demo .doc-feedback p { font-size:14px }
   #document-demo .doc-trace span { font-size:12px }
-  #document-demo .doc-fields dl div { grid-template-columns:minmax(91px,34%) 1fr; gap:8px; padding:10px 0 }
-  #document-demo .doc-fields dt { font-size:13px }
-  #document-demo .doc-fields dd { font-size:14px }
 }

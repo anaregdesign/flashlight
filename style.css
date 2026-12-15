@@ -79,7 +79,15 @@ h1 span { background:linear-gradient(103deg,#53eeff 4%,#97a1ff 48%,#e582ff 84%,#
 .chapter-head { margin-bottom:32px; max-width:56em; overflow-wrap:anywhere }
 .chapter-head p,.projects p { font-size:17px; line-height:1.8; color:#c9cbdf; text-wrap:pretty }
 .walkthrough { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:6% }
-#architecture .chapter-head { margin-bottom:16px }
+.task-example { border:1px solid #8fbaff50; margin-bottom:22px; border-radius:15px; overflow:hidden; background:#0d1024 }
+.task-example pre { margin:12px 0; padding-inline:16px }
+.json-bar { display:flex; align-items:center; gap:10px; padding:10px 18px; color:var(--tone); background:#8fbaff0c; border-bottom:1px solid var(--line) }
+.json-bar svg { width:20px }
+.json-bar span { margin-left:auto; font:600 13px ui-monospace,monospace }
+#architecture .modes { justify-content:flex-start; margin-bottom:18px }
+#architecture .route-art { width:100%; margin-block:0 }
+#architecture .walkthrough { align-items:start }
+#architecture-demo { position:sticky; top:calc(var(--head) + 32px) }
 #steps { min-height:10em }
 .explanation { margin:0; border:0; border-top:1px solid var(--line); padding:0; scroll-margin-top:12px }
 .explanation:last-child { border-bottom:1px solid var(--line) }
@@ -321,6 +329,7 @@ nav a:last-child { color:var(--tone); font-weight:650 }
   .roles span { font-size:14px }
 }
 @media (max-width:1000px) {
+  #architecture-demo { position:static }
   .hero { grid-template-columns:100%; padding:48px 0 86px; gap:25px; justify-items:center; max-width:650px }
   .lead { text-align:center; width:100% }
   .lead .eyebrow,.lead .buttons { justify-content:center }

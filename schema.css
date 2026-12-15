@@ -20,12 +20,10 @@
   max-width:850px;
   margin:auto;
 }
-#schema .schema-origin span,#schema .schema-origin dt,#schema .schema-label { color:#bec7df; font-size:13px; line-height:1.5 }
+#schema .schema-origin span,#schema .schema-label { color:#bec7df; font-size:13px; line-height:1.5 }
 #schema .schema-origin code { display:block; margin-top:4px; font-size:16px; white-space:nowrap }
-#schema dl { display:flex; flex-wrap:wrap; margin:0; gap:8px 4cqw }
-#schema dt { font-family:ui-monospace,monospace }
-#schema dd { margin:4px 0 0; font-size:17px; font-weight:620; font-variant-numeric:tabular-nums }
 #schema .buttons { margin:0 }
+#schema .schema-patch b { color:#b3f5cf }
 #schema .schema-link { display:block; width:100%; height:38px; stroke:#8bc4ff93; fill:none }
 #schema .schema-link path { vector-effect:non-scaling-stroke; stroke-width:1.5 }
 #schema-lists { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3cqw }
@@ -69,8 +67,7 @@
 }
 @container (max-width:580px) {
   #schema .schema-origin { flex-direction:column; text-align:center; align-items:stretch; gap:14px }
-  #schema dl { justify-content:center; gap:10px 6cqw }
-  #schema dd,#schema .schema-origin code { font-size:15px }
+  #schema .schema-origin code { font-size:clamp(12px,5cqw,15px) }
   #schema .buttons { justify-content:center }
   #schema .schema-pair { padding:10px 8px; gap:8px }
   #schema p[role="status"] { text-align:left; font-size:15px }

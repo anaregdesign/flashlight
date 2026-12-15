@@ -109,12 +109,22 @@ function pubDemo() {
     ${status(t.mStatus[sent?1+ack.filter(Boolean).length:0])}`;
 }
 const demos = [null,raftDemo,diskDemo,parityDemo,pubDemo];
-function routeDemo() {
+function routeControls() {
   const mode=state.layers?2:Number(state.read);
-  const buttons=[t.write,t.read,overview[current].stack].map((label,i)=>
+  const ui=overview[current];
+  const buttons=[ui.save,ui.open,ui.stack].map((label,i)=>
     `<button data-act="route${i}" aria-pressed="${mode===i}">${label}</button>`).join("");
-  return `<div class="buttons modes" role="group" aria-label="${t.route}">${buttons}</div>
-    <div class="route-art">${state.layers?drawStack(t):topology(t,state.read)}</div>`;
+  return `<div class="buttons modes" role="group" aria-label="${t.route}">${buttons}</div>`;
+}
+function routeDemo() {
+  return state.layers?drawStack(t):topology(t,state.read);
+}
+function taskExample() {
+  const task=sampleDocuments(false).find(row=>row.id==="042");
+  return `<div class="task-example">
+    <div class="json-bar">${icon(0)}<code>ID ${task.id}</code><span>JSON</span></div>
+    ${taskJSON(task)}
+  </div>`;
 }
 function routeText() {
   const steps=state.layers?overview[current].roles:state.read?t.readSteps:t.writeSteps;
@@ -128,13 +138,21 @@ function chapterHead(n,title,intro) {
   return `<div class="chapter-head">${eyebrow(n)}<h2>${title}</h2>${intro?`<p>${intro}</p>`:""}</div>`;
 }
 function architecture() {
-  return `<section id="architecture" class="chapter walkthrough" style="--tone:${colors[5]}">
-    <div class="prose">
-      ${chapterHead(2,t.aTitle,t.aIntro)}
-      <ol id="steps" aria-live="polite">${routeText()}</ol>
-      <p>${t.aNote}</p><a class="source" href="#wal">${walCopy[current].title} ↓</a>
+  const ui=overview[current];
+  return `<section id="architecture" class="chapter" style="--tone:${colors[5]}">
+    ${chapterHead(2,t.aTitle,t.aIntro)}
+    <div class="walkthrough">
+      <div class="prose">
+        ${taskExample()}
+        ${routeControls()}
+        <ol id="steps" aria-live="polite">${routeText()}</ol>
+        <p>${t.aNote}</p>
+        <details id="communication"><summary>${ui.how}</summary>
+          <p>${ui.network}</p><a class="source" href="#wal">${walCopy[current].title} ↓</a>
+        </details>
+      </div>
+      <div id="architecture-demo" class="route-art">${routeDemo()}</div>
     </div>
-    <div id="architecture-demo">${routeDemo()}</div>
   </section>`;
 }
 function projectChoice(copy) {
@@ -279,6 +297,9 @@ function render() {
     $("article").innerHTML=architecture()
       +`<section id="demo" class="chapter">${chapterHead(3,copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
         <details class="prose" id="identity"><summary>${copy.identity}</summary><p>${copy.idBody}</p></details>
+        <details class="prose" id="json"><summary>${copy.jsonTitle}</summary><p>${copy.jsonBody}</p>
+          <a href="${repository}flashlight/blob/main/docs/service-client-release.md#write-and-patch-with-json">Go SDK · ${t.more} ${arrow}</a>
+        </details>
       </section>`
       +indexSection()+schemaSection()+internals(copy)+projectChoice(copy)+directory(ui);
     for(const id of opened) document.getElementById(id).open=true;
@@ -324,7 +345,11 @@ document.addEventListener("click",event=>{
   if(i===undefined) return;
   const panel=$("#"+ids[i]+"-demo");
   panel.innerHTML=i===5?routeDemo():demos[i]();
-  if(i===5) $("#steps").innerHTML=routeText();
+  if(i===5) {
+    btn.parentElement.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));
+    $("#steps").innerHTML=routeText();
+    return;
+  }
   const next=panel.querySelector(`[data-act="${key}"]:enabled`)||panel.querySelector("button:enabled");
   next?.focus({preventScroll:true});
 });

@@ -2,76 +2,76 @@
 
 const schemaCopy = {
   ja: {
-    title:"1件のデータは、保存するとどう並ぶ？",
-    intro:"5件のうち、アキさんが担当する3件だけを見てみましょう。アプリで扱う Atlas は1件ですが、Flashlight は ID 順の一覧にも、担当者と日付で探す索引にも、同じドキュメントを丸ごと保存します。",
-    app:"アプリで見る1件", primary:"ID 順", index:"担当者 → 日付 → ID 順",
-    key:"並びを決めるキー", value:"保存する内容（抜粋）",
-    change:"6月3日に変更", undo:"5月3日に戻す",
-    before:"042 は ID 順では 018 の後、日付順では 018 の前です。日付を変更してみましょう。",
-    after:"Atlas の日付が6月3日に変わりました。ID 順の位置はそのままで、索引では 018 の後に移りました。アキさんの5月分を探すと、見つかるのは 018 だけです。",
-    more:"物理スキーマとは？",
-    detail:"ここでは、Flashlight が Hitch に保存するキーと値の組み立て方を指します。下の例はキーを簡略化したものです。先頭の 01 は元のドキュメント、03 は索引の行を表します。",
-    commit:"この例の同期索引では、元の行の更新、古い索引行の削除、新しい索引行の追加を一度に確定します。各行の値には、説明や作成・更新時刻も含まれます。"
+    title:"タスクの期限を変えると、検索結果はどう変わる？",
+    intro:"アキさんが担当する3件のタスクのうち、「Atlas」（ID 042）の期限を延ばしてみましょう。アプリでは1件のタスクですが、Flashlight は ID で探すための一覧と、担当者と期限で探すためのインデックスの両方に同じ内容を保存しています。",
+    app:"アプリのタスク", primary:"ID 順の一覧", index:"担当者ごとの期限順",
+    key:"並びを決める情報", value:"タスクの内容（抜粋）",
+    change:"期限を6月3日に延ばす", undo:"期限を5月3日に戻す",
+    before:"期限が5月のタスクは、3日までの「Atlas」と19日までの「Luna」です。期限を変えると、どちらの一覧で順番が変わるでしょうか？",
+    after:"「Atlas」の期限を6月3日に延ばすと、ID 順では位置が変わらず、期限順では「Luna」の後に移ります。期限が5月のタスクは「Luna」だけになります。",
+    more:"保存の仕方を決める「物理スキーマ」とは？",
+    detail:"Flashlight がタスクの情報を Hitch に保存するとき、何を目印（キー）にして、どんな内容（値）を記録するかを決めたものです。下の簡略図では、先頭の 01 は元のタスク、03 はインデックスのコピーを示します。",
+    commit:"この例では、元のタスクの更新、古い期限のコピーの削除、新しい期限のコピーの追加をまとめて確定します。こうして、どちらの一覧でも同じ期限が見られます。どちらにも説明や作成・更新時刻を含むすべての情報が入ります。"
   },
   en: {
-    title:"How does one document fit into two lists?",
-    intro:"Of the five documents, let’s look at the three that belong to Aki. The app sees one Atlas document. Flashlight keeps a full copy in the list ordered by ID and another in the index by owner and date.",
-    app:"In the app", primary:"By ID", index:"By owner, date and ID",
-    key:"Sorting key", value:"Stored document (excerpt)",
-    change:"Move to June 3", undo:"Return to May 3",
-    before:"042 follows 018 by ID but comes first by date. Try changing the date.",
-    after:"Atlas now shows June 3. Its position by ID stays the same, but it moves after 018 in the index. A search for Aki’s May documents now returns only 018.",
+    title:"What if a task’s deadline changes?",
+    intro:"Aki has three tasks. Try extending the deadline for Atlas (ID 042). The app shows one task, but Flashlight stores its full details in two places. One list lets the app look up a task by ID. The other is an index for finding tasks by person and due date.",
+    app:"Task in the app", primary:"List by ID", index:"By person, then due date",
+    key:"What sets the order", value:"Task details (excerpt)",
+    change:"Extend deadline to June 3", undo:"Restore May 3 deadline",
+    before:"Two tasks are due in May. Atlas is due May 3 and Luna is due May 19. Which list will change order if you extend the deadline for Atlas?",
+    after:"Atlas is due June 3. It keeps its place by ID but moves after Luna in the index. Only Luna is still due in May.",
     more:"What is a physical schema?",
-    detail:"Here, it’s the set of rules Flashlight uses to store documents in Hitch as key-value pairs. In the simplified keys below, 01 at the start marks the original document and 03 marks an index entry.",
-    commit:"With this synchronous index, updating the original row, removing the old index entry and writing the new one all commit together. Each value includes the full document, even its description and timestamps."
+    detail:"The schema defines how Flashlight stores each task in Hitch, including the key used to find it and the value holding its details. The simplified keys below start with 01 for the original task and 03 for its copy in the index.",
+    commit:"In this example, Flashlight updates the task, removes the old index entry and adds the new one in a single transaction. Both lists show the same deadline. Both include the full document, including its description and timestamps."
   },
   es: {
-    title:"¿Cómo aparece un documento en dos listas?",
-    intro:"De los cinco documentos, veamos solo los tres a cargo de Aki. La aplicación ve un solo documento llamado Atlas. Flashlight guarda una copia completa en la lista por ID y otra en el índice por responsable y fecha.",
-    app:"En la aplicación", primary:"Por ID", index:"Por responsable, fecha e ID",
-    key:"Clave de ordenación", value:"Documento (extracto)",
-    change:"Cambiar al 3 de junio", undo:"Volver al 3 de mayo",
-    before:"Por ID, 042 va después de 018. Por fecha, va antes. Prueba a cambiar la fecha.",
-    after:"Atlas ahora tiene fecha del 3 de junio. Conserva su posición por ID, pero en el índice pasa detrás de 018. Si buscas los documentos de mayo a cargo de Aki, solo aparece 018.",
+    title:"¿Qué pasa si cambia el plazo de una tarea?",
+    intro:"Aki tiene tres tareas. Prueba a ampliar el plazo de Atlas (ID 042). La aplicación muestra una sola tarea, pero Flashlight guarda todos sus datos en dos lugares. Una lista permite buscar por ID. La otra es un índice para buscar por responsable y fecha límite.",
+    app:"Tarea en la aplicación", primary:"Lista por ID", index:"Por responsable y fecha límite",
+    key:"Criterio de orden", value:"Datos de la tarea (extracto)",
+    change:"Ampliar el plazo al 3 de junio", undo:"Volver al 3 de mayo",
+    before:"Dos tareas vencen en mayo. Atlas vence el día 3 y Luna el 19. ¿En qué lista cambiará el orden si amplías el plazo de Atlas?",
+    after:"Atlas vence el 3 de junio. Conserva su posición por ID, pero en el índice pasa detrás de Luna. Solo Luna sigue venciendo en mayo.",
     more:"¿Qué es un esquema físico?",
-    detail:"Aquí el esquema define cómo guarda Flashlight los documentos en Hitch como pares de clave y valor. En estas claves simplificadas, el prefijo 01 identifica el documento original y el 03, una entrada del índice.",
-    commit:"Con este índice síncrono se confirman a la vez la actualización del original, la eliminación de la entrada antigua y la creación de la nueva. Cada valor incluye el documento completo, con su descripción y sus marcas de tiempo."
+    detail:"El esquema define cómo guarda Flashlight cada tarea en Hitch, con una clave para buscarla y un valor con sus datos. En estas claves simplificadas, el prefijo 01 identifica la tarea original y el 03, su copia en el índice.",
+    commit:"En este ejemplo, Flashlight actualiza la tarea, elimina la entrada antigua del índice y añade la nueva en una sola operación. Ambas listas muestran el mismo plazo e incluyen el documento completo, con su descripción y sus marcas de tiempo."
   },
   ko: {
-    title:"문서 하나를 저장하면 어떤 순서로 보일까요?",
-    intro:"문서 다섯 개 중 아키가 담당하는 세 개만 살펴볼게요. 앱에서 보는 Atlas 문서는 하나예요. Flashlight는 ID 순으로 정렬한 목록과 담당자와 날짜로 찾는 색인에 각각 문서 전체를 저장해요.",
-    app:"앱에서 보는 문서", primary:"ID 순", index:"담당자 → 날짜 → ID 순",
-    key:"정렬 기준 키", value:"저장된 문서 일부",
-    change:"6월 3일로 변경", undo:"5월 3일로 되돌리기",
-    before:"ID 순으로는 042가 018 뒤에 오지만 날짜순으로는 먼저 와요. 날짜를 바꿔 보세요.",
-    after:"Atlas의 날짜가 6월 3일로 바뀌었어요. ID 순서는 그대로지만 색인에서는 018 뒤로 옮겨 갔어요. 이제 아키가 담당하는 5월 문서를 검색하면 018만 나와요.",
+    title:"작업 기한을 바꾸면 검색 결과가 어떻게 달라질까요?",
+    intro:"아키가 맡은 작업 세 건 중 Atlas(ID 042)의 기한을 연장해 보세요. 앱에는 작업 하나로 보이지만 Flashlight는 ID로 찾는 목록과 담당자와 기한으로 찾는 색인에 각각 작업 내용 전체를 저장해요.",
+    app:"앱에서 보는 작업", primary:"ID 순 목록", index:"담당자별 기한 순",
+    key:"정렬 기준", value:"작업 내용 일부",
+    change:"기한을 6월 3일로 연장", undo:"기한을 5월 3일로 복원",
+    before:"기한이 5월인 작업은 3일까지인 Atlas와 19일까지인 Luna예요. Atlas의 기한을 연장하면 어느 목록에서 순서가 바뀔까요?",
+    after:"Atlas의 기한이 6월 3일로 바뀌었어요. ID 순서는 그대로지만 색인에서는 Luna 뒤로 옮겨 갔어요. 이제 기한이 5월인 작업은 Luna뿐이에요.",
     more:"물리 스키마란 무엇일까요?",
-    detail:"여기서는 Flashlight가 문서를 키와 값의 쌍으로 만들어 Hitch에 저장할 때 따르는 규칙이에요. 아래에는 키를 간단히 표시했어요. 맨 앞의 01은 원본 문서를, 03은 색인 항목을 뜻해요.",
-    commit:"이 예시의 동기 색인에서는 원본 수정, 이전 색인 항목 삭제, 새 색인 항목 추가를 한 번에 확정해요. 각 값에는 설명과 생성 및 수정 시각을 포함한 문서 전체가 들어가요."
+    detail:"Flashlight가 작업을 Hitch에 저장할 때 무엇을 기준으로 찾을지(키), 어떤 내용을 기록할지(값)를 정한 규칙이에요. 아래는 키를 간단히 표시한 예예요. 맨 앞의 01은 원래 작업을, 03은 색인에 있는 복사본을 뜻해요.",
+    commit:"이 예시에서는 작업 수정, 이전 색인 항목 삭제, 새 색인 항목 추가를 한 번에 확정해요. 그래서 두 목록에 같은 기한이 표시돼요. 두 목록 모두 설명과 생성 및 수정 시각을 포함한 문서 전체를 저장해요."
   },
   "zh-Hans": {
-    title:"一份文档存下来，会怎样排列？",
-    intro:"在五份文档中，我们只看小秋负责的三份。应用看到的是一份 Atlas 文档。Flashlight 在按 ID 排列的列表和按负责人、日期查询的索引中各保存一份完整的 Atlas 文档。",
-    app:"应用中的文档", primary:"按 ID 排列", index:"依次按负责人、日期、ID 排列",
-    key:"排序键", value:"存储的文档（节选）",
-    change:"改为 6 月 3 日", undo:"改回 5 月 3 日",
-    before:"按 ID 排列时，042 在 018 之后。按日期排列时，042 在前面。试着更改日期。",
-    after:"Atlas 的日期已改为 6 月 3 日。按 ID 排列时位置不变，在索引中则移到了 018 之后。现在查找小秋负责的五月文档，只会找到 018。",
+    title:"任务延期后，搜索结果会怎么变？",
+    intro:"小秋负责三项任务。试着延长 Atlas（ID 042）的期限。应用里只有一项 Atlas 任务，Flashlight 却把它的完整信息存了两份。一份在按 ID 排列的列表中，另一份在按负责人和截止日期查找任务的索引中。",
+    app:"应用中的任务", primary:"按 ID 排列的列表", index:"按负责人和截止日期排列",
+    key:"排序依据", value:"任务内容（节选）",
+    change:"延期至 6 月 3 日", undo:"改回 5 月 3 日",
+    before:"五月到期的任务有两项。Atlas 在 3 日到期，Luna 在 19 日到期。把 Atlas 延期后，哪个列表的顺序会改变？",
+    after:"Atlas 的截止日期改为 6 月 3 日。它在按 ID 排列的列表中位置不变，在索引中移到了 Luna 之后。现在只有 Luna 在五月到期。",
     more:"什么是物理模式？",
-    detail:"在这个例子中，物理模式规定了 Flashlight 如何把文档组织成键值对，存入 Hitch。下面的键经过了简化，开头的 01 表示原文档，03 表示索引项。",
-    commit:"在这个同步索引示例中，更新原记录、删除旧索引项和写入新索引项会一起提交。每个键对应的值都包含完整文档，包括说明和创建、更新时间。"
+    detail:"物理模式规定了 Flashlight 如何把任务保存到 Hitch，包括用什么来查找任务（键），以及记录哪些内容（值）。下面的键经过了简化，开头的 01 表示原任务，03 表示索引中的副本。",
+    commit:"在这个例子中，修改任务、删除旧索引项和添加新索引项会一起提交。两份列表显示相同的截止日期，都保存了完整文档，包括说明和创建、更新时间。"
   },
   "zh-Hant": {
-    title:"一份文件儲存後，會怎麼排列？",
-    intro:"五份文件中，我們只看小秋負責的三份。應用程式看到的是一份 Atlas 文件。Flashlight 在依 ID 排列的清單和依負責人、日期查詢的索引中各儲存一份完整的 Atlas 文件。",
-    app:"應用程式中的文件", primary:"依 ID 排列", index:"依負責人、日期、ID 依序排列",
-    key:"排序鍵", value:"儲存的文件（節錄）",
-    change:"改為 6 月 3 日", undo:"改回 5 月 3 日",
-    before:"依 ID 排列時，042 在 018 之後。依日期排列時，042 排在前面。試著變更日期。",
-    after:"Atlas 的日期已改為 6 月 3 日。依 ID 排列時位置不變，在索引中則移到了 018 之後。現在查詢小秋負責的五月文件，只會找到 018。",
+    title:"任務延期後，查詢結果會怎麼變？",
+    intro:"小秋負責三項任務。試著延長 Atlas（ID 042）的期限。應用程式裡只有一項 Atlas 任務，Flashlight 卻把它的完整資訊存了兩份。一份在依 ID 排列的清單中，另一份在依負責人和截止日期查詢任務的索引中。",
+    app:"應用程式中的任務", primary:"依 ID 排列的清單", index:"依負責人和截止日期排列",
+    key:"排序依據", value:"任務內容（節錄）",
+    change:"延期至 6 月 3 日", undo:"改回 5 月 3 日",
+    before:"五月到期的任務有兩項。Atlas 在 3 日到期，Luna 在 19 日到期。把 Atlas 延期後，哪份清單的順序會改變？",
+    after:"Atlas 的截止日期改為 6 月 3 日。它在依 ID 排列的清單中位置不變，在索引中移到了 Luna 之後。現在只有 Luna 在五月到期。",
     more:"什麼是實體綱要？",
-    detail:"在這個範例中，實體綱要定義了 Flashlight 如何將文件組成鍵值對，存入 Hitch。下方的鍵已簡化，開頭的 01 代表原始文件，03 代表索引項目。",
-    commit:"在這個同步索引範例中，更新原紀錄、刪除舊索引項和寫入新索引項會一併提交。每個鍵對應的值都包含完整文件，包括說明與建立、更新時間。"
+    detail:"實體綱要定義了 Flashlight 如何將任務儲存到 Hitch，包括用什麼來查詢任務（鍵），以及記錄哪些內容（值）。下方的鍵已簡化，開頭的 01 代表原始任務，03 代表索引中的副本。",
+    commit:"在這個範例中，修改任務、刪除舊索引項目和新增索引項目會一併提交。兩份清單顯示相同的截止日期，都儲存了完整文件，包括說明與建立、更新時間。"
   }
 };
 
@@ -108,11 +108,9 @@ function schemaSection() {
     <div class="schema-data">
       <div class="schema-origin">
         <div><span>${c.app}</span><code>items / 042</code></div>
-        <dl>
-          <div><dt>${documentCopy[current].fields.name}</dt><dd>${sampleNames[2]}</dd></div>
-          <div><dt>${documentCopy[current].fields.owner}</dt><dd>${t.aki}</dd></div>
-          <div><dt>${documentCopy[current].fields.date}</dt><dd data-schema-date>${schemaDate()}</dd></div>
-        </dl>
+        <div class="schema-patch"><span>${documentCopy[current].fields.date} · Patch</span>
+          <code>{ "date": "<b data-schema-date>${schemaDate()}</b>" }</code>
+        </div>
         <div class="buttons"><button type="button" aria-controls="schema-lists" data-schema-change>${schemaMoved?c.undo:c.change}</button></div>
       </div>
       <svg class="schema-link" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
