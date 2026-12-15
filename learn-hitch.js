@@ -6,40 +6,40 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/snapshot.md",
     "copy": {
       "ja": [
-        "蔵書一覧を見ている途中で、本が貸し出されたら？",
-        "蔵書一覧を開いたとき、001 番は貸出可能でした。その後、誰かが借りました。一覧を開いた時点の貸出状況をもう一度確認できるでしょうか？",
-        "MVCC（多版同時実行制御）は、更新前のデータも読める仕組みです。Hitch は各版とその確定時刻を保存します。貸出前に Hitch SDK で読み取る時点を固定しておくと、その時点では 001 番が貸出可能だったとわかります。",
-        "時点を固定したデータを「スナップショット」と呼びます。有効期間は最長60秒です。Flashlight で通常の一覧を読む場合は、ページごとに新しい変更が反映されることがあります。"
+        "MVCC とは？",
+        "MVCC（多版同時実行制御）は、更新中でも同じ時点のデータを読み続けられる仕組みです。Hitch は同じキーの複数の版を、それぞれの確定時刻と一緒に保存します。",
+        "ある時点のデータを読み取る仕組みをスナップショットと呼びます。蔵書 001 の貸出前に開いたスナップショットでは、貸出後に読み直しても「貸出可能」と表示されます。",
+        "Hitch SDK で開くスナップショットの有効期間は最長60秒です。Flashlight の通常の一覧取得はページ間で時点を固定しないため、次のページに変更が反映されることがあります。"
       ],
       "en": [
-        "What if someone borrows a book while you browse?",
-        "Copy 001 is available when you open the library catalog. Someone checks it out a moment later. Can you still see its status at the time you opened the catalog?",
-        "MVCC (multiversion concurrency control) lets you read earlier versions. Hitch stores each version with its commit time. A snapshot opened in the Hitch SDK before checkout fixes the time of the read. It still shows 001 as available.",
-        "The snapshot lasts up to 60 seconds. With regular Flashlight pagination, a later page can reflect newer edits."
+        "What is MVCC?",
+        "Multiversion concurrency control (MVCC) lets readers keep a consistent view as data changes. Hitch stores multiple versions of each key’s value with their commit times.",
+        "A snapshot fixes the time of a read. Open one while copy 001 is available. After checkout, reading that same snapshot still shows the earlier status.",
+        "A snapshot opened through the Hitch SDK lasts up to 60 seconds. Ordinary Flashlight list requests do not share a snapshot across pages, so later pages can reflect newer changes."
       ],
       "es": [
-        "¿Qué pasa si se presta un libro mientras consultas el catálogo?",
-        "Al abrir el catálogo, el ejemplar 001 está disponible. Poco después, alguien se lo lleva en préstamo. ¿Puedes volver a ver su estado al abrir el catálogo?",
-        "Con MVCC (control de concurrencia multiversión) puedes leer versiones anteriores. Hitch guarda cada versión con su hora de confirmación. Una instantánea abierta en el SDK de Hitch antes del préstamo fija el momento de lectura. En ella, 001 sigue disponible.",
-        "La instantánea dura hasta 60 segundos. Con la paginación habitual de Flashlight, las páginas siguientes pueden reflejar cambios más recientes."
+        "¿Qué es MVCC?",
+        "El control de concurrencia multiversión (MVCC) permite leer los datos de un mismo momento mientras se actualizan. Hitch guarda varias versiones del valor de cada clave con sus horas de confirmación.",
+        "Una instantánea fija el momento de lectura. Si la abres cuando el ejemplar 001 está disponible y la consultas tras el préstamo, aún verás el estado anterior.",
+        "Las instantáneas del SDK de Hitch duran hasta 60 segundos. Las páginas de una lista normal de Flashlight no comparten una instantánea. Las siguientes pueden mostrar cambios recientes."
       ],
       "ko": [
-        "목록을 보는 중에 책이 대출되면 어떻게 될까요?",
-        "도서 목록을 열었을 때 001번 책은 대출 가능했어요. 잠시 후 누군가 빌려 갔어요. 목록을 처음 열었을 때의 상태를 다시 볼 수 있을까요?",
-        "MVCC(다중 버전 동시성 제어)는 변경 전 데이터도 읽을 수 있게 해요. Hitch는 각 버전과 확정 시각을 보관해요. 대출 전에 Hitch SDK로 스냅샷을 열면 그 시점을 기준으로 읽어서 001번이 대출 가능으로 보여요.",
-        "이 스냅샷은 최대 60초간 유효해요. Flashlight에서 일반적인 방식으로 목록을 조회하면 다음 페이지에 새 변경이 반영될 수 있어요."
+        "MVCC란 무엇일까요?",
+        "MVCC(다중 버전 동시성 제어)는 데이터가 바뀌어도 같은 시점의 값을 계속 읽을 수 있게 해요. Hitch는 키마다 여러 버전의 값과 각각의 확정 시각을 보관해요.",
+        "스냅샷은 읽을 시점을 고정해요. 001번 책을 빌려주기 전에 연 스냅샷을 대출 후에 다시 읽어도 대출 가능으로 나와요.",
+        "Hitch SDK로 연 스냅샷은 최대 60초간 유효해요. Flashlight의 일반 목록 조회는 페이지 간에 스냅샷을 공유하지 않아 다음 페이지에 새 변경이 반영될 수 있어요."
       ],
       "zh-Hans": [
-        "浏览馆藏目录时，有人借走了书怎么办？",
-        "打开馆藏目录时，001 号书还可以借。随后有人借走了它。还能查看打开目录时的状态吗？",
-        "MVCC（多版本并发控制）让你能读到旧版本。Hitch 保存各个版本和提交时间。如果在借出前用 Hitch SDK 打开快照，读取时间点就固定了。快照里 001 仍然可借。",
-        "这份快照最长有效 60 秒。使用 Flashlight 的普通分页查询时，后面的页面可能会显示之后的修改。"
+        "什么是 MVCC？",
+        "多版本并发控制（MVCC）让你在数据更新时仍能读取同一时刻的数据。Hitch 为每个键保存多个版本的值和各自的提交时间。",
+        "快照固定了读取的时间点。001 号书还可借时打开快照。借出后再读同一份快照，仍会看到之前的可借状态。",
+        "通过 Hitch SDK 打开的快照最长有效 60 秒。Flashlight 的普通列表查询不跨页共享快照，后面的页面可能显示新的修改。"
       ],
       "zh-Hant": [
-        "瀏覽館藏目錄時，有人借走了書怎麼辦？",
-        "開啟館藏目錄時，001 號書還可以借。隨後有人借走了它。還能查看開啟目錄時的狀態嗎？",
-        "MVCC（多版本並行控制）讓你能讀到舊版本。Hitch 儲存各個版本和提交時間。如果在借出前用 Hitch SDK 開啟快照，讀取時間點就固定了。快照裡 001 仍然可借。",
-        "這份快照最長有效 60 秒。使用 Flashlight 的一般分頁查詢時，後面的頁面可能會顯示後來的修改。"
+        "什麼是 MVCC？",
+        "多版本並行控制（MVCC）讓你在資料更新時仍能讀取同一時間點的資料。Hitch 為每個鍵儲存多個版本的值和各自的提交時間。",
+        "快照固定了讀取的時間點。在 001 號書還可借時開啟快照。借出後再讀同一份快照，仍會看到之前的可借狀態。",
+        "透過 Hitch SDK 開啟的快照最長有效 60 秒。Flashlight 的一般清單查詢不會跨頁共用快照，後面的頁面可能顯示新的變更。"
       ]
     }
   },
@@ -50,40 +50,40 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/atomic-commit.md",
     "copy": {
       "ja": [
-        "貸し出した本を検索結果から同時に外すには？",
-        "夏目漱石の本で借りられるのは 001 番と 002 番です。001 番を貸し出したら、著者と貸出状況で探す索引にも反映し、検索結果に 002 番だけが残るようにします。",
-        "Hitch はキーの範囲ごとにデータを分けます。この単位がシャードです。ここでは A に本の記録、B に同期索引があります。Flashlight は両方の変更を1つのトランザクションにまとめます。まず A と B が変更案を記録します。両方の準備が整うと、代表のキーを持つ側が全体の確定を記録します。これが二相コミット（2PC）です。",
-        "もう一方が作業中でも、読み出すときにその決定を確認できます。すべてのキーが同じシャードにあれば、Hitch SDK は一相コミット（1PC）でまとめて確定できます。"
+        "1PC と 2PC の違いは？",
+        "Hitch はキーの範囲ごとにデータを分けます。この単位がシャードです。複数の変更を一緒に確定する処理をトランザクションと呼びます。1つのシャードで済む場合、Hitch SDK は一段階で確定します（1PC）。",
+        "図書館で蔵書番号 001 の本を貸し出します。蔵書の記録がシャード A に、検索用のインデックスがシャード B にある場合、両方が変更案を記録し、準備が整うと全体を確定します。これが二相コミット（2PC）です。",
+        "2PC では、代表に選んだキーを持つシャードが全体の決定を記録します。ほかのシャードで処理が残っていても、Hitch は読み出すときにその決定を確認できます。"
       ],
       "en": [
-        "How does a checkout update search results at the same time?",
-        "A search for available books by Natsume Sōseki returns 001 and 002. When someone borrows 001, the index by author and availability must change too. Only 002 should remain.",
-        "Hitch splits data into key ranges called shards. A holds the book record, B its synchronous index. Flashlight requests one transaction for both. In two-phase commit (2PC), both shards record their proposed changes. Once both are ready, the shard with the primary key records one decision for both.",
-        "Reads can check that decision while the other shard finishes. If one shard holds all the keys, the Hitch SDK can commit in one phase (1PC)."
+        "How do one-phase and two-phase commit differ?",
+        "Hitch divides keys into ranges called shards. A transaction makes several changes take effect together. If all keys are on one shard, the Hitch SDK can commit in one phase (1PC).",
+        "For a checkout, Flashlight must update copy 001 on shard A and its synchronous search index on B. Both shards first record their proposed changes. Once both are ready, one decision commits both changes. This is two-phase commit (2PC).",
+        "In 2PC, the shard holding the transaction’s primary key records the decision. Reads can check that decision while other shards finish their work."
       ],
       "es": [
-        "¿Cómo se actualiza la búsqueda al registrar un préstamo?",
-        "Al buscar libros disponibles de Natsume Sōseki aparecen 001 y 002. Al prestar el 001, hay que actualizar el índice por autor y disponibilidad para que solo aparezca el 002.",
-        "Hitch divide los datos por rangos de claves llamados fragmentos. A guarda la ficha y B el índice síncrono. Flashlight pide una sola transacción. En la confirmación en dos fases (2PC), ambos anotan sus cambios provisionales. Cuando están listos, el fragmento con la clave principal registra la decisión para los dos.",
-        "Las lecturas pueden consultar la decisión mientras el otro fragmento termina. Si todas las claves están en un solo fragmento, el SDK de Hitch puede confirmar en una fase (1PC)."
+        "¿En qué se diferencian 1PC y 2PC?",
+        "Hitch divide las claves en rangos llamados fragmentos. Una transacción permite que varios cambios surtan efecto juntos. Si todas las claves están en un solo fragmento, el SDK de Hitch puede confirmar en una fase (1PC).",
+        "Para prestar el ejemplar 001, Flashlight actualiza la ficha en A y su índice síncrono en B. Ambos anotan los cambios propuestos. Cuando los dos están listos, una sola decisión confirma ambos cambios. Es la confirmación en dos fases (2PC).",
+        "En 2PC, el fragmento que guarda la clave principal de la transacción registra la decisión. Las lecturas pueden consultarla mientras los demás fragmentos terminan."
       ],
       "ko": [
-        "대출 처리와 동시에 검색 결과도 바꾸려면 어떻게 할까요?",
-        "나쓰메 소세키의 책 중 대출 가능한 책을 찾으면 001번과 002번이 나와요. 001번이 대출되면 저자와 대출 가능 여부로 찾는 색인도 바꿔서 002번만 남겨야 해요.",
-        "Hitch는 키 범위에 따라 데이터를 샤드로 나눠요. A에는 도서 기록이, B에는 동기 색인이 있어요. Flashlight가 두 변경을 하나의 트랜잭션으로 묶으면 두 샤드가 먼저 변경할 내용을 기록해요. 둘 다 준비되면 대표 키를 맡은 샤드가 전체의 결정을 기록해요. 이를 2단계 커밋(2PC)이라고 해요.",
-        "다른 샤드가 작업 중이어도 읽을 때 이 결정을 확인할 수 있어요. 모든 키가 한 샤드에 있으면 Hitch SDK가 한 단계로 확정해요(1PC)."
+        "1PC와 2PC는 어떻게 다를까요?",
+        "Hitch는 키 범위에 따라 데이터를 샤드로 나눠요. 여러 변경을 한꺼번에 확정하는 단위가 트랜잭션이에요. 모든 키가 한 샤드에 있으면 Hitch SDK가 한 단계로 확정해요(1PC).",
+        "001번을 대출할 때 Flashlight는 A의 도서 기록과 B의 동기 검색 색인을 함께 바꿔요. 두 샤드가 먼저 변경할 내용을 기록해요. 둘 다 준비되면 한 번의 결정으로 함께 확정해요. 이것이 2단계 커밋(2PC)이에요.",
+        "2PC에서는 대표 키를 맡은 샤드가 트랜잭션 전체의 결정을 기록해요. 다른 샤드가 아직 처리 중이어도 데이터를 읽을 때 이 결정을 확인할 수 있어요."
       ],
       "zh-Hans": [
-        "借出图书时，如何同步更新搜索结果？",
-        "查找夏目漱石可借的书会找到 001 和 002。借出 001 时，还要更新按作者和借阅状态查询的索引，让搜索结果只剩 002。",
-        "Hitch 按键的范围划分数据，每块叫一个分片。A 保存图书记录，B 保存同步索引。Flashlight 把两处修改合成一笔事务。两个分片先记下拟做的修改。双方就绪后，持有主键的分片记录整笔事务的决定。这叫两阶段提交（2PC）。",
-        "另一分片还在处理时，读取操作也能查到这个决定。如果所有键都在一个分片，Hitch SDK 可以用一阶段提交（1PC）。"
+        "1PC 和 2PC 有什么区别？",
+        "Hitch 按键的范围把数据分成多个分片。事务让多项修改一起生效。所有键都在同一个分片时，Hitch SDK 可以用一阶段提交（1PC）。",
+        "借出 001 号书时，Flashlight 同时更新分片 A 的图书记录和 B 的同步索引。两个分片先记下拟做的修改。双方就绪后，再统一确认两处修改。这叫两阶段提交（2PC）。",
+        "在 2PC 中，持有事务主键的分片记录最终决定。即使其他分片还在处理，读取时也能查到这个决定。"
       ],
       "zh-Hant": [
-        "借出圖書時，如何同步更新搜尋結果？",
-        "查詢夏目漱石可借的書會找到 001 和 002。借出 001 時，還要更新依作者和借閱狀態查詢的索引，讓搜尋結果只剩 002。",
-        "Hitch 依鍵的範圍劃分資料，每一塊叫做分片。A 儲存圖書紀錄，B 儲存同步索引。Flashlight 把兩處修改合成一筆交易。兩個分片先記下預計的修改。雙方就緒後，持有主鍵的分片記錄整筆交易的決定。這叫兩階段提交（2PC）。",
-        "另一個分片還在處理時，讀取操作也能查到這個決定。如果所有鍵都在同一個分片，Hitch SDK 可以用一階段提交（1PC）。"
+        "1PC 和 2PC 有什麼區別？",
+        "Hitch 依鍵的範圍把資料分成多個分片。交易讓多項修改一起生效。所有鍵都在同一個分片時，Hitch SDK 可以用一階段提交（1PC）。",
+        "借出 001 號書時，Flashlight 同時更新分片 A 的圖書紀錄和 B 的同步索引。兩個分片先記下預計的修改。雙方就緒後，再一起確認兩處修改。這叫兩階段提交（2PC）。",
+        "在 2PC 中，持有交易主鍵的分片記錄最終決定。即使其他分片還在處理，讀取時也能查到這個決定。"
       ]
     }
   },
@@ -94,40 +94,40 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/journal.md#reopen-and-checkpoint",
     "copy": {
       "ja": [
-        "貸出を記録した直後に停電しても、なぜ記録が残る？",
-        "001 番の貸出が完了した直後、停電で Hitch のサーバー（Store）が1台停止しました。Tarp が管理するデータファイルでは、まだ貸出可能なままです。",
-        "WAL（Write-Ahead Log）は、データを更新する前に変更内容を順番にディスクに残す記録です。Hitch では Raft Journal がこの役割を担います。今回は同じデータを持つサーバー群（Raft グループ）1組で処理します。過半数が記録し、変更が確定してメモリにも反映されれば、Hitch は Tarp のファイル更新を待たずに成功を返せます。",
-        "再起動時、Tarp には100番の「貸出可能」まで反映されています。Hitch は確定済みの101番を再生して「貸出中」に戻します。102番の「貸出可能」は記録があっても未確定なので反映しません。"
+        "WAL と Raft Journal による復旧",
+        "WAL（Write-Ahead Log）は、データファイルを更新する前に変更内容を順番にディスクに残す仕組みです。Hitch は Raft Journal に記録した変更を使って、停電後にデータを復元できます。",
+        "蔵書 001 の貸出直後に停電しました。Tarp のファイルには記録 100 の「貸出可能」まで反映されています。Hitch は確定済みの記録 101 を再生して「貸出中」に戻します。未確定の記録 102（返却）は反映しません。",
+        "1台の記録だけでは確定とは限りません。複製を持つサーバー群（Raft グループ）が1組なら、過半数が記録し、変更が確定してメモリにも反映されると、Hitch は Tarp のファイル更新を待たずに成功を返せます。"
       ],
       "en": [
-        "How can a checkout survive a power cut?",
-        "Just after the library confirms checkout of copy 001, one Hitch storage server (Store) loses power. Its Tarp data files still show 001 as available.",
-        "A Write-Ahead Log (WAL) records changes on disk in order before data files are updated. Hitch uses its Raft Journal for this. Here one Raft group handles the change. A majority of servers logs it, Raft commits it and Hitch applies it in memory. Hitch can then confirm the save before Tarp updates its files.",
-        "On restart, Tarp reflects entry 100 (available). Hitch replays committed entry 101 (checked out). Entry 102 says available again, but its presence in the log alone does not prove a commit, so Hitch skips it."
+        "Recovery with a WAL and the Raft Journal",
+        "A Write-Ahead Log (WAL) records changes on disk in order before the data files are updated. Hitch uses its Raft Journal as a WAL so it can recover after a power cut.",
+        "Power fails after checkout of copy 001. Tarp’s files reflect entry 100 (available). Hitch replays committed entry 101 (checked out). It skips entry 102, a return that is still unconfirmed.",
+        "A local entry alone does not prove a commit. For one group of replicas (a Raft group), a majority must record the change. Once committed and applied in memory, Hitch can report success before Tarp updates its files."
       ],
       "es": [
-        "¿Cómo se recupera un préstamo tras un corte de luz?",
-        "Justo después de confirmar el préstamo del ejemplar 001, un servidor de Hitch (Store) pierde la corriente. Sus archivos de Tarp todavía indican que 001 está disponible.",
-        "Un WAL (Write-Ahead Log) anota los cambios en disco en orden antes de actualizar los datos. Hitch usa el Raft Journal para ello. Aquí interviene un solo grupo Raft. La mayoría de los servidores registra el cambio, Raft lo confirma y Hitch lo aplica en memoria. Hitch ya puede informar del éxito sin esperar a Tarp.",
-        "Al reiniciar, Tarp refleja la entrada 100 (disponible). Hitch aplica la entrada confirmada 101 (prestado). La 102 dice «disponible», pero anotarla no basta para confirmarla. Hitch no la aplica."
+        "Recuperación con WAL y Raft Journal",
+        "Un registro de escritura anticipada (WAL, Write-Ahead Log) anota los cambios en disco en orden antes de actualizar los datos. Hitch usa su Raft Journal como WAL para recuperarse tras un corte de luz.",
+        "Tras prestar el ejemplar 001 se corta la luz. Los archivos de Tarp reflejan la entrada 100 (disponible). Hitch aplica la entrada confirmada 101 (prestado). Omite la devolución de la entrada 102, todavía sin confirmar.",
+        "Un registro local no prueba que el cambio se haya confirmado. En un solo grupo de réplicas (grupo Raft), la mayoría debe registrarlo. Tras confirmarlo y aplicarlo en memoria, Hitch puede avisar del éxito sin esperar a que Tarp actualice los archivos."
       ],
       "ko": [
-        "대출 직후 정전이 돼도 기록이 남는 이유는 뭘까요?",
-        "001번 책 대출이 완료된 직후 정전으로 Hitch 서버(Store) 한 대가 멈췄어요. 이 서버의 Tarp 파일에는 아직 001번이 대출 가능으로 표시돼 있어요.",
-        "WAL(Write-Ahead Log)은 데이터 파일을 바꾸기 전에 변경 내용을 디스크에 순서대로 기록하는 로그예요. Hitch의 Raft Journal이 이 역할을 해요. 여기서는 한 서버 그룹(Raft 그룹)이 처리해요. 과반수가 기록하고 Raft가 확정한 변경을 메모리에 반영하면 Hitch는 Tarp의 파일 갱신을 기다리지 않고 성공을 알릴 수 있어요.",
-        "재시작할 때 Tarp에는 100번 기록(대출 가능)까지 반영돼 있어요. Hitch는 확정된 101번을 다시 적용해 대출 중으로 복구해요. 102번(대출 가능)은 기록만 있고 확정되지 않아서 적용하지 않아요."
+        "WAL과 Raft Journal을 이용한 복구",
+        "WAL(Write-Ahead Log)은 데이터 파일을 갱신하기 전에 변경 내용을 디스크에 순서대로 기록해요. Hitch에서는 Raft Journal이 이 역할을 해서 정전 후에도 복구할 수 있어요.",
+        "001번 책을 빌려준 직후 정전이 됐어요. Tarp 파일에는 100번 기록(대출 가능)까지 반영돼 있어요. Hitch는 확정된 101번을 다시 적용해 대출 중으로 복구해요. 아직 확정되지 않은 102번 반납은 적용하지 않아요.",
+        "한 서버의 기록만으로는 확정 여부를 알 수 없어요. 복제본을 가진 서버 그룹(Raft 그룹) 하나가 처리할 때는 과반수가 기록해야 해요. 변경을 확정해 메모리에도 반영하면 Hitch는 Tarp의 파일 갱신 전에 성공을 알릴 수 있어요."
       ],
       "zh-Hans": [
-        "刚办完借书手续就断电，借阅记录为什么还在？",
-        "001 号书刚办完借出手续，一台 Hitch 服务器（Store）就断电了。它的 Tarp 数据文件里，001 号书仍然可借。",
-        "预写日志（WAL，Write-Ahead Log）在更新数据文件前，先将修改按顺序记到磁盘上。Hitch 的 Raft Journal 就是这样的日志。这里由一组服务器（Raft 组）处理。过半数的服务器记录修改，Raft 提交并在内存中生效后，Hitch 就能回复成功，Tarp 可以稍后更新文件。",
-        "重启时，Tarp 已应用到第 100 条（可借）。Hitch 重放已提交的第 101 条，恢复为已借出。第 102 条（可借）虽有记录，却还未提交，所以不应用。"
+        "借助 WAL 和 Raft Journal 恢复数据",
+        "预写日志（WAL，Write-Ahead Log）会在更新数据文件前，先把修改依次写到磁盘上。Hitch 用 Raft Journal 保存这份日志，以便断电后恢复数据。",
+        "001 号书借出后停电了。Tarp 文件中只记录到第 100 条（可借）。重启时，Hitch 重放已提交的第 101 条，恢复为已借出。第 102 条还书操作尚未提交，暂不应用。",
+        "一台服务器的日志不能证明修改已经提交。只涉及一组副本（Raft 组）时，过半数的服务器必须记下修改。提交并在内存中生效后，Hitch 就能回复成功，Tarp 可以稍后更新文件。"
       ],
       "zh-Hant": [
-        "剛辦完借書手續就斷電，借閱紀錄為什麼還在？",
-        "001 號書剛辦完借閱手續，一台 Hitch 伺服器（Store）就斷電了。它的 Tarp 資料檔裡，001 號書仍然可借。",
-        "預寫日誌（WAL，Write-Ahead Log）在更新資料檔前，先將變更依序記到磁碟上。Hitch 的 Raft Journal 就是這樣的日誌。這裡由一組伺服器（Raft 群組）處理。過半數的伺服器記錄變更，Raft 提交並在記憶體中生效後，Hitch 就能回覆成功，Tarp 可以稍後更新檔案。",
-        "重新啟動時，Tarp 已套用到第 100 筆（可借）。Hitch 重播已提交的第 101 筆，還原為已借出。第 102 筆（可借）雖有紀錄，卻還沒提交，所以不套用。"
+        "透過 WAL 和 Raft Journal 還原資料",
+        "預寫日誌（WAL，Write-Ahead Log）會在更新資料檔前，先把變更依序寫到磁碟上。Hitch 用 Raft Journal 保存這份日誌，以便斷電後還原資料。",
+        "001 號書借出後停電了。Tarp 檔案只記錄到第 100 筆（可借）。重新啟動時，Hitch 重播已提交的第 101 筆，還原為已借出。第 102 筆還書操作尚未提交，暫不套用。",
+        "一台伺服器的日誌不能證明變更已經提交。只涉及一組副本（Raft 群組）時，過半數的伺服器必須記下變更。提交並在記憶體中生效後，Hitch 就能回覆成功，Tarp 可以稍後更新檔案。"
       ]
     }
   }

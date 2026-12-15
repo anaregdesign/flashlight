@@ -57,7 +57,7 @@ function observeExamples() {
     if(!paused) steps[0].classList.add("highlight");
   } else {
     watch(".art",()=>showTrace((state.step+1)%3),3200);
-    watch("#scale-demo",()=>showScale(serverCount%3+1),4400,"#scale");
+    watch("#scale-demo",advanceScale,4400,"#scale");
     watch("#architecture-demo",()=>showRoute(state.layers?0:state.read?2:1),7000,"#architecture");
     const actions=["initial",...Object.keys(documentOperations)];
     watch(".doc-preview",()=>showDocument(actions[(actions.indexOf(documentExample.scene)+1)%actions.length]),4200,"#document-demo");

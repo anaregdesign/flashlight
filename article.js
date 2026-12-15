@@ -49,13 +49,18 @@ function motion() {
 function action(key,text,disabled=false,style="") {
   return `<button class="${style}" data-act="${key}" ${disabled?"disabled":""}>${text}</button>`;
 }
+function exampleNote(text) {
+  return `<p class="example-note"><b>${home[current].example}</b> ${text}</p>`;
+}
 function explanation(i,key,heading,demo) {
   const title = t[key+"Title"], detail = t[key+"Detail"];
   return `<details class="explanation" open id="${ids[i]}" style="--tone:${colors[i]}">
     <summary><span>${heading}</span>${title}</summary>
     <div class="walkthrough">
       <div class="prose">
-      <p>${t[key+"Intro"]}</p><p>${t[key+"Body"]}</p>${key==="h"?`<p class="hint">${t.split}</p>`:""}
+      <p>${t[key+"Intro"]}</p>
+      ${key==="m"?exampleNote(t.mBody):`<p>${t[key+"Body"]}</p>`}
+      ${key==="h"?`<p class="hint">${t.split}</p>`:""}
       <details id="${ids[i]}-more"><summary>${t[key+"More"]}</summary>
         <p>${detail}</p>${key==="h"?`<p>${t.raft}</p>`:""}${key==="p"?'<div class="equation">1 ⊕ 0 ⊕ 1 = 0</div>':""}<a href="${repository+sources[i]}">${t.more} ${arrow}</a>
       </details>
@@ -74,21 +79,20 @@ function raftDemo() {
   const row = (group,range,leader)=>`<tr><th scope="row">${t.shard} ${group}<code>${range}</code></th>`+
     [1,2,3].map(k=>`<td class="${k<=n?"lost":k===leader?"active":""}"><span>${k<=n?"×":k===leader?"◆":"◇"}</span>${k<=n?t.offline:k===leader?t.leader:t.copy}</td>`).join("")+"</tr>";
   return `<div class="demoTitle">${t.quorum} <span>${3-n} / 3</span></div>
-    <table><thead><tr><th>ID</th>${[1,2,3].map(i=>`<th scope="col">Store ${i}</th>`).join("")}</tr></thead>
-    <tbody>${row("A","001–003",n===0?1:n===1?3:0)}${row("B","004–005",n===2?0:2)}</tbody></table>
+    <table><thead><tr><th scope="col">Key</th>${[1,2,3].map(i=>`<th scope="col">Store ${i}</th>`).join("")}</tr></thead>
+    <tbody>${row("A","K1–K3",n===0?1:n===1?3:0)}${row("B","K4–K6",n===2?0:2)}</tbody></table>
     <div class="light ${n===2?"danger":""}">${n===2?t.blocked:t.saved}</div>
     <div class="buttons">${action("stop",t.stop,n===2)}${action("restore",t.restore,n===0,"alt")}</div>
     ${status(t.hStatus[n])}`;
 }
 function diskDemo() {
   const n = state.record;
-  const rows = sampleDocuments().slice(0,3);
-  rows.push({...rows[0],available:false});
-  return `<div class="lookup"><b>${t.index}</b><code>001</code>→<code>${n?"04":"01"}</code></div>
+  const rows = [["K1","v1"],["K2","v1"],["K3","v1"],["K1","v2"]];
+  return `<div class="lookup"><b>${t.index}</b><code>K1</code>→<code>${n?"04":"01"}</code></div>
     <div class="demoTitle">${t.data}</div>
-    <div class="log ${n===2?"reading":""}">${rows.map(({available,id},k)=>`<div class="record ${k===(n?3:0)?"active":k===3?"empty":""}">
-      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${id}</code><span>${bookState(available)}</span>`}</div>`).join("")}</div>
-    <div class="buttons">${action("edit",n===0?t.change:n===1?t.find:t.reset)}</div>${status(t.tStatus[n])}`;
+    <div class="log ${n===2?"reading":""}">${rows.map(([key,value],k)=>`<div class="record ${k===(n?3:0)?"active":k===3?"empty":""}">
+      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${key}</code><span>${value}</span>`}</div>`).join("")}</div>
+    <div class="buttons">${action("edit",n===0?t.updateValue:n===1?t.find:t.reset)}</div>${status(t.tStatus[n])}`;
 }
 function parityDemo() {
   const {lost,restored}=state;
@@ -128,46 +132,46 @@ function bookExample() {
 }
 function routeText() {
   const mode=state.layers?2:Number(state.read);
-  return [t.writeSteps,t.readSteps,overview[current].roles].map((steps,n)=>
+  return [t.writeSteps,t.readSteps,home[current].types].map((steps,n)=>
     `<ol aria-hidden="${n!==mode}">${steps.map((x,i)=>
       `<li>${n===2?`<b style="color:${tones[i]}">${names[i]}</b> `:""}${x}</li>`).join("")}</ol>`).join("");
 }
 // Keep the page, contents menu and section markers in the same reading order.
 const groups=[
-  ["overview","scale","architecture","start"],
-  ["demo","flashlight","schema"],
-  ["inside","reliability","wal"],
-  ["learn","learn-flashlight","learn-hitch","learn-tarp"]
+  {id:"overview", links:["start","architecture","scale"]},
+  {id:"demo", links:["demo","json","flashlight","schema"]},
+  {id:"inside", links:["atomic","uncertain","pubsub","tarp"]},
+  {id:"reliability", links:["hitch","wal","parity","backup"]},
+  {id:"learn", links:names.map(name=>"learn-"+name.toLowerCase())}
 ];
-const chapters=groups.flat().filter(id=>id!=="overview");
-function contents(copy,dest) {
-  return `<div class="outline">${groups.map(([first,...rest],i)=>{
-    const links=first==="learn" || first==="overview"?rest:[first,...rest];
-    return `<div>
-      <a class="group-name" href="${dest(first)}"><b>0${i+1}</b> ${copy.groups[i]}</a>
-      ${links.map((id,j)=>`<a href="${dest(id)}" data-chapter="${id}">${first==="learn"?names[j]:copy.chapters[chapters.indexOf(id)]}</a>`).join("")}
-    </div>`;
-  }).join("")}</div>`;
+function groupIndex(id) {
+  return groups.findIndex(group=>group.id===id || group.links.includes(id));
 }
-function chapterHead(id,title,intro) {
-  const copy=home[current], group=groups.findIndex(ids=>ids.includes(id));
-  const topic=id==="learn"?"":`<span>/</span> ${copy.chapters[chapters.indexOf(id)]}`;
+function contents(copy,dest) {
+  return `<div class="outline">${groups.map(({id,links},i)=>`<div>
+      <a class="group-name" href="${dest(id)}"><b>0${i+1}</b> ${copy.groups[i]}</a>
+      ${links.map((link,j)=>`<a href="${dest(link)}" data-chapter="${link}">${id==="learn"?names[j]:copy.chapters[link]}</a>`).join("")}
+    </div>`).join("")}</div>`;
+}
+function chapterHead(id,title,intro,exampleText) {
+  const copy=home[current], group=groupIndex(id);
+  const topic=copy.chapters[id]?`<span>/</span> ${copy.chapters[id]}`:"";
   return `<div class="chapter-head">
     <div class="eyebrow"><b>0${group+1}</b>${copy.groups[group]} ${topic}</div>
-    <h2>${title}</h2>${intro?`<p>${intro}</p>`:""}</div>`;
+    <h2>${title}</h2>${intro?`<p>${intro}</p>`:""}
+    ${exampleText?exampleNote(exampleText):""}</div>`;
 }
 function architecture() {
   const ui=overview[current];
   return `<section id="architecture" class="chapter" style="--tone:${colors[5]}">
-    ${chapterHead("architecture",t.aTitle,t.aIntro)}
     <div class="walkthrough">
+      ${chapterHead("architecture",t.aTitle,t.aIntro)}
       <div class="prose">
-        ${bookExample()}
         ${routeControls()}
         <div id="steps" aria-live="polite">${routeText()}</div>
         <p>${t.aNote}</p>
         <details id="communication"><summary>${ui.how}</summary>
-          <p>${ui.network}</p><a class="source" href="#wal">${walCopy[current].title} ↓</a>
+          <p>${ui.network}</p><a class="source" href="#hitch">${t.hTitle} ↓</a>
         </details>
       </div>
       <div id="architecture-demo" class="route-art">${routeDemo()}</div>
@@ -175,14 +179,13 @@ function architecture() {
   </section>`;
 }
 function projectRoles(copy) {
-  const examples=[schemaCopy[current].title,t.hTitle,t.tTitle];
   return `<section class="chapter" id="start">
     ${chapterHead("start",copy.rolesTitle,copy.rolesIntro)}
     <div class="projects">${names.map((name,i)=>`<div id="role-${ids[i]}" style="--tone:${tones[i]}">
       <h3><a href="${repository+name.toLowerCase()}">${icon(i)} ${name} ${arrow}</a></h3>
-      <strong>${copy.actions[i]}</strong>
+      <strong>${copy.componentTypes[i]}</strong>
       <p>${copy.responsibilities[i]}</p>
-      <a class="source" href="#${["schema","hitch","tarp"][i]}">${examples[i]} ↓</a>
+      <a class="source" href="#${ids[i]}">${copy.chapters[ids[i]]} ↓</a>
     </div>`).join("")}</div>
   </section>`;
 }
@@ -190,14 +193,14 @@ function internals(copy) {
   return `<section id="inside" class="chapter">
     ${chapterHead("inside",t.title,t.intro)}
     ${atomicExample()}
+    ${uncertainExample()}
     ${explanation(4,"m","Flashlight × Hitch",pubDemo)}
     ${explanation(2,"t",names[2],diskDemo)}
   </section>
   <section id="reliability" class="chapter" style="--tone:${colors[1]}">
     ${chapterHead("reliability",copy.failure)}
-    ${uncertainExample()}
-    ${walExample()}
     ${explanation(1,"h","Hitch",raftDemo)}
+    ${walExample()}
     ${explanation(3,"p","Tarp",parityDemo)}
     <details class="explanation" id="backup">
       <summary><span>Hitch</span>${copy.backup}</summary>
@@ -235,7 +238,7 @@ function relatedLessons(i) {
   </details>`;
 }
 function readerPage(item,ui) {
-  const [headline,problem,method,limit]=item.copy[current];
+  const [headline,definition,illustration,limit]=item.copy[current];
   const idx=window.lessons.indexOf(item);
   const next=window.lessons[idx+1];
   const i=item.layer;
@@ -243,9 +246,9 @@ function readerPage(item,ui) {
     <a class="return" href="${storyAddress("","learn")}">← ${ui.notes}</a>
     <div class="eyebrow">${icon(i)} ${names[i]} <span> / </span> ${item.term}</div>
     <h1>${headline}</h1>
-    <p class="opening">${problem}</p>
+    <p class="opening">${definition}</p>
+    <p>${illustration}</p>
     ${example(item.id)}
-    <p>${method}</p>
     <p>${limit}</p>
     <a class="source" href="${item.source}">${names[i]} · ${t.more} ${arrow}</a>
     <div class="further">
@@ -262,7 +265,7 @@ function introPage(copy) {
     <p>${copy.intro}</p>
     <div class="roles">${names.map((name,i)=>`<a href="#role-${ids[i]}" style="--tone:${tones[i]}">
       <b>${icon(i)}${name}</b><span>${copy.types[i]}</span></a>`).join("")}</div>
-    <div class="buttons"><a class="primary" href="#scale">${scaleCopy[current].title} <span aria-hidden="true">↓</span></a>
+    <div class="buttons"><a class="primary" href="#start">${copy.explore} <span aria-hidden="true">↓</span></a>
       <a class="start-link" href="#demo">${copy.tryIt} <span aria-hidden="true">→</span></a></div>
   </div>
   <div class="art">
@@ -313,8 +316,8 @@ function render() {
   $("#menu").setAttribute("aria-label",t.nav);
   $("#menu span").textContent=t.nav;
   menu(false);
-  $(".group-links").innerHTML=groups.map(([id],i)=>
-    `<a href="${dest(id)}">${copy.groups[i]}</a>`).join("");
+  $(".group-links").innerHTML=groups.map(({id},i)=>
+    `<a href="${dest(id)}">${id==="inside"?copy.internalNav:copy.groups[i]}</a>`).join("");
   $("#chapters").innerHTML=contents(copy,dest);
   $(".intro").hidden=!!item;
   if(item){
@@ -323,23 +326,23 @@ function render() {
     const disclosures=[...document.querySelectorAll("details[id]")].map(el=>[el.id,el.open]);
     $(".hero").innerHTML=introPage(copy);
     $("article").innerHTML=`<div id="contents"><h2>${t.nav}</h2>${contents(copy,dest)}</div>`
-      +scaleSection()+architecture()+projectRoles(copy)
-      +`<section id="demo" class="chapter">${chapterHead("demo",copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
+      +projectRoles(copy)+architecture()+scaleSection()
+      +`<section id="demo" class="chapter">${chapterHead("demo",copy.demoTitle,copy.demoIntro,copy.demoExample)}<div id="document-demo">${documentDemo()}</div>
         <details class="prose" id="identity"><summary>${copy.identity}</summary><p>${copy.idBody}</p></details>
-        <details class="prose" id="json"><summary>${copy.jsonTitle}</summary><p>${copy.jsonBody}</p>${operationList()}
+        <details class="prose" id="json"><summary>${copy.jsonTitle}</summary>${bookExample()}<p>${copy.jsonBody}</p>${operationList()}
           <a href="${repository}flashlight/blob/main/docs/service-client-release.md#write-and-patch-with-json">Go SDK · ${t.more} ${arrow}</a>
         </details>
       </section>`
       +indexSection()+schemaSection()+internals(copy)+directory(ui);
     for(const [id,open] of disclosures) document.getElementById(id).open=open;
-    showScale(serverCount);
+    showScale(serverCount,storeCount);
     showTrace(state.step<0 && !paused?0:state.step);
   }
   $("footer").innerHTML=`<p>${t.summary}</p><div class="bottom"><span>${t.code}</span>${names.map((x,i)=>`<a style="--tone:${tones[i]}" href="${repository+x.toLowerCase()}">${x} ${arrow}</a>`).join("")}<a href="#top">${t.top} ↑</a></div>`;
   motion();
   stopPlayback=observeExamples();
   readingTopic=item?"learn-"+ids[item.layer]:"";
-  sections=item?[]:[...document.querySelectorAll("#overview, .chapter, #wal, .shelf")];
+  sections=item?[]:[...document.querySelectorAll("#overview, .chapter, #json, .explanation, .shelf")];
   activeSection="";
   progress();
 }
@@ -370,7 +373,9 @@ function updateDemo(key) {
 }
 document.addEventListener("click",event=>{
   const scale=event.target.closest("[data-scale]");
-  if(scale) return showScale(Number(scale.dataset.scale));
+  if(scale) return showScale(Number(scale.dataset.scale),storeCount);
+  const stores=event.target.closest("[data-stores]");
+  if(stores) return showScale(serverCount,Number(stores.dataset.stores));
   const trace=event.target.closest("[data-trace]");
   if(trace) return showTrace(Number(trace.dataset.trace));
   const btn=event.target.closest("[data-act]");
@@ -409,7 +414,7 @@ media.addEventListener("change",()=>{
   if(!stored("motion")) {paused=media.matches;motion();}
 });
 lang.onchange=()=>{
-  const anchor=[...document.querySelectorAll("#contents,section.chapter,.explanation,.shelf")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
+  const anchor=[...document.querySelectorAll("#contents,section.chapter,#json,.explanation,.shelf")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
   choice=lang.value;
   remember("language",choice);
   const url=new URL(location.href);
@@ -435,7 +440,7 @@ function progress() {
   const id=visibleSection();
   if(id===activeSection) return;
   activeSection=id;
-  const group=groups.findIndex(ids=>ids.includes(id));
+  const group=groupIndex(id);
   document.querySelectorAll(".group-links a").forEach((a,i)=>{
     if(i===group) a.setAttribute("aria-current","location");
     else a.removeAttribute("aria-current");

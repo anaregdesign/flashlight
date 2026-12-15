@@ -96,7 +96,7 @@ function drawStack(t) {
     const c=tones[i], name=names[i];
     return `<g transform="translate(281 ${138+i*170})" class="layer l${i}">
     <g class="float">${glass(i)}</g>
-    <a href="#${name.toLowerCase()}" aria-label="${name} · ${t.layers[i]}">
+    <a href="#role-${name.toLowerCase()}" aria-label="${name} · ${t.layers[i]}">
       <path d="M139 -19h34l34 -29h37" stroke="${c}" fill="none" stroke-width="1.2"/>
       <circle cx="139" cy="-19" r="10" stroke="${c}" stroke-opacity=".52" fill="${c}" fill-opacity=".12"/>
       <circle cx="139" cy="-19" r="4" fill="white" stroke="${c}" stroke-width="2"/>

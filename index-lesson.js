@@ -3,32 +3,38 @@
 const indexLesson={
   en:{
     title:"What is an index?",
-    intro:"A book’s index takes you straight to the right pages. This library index groups books by author and availability, so you can go straight to the copies you can borrow.",
+    intro:"An index is a list arranged in advance by the fields you search. It lets the database go straight to matching entries without checking every record.",
+    example:"The library groups books by author and then by availability. You can look up one author’s available books together.",
     byID:"By ID", byAuthor:"By author and availability"
   },
   ja:{
     title:"インデックスとは？",
-    intro:"本の巻末の索引を使うと、読みたいページをすぐに開けます。蔵書のインデックスも同じです。著者ごとに貸出状況で分けておくと、借りられる本をまとめて探せます。",
+    intro:"インデックスは、よく検索する項目でデータをあらかじめ並べた一覧です。全件を順に調べずに、条件に合う範囲を直接探せます。",
+    example:"蔵書を著者ごとにまとめ、さらに貸出状況で分けると、好きな著者の本で今借りられるものがひと目でわかります。",
     byID:"ID 順", byAuthor:"著者と貸出状況で分類"
   },
   es:{
     title:"¿Qué es un índice?",
-    intro:"El índice de un libro te lleva a la página que buscas. Aquí agrupamos los ejemplares por autor y disponibilidad para encontrar enseguida los que puedes pedir prestados.",
+    intro:"Un índice es una lista ordenada de antemano por los campos que usas al buscar. Permite ir directamente a las coincidencias sin revisar cada registro.",
+    example:"La biblioteca agrupa los libros por autor y luego por disponibilidad. Así puedes ver juntos los ejemplares disponibles de un autor.",
     byID:"Por ID", byAuthor:"Por autor y disponibilidad"
   },
   ko:{
     title:"인덱스란 무엇일까요?",
-    intro:"책 뒤의 색인으로 원하는 쪽을 바로 찾을 수 있어요. 도서관에서도 저자별로 책을 모아 대출 상태에 따라 나누면 빌릴 수 있는 책만 바로 찾을 수 있어요.",
+    intro:"인덱스는 자주 검색하는 항목을 기준으로 데이터를 미리 정렬한 목록이에요. 전체를 하나씩 살피지 않고 조건에 맞는 구간을 바로 찾을 수 있어요.",
+    example:"도서관에서 책을 저자별로 모은 뒤 대출 상태에 따라 나누면 원하는 저자의 책 중 지금 빌릴 수 있는 책을 한눈에 볼 수 있어요.",
     byID:"ID 순", byAuthor:"저자와 대출 상태별"
   },
   "zh-Hans":{
     title:"什么是索引？",
-    intro:"用书末的索引可以直接翻到需要的那一页。图书馆的索引按作者和借阅状态分组，能直接找到某位作者目前可借的书。",
+    intro:"索引是按常用的查询字段预先排好序的列表。数据库可以直接找到符合条件的范围，省去逐条检查的步骤。",
+    example:"图书馆先按作者、再按借阅状态给图书分组。这样就能直接找到某位作者目前可借的书。",
     byID:"按 ID 排列", byAuthor:"按作者和借阅状态分组"
   },
   "zh-Hant":{
     title:"什麼是索引？",
-    intro:"用書末的索引就能直接翻到想看的那一頁。圖書館的索引依作者和借閱狀態分組，能直接找到某位作者目前可借的書。",
+    intro:"索引是依常用的查詢欄位預先排好順序的清單。資料庫能直接找到符合條件的範圍，省去逐筆檢查的步驟。",
+    example:"圖書館先依作者、再依借閱狀態將圖書分組。這樣就能直接找到某位作者目前可借的書。",
     byID:"依 ID 排列", byAuthor:"依作者和借閱狀態分組"
   }
 };
@@ -69,7 +75,7 @@ function indexPrompt(button=false) {
 function indexSection() {
   const copy=indexLesson[current];
   return `<section id="flashlight" class="chapter">
-    ${chapterHead("flashlight",copy.title,copy.intro)}
+    ${chapterHead("flashlight",copy.title,copy.intro,copy.example)}
     <div class="lookup-try buttons">
       <button type="button" class="library-caption" data-index-toggle aria-controls="flashlight-demo">${indexPrompt(true)}</button>
       <p class="library-caption" role="status">${indexPrompt()}</p>

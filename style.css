@@ -79,15 +79,18 @@ h1 span { background:linear-gradient(103deg,#53eeff 4%,#97a1ff 48%,#e582ff 84%,#
 .chapter-head { margin-bottom:32px; max-width:56em; overflow-wrap:anywhere }
 .chapter-head p,.projects p { font-size:17px; line-height:1.8; color:#c9cbdf; text-wrap:pretty }
 .walkthrough { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:6% }
-.book-example { border:1px solid #8fbaff50; margin-bottom:22px; border-radius:15px; overflow:hidden; background:#0d1024 }
+.book-example { max-width:570px; border:1px solid #8fbaff50; margin-bottom:22px; border-radius:15px; overflow:hidden; background:#0d1024 }
 .book-example pre { margin:12px 0; padding-inline:16px }
 .json-bar { display:flex; align-items:center; gap:10px; padding:10px 18px; color:var(--tone); background:#8fbaff0c; border-bottom:1px solid var(--line) }
 .json-bar svg { width:20px }
 .json-bar span { margin-left:auto; font:600 13px ui-monospace,monospace }
-#architecture .modes { justify-content:flex-start; margin-bottom:18px }
+#architecture .modes { justify-content:flex-start; margin:0 0 18px }
 #architecture .route-art { width:100%; margin-block:0 }
-#architecture .walkthrough { align-items:start }
-#architecture-demo { position:sticky; top:calc(var(--head) + 32px) }
+#architecture .walkthrough { align-items:start; row-gap:24px }
+#architecture .chapter-head { margin-bottom:0; align-self:end }
+@media (min-width:1001px) {
+  #architecture-demo { grid-column:2; grid-row:1/3; align-self:center }
+}
 /* Reserve the height of the longest route, including wrapped translations. */
 #steps { display:grid }
 #steps ol { grid-area:1/1 }
@@ -112,11 +115,18 @@ h1 span { background:linear-gradient(103deg,#53eeff 4%,#97a1ff 48%,#e582ff 84%,#
 .eyebrow b { font-family:ui-monospace,monospace; border-right:1px solid #ffffff47; padding-right:14px }
 h2 { font-size:clamp(32px,3.4vw,53px); font-weight:720; line-height:1.15; letter-spacing:-.047em; margin:20px 0 25px; text-wrap:balance }
 :lang(ja) h2,:lang(zh) h2,:lang(ko) h2 { line-height:1.34; font-size:clamp(30px,3vw,44px); line-break:strict }
+:lang(ja) :is(h1,h2,h3,.tagline,.group-name,summary,.shelf a span) { word-break:auto-phrase; overflow-wrap:anywhere }
 :lang(ko) { word-break:keep-all }
 .prose { min-width:0; overflow-wrap:anywhere }
 .prose p,ol,.status,noscript p { color:#c9cbdf; font-size:17px; line-height:1.77; margin:0 0 1em; text-wrap:pretty }
 :lang(ja) .prose p,:lang(ja) ol { font-size:16px; line-height:1.95 }
 .prose p.hint { color:#e5d9ff; font-size:15px }
+main p.example-note {
+  margin:16px 0 0; padding:8px 14px; border-inline-start:2px solid var(--tone);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 6%,transparent),transparent);
+  font-size:clamp(14px,1.35vw,16px); line-height:1.8; color:#d2d5eb;
+}
+.example-note b { color:var(--tone); margin-inline-end:7px; font-size:.9em }
 details { border-block:1px solid var(--line); margin-top:26px; padding-block:17px }
 summary { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:16px; line-height:1.65; font-weight:600; cursor:pointer; list-style:none }
 summary::-webkit-details-marker { display:none }
@@ -339,11 +349,10 @@ details+.related { margin-top:0; border-top:0 }
   .roles span { font-size:14px }
 }
 @media (max-width:1000px) {
-  #architecture-demo { position:static; grid-row:2 }
+  #architecture-demo { grid-row:2 }
   #architecture .walkthrough { gap:16px }
   #architecture .prose { display:contents }
   #architecture .modes { margin:8px 0 0 }
-  #architecture .book-example { margin-bottom:0 }
   .hero { grid-template-columns:100%; padding:48px 0 86px; gap:25px; justify-items:center; max-width:650px }
   .lead { text-align:center; width:100% }
   .lead .eyebrow,.lead .buttons { justify-content:center }
@@ -386,9 +395,9 @@ details+.related { margin-top:0; border-top:0 }
   .network text { font-weight:600 }
   .network .hop1 { font-size:21px }
 }
-/* Four reading paths and their chapter shortcuts */
+/* Chapter navigation */
 .group-links,#menu { display:flex; align-items:center }
-.group-links { gap:clamp(18px,2vw,30px) }
+.group-links { gap:clamp(14px,1.5vw,22px) }
 .group-links a { position:relative; padding:13px 0; white-space:nowrap }
 .group-links [aria-current],#chapters [aria-current] { color:var(--tone) }
 .group-links [aria-current]:after { content:""; position:absolute; bottom:3px; inset-inline:0; height:2px; border-radius:2px; background:currentColor }
@@ -399,10 +408,10 @@ details+.related { margin-top:0; border-top:0 }
 #chapters .outline { width:min(1230px,88%); margin:auto; padding-block:26px 32px }
 #contents { padding:38px 0 44px }
 #contents h2 { font-size:18px; letter-spacing:.02em; margin:0 0 22px }
-.outline { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3% }
+.outline { display:grid; grid-template-columns:1fr 1fr 1.3fr 1fr .85fr; gap:2% }
 .outline>div { display:flex; flex-direction:column; align-items:start; border-top:1px solid var(--line); padding-top:10px }
 .outline a { display:flex; gap:12px; align-items:baseline; font-size:15px; line-height:1.5; color:#c8cade; padding:7px 0; overflow-wrap:anywhere }
-.outline .group-name { font-size:17px; color:var(--ink); font-weight:650; margin-bottom:5px }
+.outline .group-name { font-size:clamp(15px,1.38vw,17px); color:var(--ink); font-weight:650; margin-bottom:5px; text-wrap:balance }
 .group-name b { flex:none; color:var(--tone); font:600 13px/1.5 ui-monospace,monospace }
 .outline a:hover { color:var(--tone); text-decoration:underline; text-underline-offset:4px }
 .chapter-head .eyebrow { flex-wrap:wrap; row-gap:5px }
@@ -421,6 +430,8 @@ details+.related { margin-top:0; border-top:0 }
 }
 @media (max-width:1000px) {
   .outline { grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 5% }
+  .outline>div:last-child { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .outline>div:last-child .group-name { grid-column:1/-1 }
   #contents { max-width:720px; margin:auto }
 }
 @media (max-width:600px) {
