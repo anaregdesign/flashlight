@@ -7,6 +7,8 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	"github.com/anaregdesign/flashlight/server/internal/management"
+	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 func main() {
@@ -24,6 +26,9 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return store.RunProjection(ctx, sub)
+		if sub.Principal != "" {
+			return management.Supervise(ctx, space, store, hitch.Worker{Principal: sub.Principal, Consumer: sub.Consumer})
+		}
+		return store.RunProjection(ctx, sub.Subscription)
 	})
 }

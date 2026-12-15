@@ -14,7 +14,8 @@ service DocumentService {
   rpc Apply(ApplyRequest) returns (ApplyResponse);
   rpc Count(CountRequest) returns (CountResponse);
   // Server stream for one authenticated Group and partition. Empty frames
-  // signal readiness or liveness. Only AckChanges advances durable progress.
+  // signal readiness or liveness. AckChanges confirms matching events.
+  // A Group filter can skip nonmatching offsets between deliveries.
   rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
   rpc AckChanges(AckChangesRequest) returns (AckChangesResponse);
 }

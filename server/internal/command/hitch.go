@@ -11,23 +11,39 @@ import (
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
-func OpenHitch(settings config.Database) (*hitch.Client, *hitch.Keyspace, error) {
+func hitchConfig(settings config.Database) (hitch.Config, error) {
 	cert, err := tls.LoadX509KeyPair(settings.CertificateFile, settings.KeyFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load Hitch coordinator certificate: %w", err)
+		return hitch.Config{}, fmt.Errorf("load Hitch client certificate: %w", err)
 	}
 	pem, err := os.ReadFile(settings.CAFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load Hitch Store trust bundle: %w", err)
+		return hitch.Config{}, fmt.Errorf("load Hitch Store trust bundle: %w", err)
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(pem) {
-		return nil, nil, errors.New("Hitch Store trust bundle contains no certificates")
+		return hitch.Config{}, errors.New("Hitch Store trust bundle contains no certificates")
 	}
-	client, err := hitch.NewClient(hitch.Config{
+	return hitch.Config{
 		SeedStores: settings.Seeds, Credentials: hitch.Credentials{Certificate: cert, RootCAs: roots},
 		OperationTimeout: settings.OperationTimeout,
-	})
+	}, nil
+}
+
+func OpenAdmin(settings config.Database) (*hitch.MessagingAdmin, error) {
+	cfg, err := hitchConfig(settings)
+	if err != nil {
+		return nil, err
+	}
+	return hitch.NewMessagingAdmin(cfg)
+}
+
+func OpenHitch(settings config.Database) (*hitch.Client, *hitch.Keyspace, error) {
+	cfg, err := hitchConfig(settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := hitch.NewClient(cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure Hitch client: %w", err)
 	}

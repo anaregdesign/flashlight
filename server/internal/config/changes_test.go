@@ -75,3 +75,49 @@ func TestLoadWorkerIdentityAndPartition(t *testing.T) {
 		})
 	}
 }
+
+func TestManagedWorkerRejectsMixedAssignmentModes(t *testing.T) {
+	env := databaseEnv()
+	env[workerPrincipal.name] = "projector"
+	env[workerConsumer.name] = "uid"
+	if _, sub, err := LoadWorker(lookup(env)); err != nil || sub.Principal != "projector" {
+		t.Fatalf("worker = %+v, %v", sub, err)
+	}
+	env[workerPartition.name] = "1"
+	if _, _, err := LoadWorker(lookup(env)); err == nil {
+		t.Fatal("worker accepted both managed and static partitions")
+	}
+}
+
+func TestManagementConfiguration(t *testing.T) {
+	env := databaseEnv()
+	env[changes.name] = `{"topic":"changes","partitions":1,"collections":["orders"]}`
+	env[workerPrincipal.name] = "projector"
+	env[workerSelector.name] = "app=projector"
+	env[externalGroups.name] = `[{"group":"reader","principal":"server","collection":"orders","retention":"replay","start":"earliest"}]`
+	if _, err := LoadManagement(lookup(env)); err == nil {
+		t.Fatal("accepted coordinator credentials for operator")
+	}
+	delete(env, hitchCert.name)
+	delete(env, hitchKey.name)
+	env[operatorCert.name] = "op.pem"
+	env[operatorKey.name] = "op.key"
+	if m, err := LoadManagement(lookup(env)); err != nil || m.Selector == "" || len(m.Groups) != 1 || m.Database.CertificateFile != "op.pem" {
+		t.Fatalf("settings %+v, %v", m, err)
+	}
+	for _, bad := range []string{"flashlight-projections", "bad group"} {
+		env[externalGroups.name] = strings.Replace(env[externalGroups.name], "reader", bad, 1)
+		if _, err := LoadManagement(lookup(env)); err == nil {
+			t.Fatal("accepted invalid group")
+		}
+		env[externalGroups.name] = strings.Replace(env[externalGroups.name], bad, "reader", 1)
+	}
+	env[workerRoster.name] = `[]`
+	if _, err := LoadManagement(lookup(env)); err == nil {
+		t.Fatal("mixed discovery accepted")
+	}
+	delete(env, workerSelector.name)
+	if m, err := LoadManagement(lookup(env)); err != nil || m.Workers == nil {
+		t.Fatalf("missing explicit empty roster: %v", err)
+	}
+}

@@ -63,7 +63,8 @@ type DocumentServiceClient interface {
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
 	// Server stream for one authenticated Group and partition. Empty frames
-	// signal readiness or liveness. Only AckChanges advances durable progress.
+	// signal readiness or liveness. AckChanges confirms matching events.
+	// A Group filter can skip nonmatching offsets between deliveries.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest]) (*connect.ServerStreamForClient[v1.WatchChangesResponse], error)
 	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }
@@ -191,7 +192,8 @@ type DocumentServiceHandler interface {
 	Apply(context.Context, *connect.Request[v1.ApplyRequest]) (*connect.Response[v1.ApplyResponse], error)
 	Count(context.Context, *connect.Request[v1.CountRequest]) (*connect.Response[v1.CountResponse], error)
 	// Server stream for one authenticated Group and partition. Empty frames
-	// signal readiness or liveness. Only AckChanges advances durable progress.
+	// signal readiness or liveness. AckChanges confirms matching events.
+	// A Group filter can skip nonmatching offsets between deliveries.
 	WatchChanges(context.Context, *connect.Request[v1.WatchChangesRequest], *connect.ServerStream[v1.WatchChangesResponse]) error
 	AckChanges(context.Context, *connect.Request[v1.AckChangesRequest]) (*connect.Response[v1.AckChangesResponse], error)
 }

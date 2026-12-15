@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
@@ -37,33 +38,65 @@ func (s *Store) Reconcile(ctx context.Context, key document.Key) error {
 	if !s.projects(key.Collection) {
 		return nil
 	}
+	return s.reconcileBatch(ctx, []document.Key{key})
+}
+
+// A batch contains distinct keys. A failed size check is local and happens
+// before dispatch. Only independent projection work can be subdivided here.
+func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 	for range applyAttempts {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		req := &kv.ApplyRequest{Keyspace: s.space.Name()}
-		changes, err := s.projectImage(ctx, key, req)
-		if err != nil {
-			return err
+		images := make([][]byte, 0, 2*len(keys))
+		for _, key := range keys {
+			primary := storageKey(key)
+			shadow := bytes.Clone(primary)
+			shadow[0] = shadowPrefix
+			images = append(images, primary, shadow)
 		}
-		var arithmeticErr error
-		if len(changes) > 0 {
-			keys := make([][]byte, len(changes))
-			for i, change := range changes {
-				keys[i] = change.key
-			}
-			counts, err := s.observeProjection(ctx, req, keys)
+		// Bound a full page of maximal document images including framing.
+		const pageSize = maxHitchMessage / (maxDocumentRecordBytes + 1024)
+		rows := make([]*kv.BatchGetResult, 0, len(images))
+		for page := range slices.Chunk(images, pageSize) {
+			records, err := s.observeProjection(ctx, req, page)
 			if err != nil {
 				return err
 			}
-			if arithmeticErr = applyCountChanges(req, changes, counts); arithmeticErr != nil {
-				// A concurrent worker can remove a contribution between the two
-				// reads. Validate the cut before reporting invalid arithmetic.
+			rows = append(rows, records...)
+		}
+		totals := make(map[string]countDelta)
+		for i, key := range keys {
+			if err := s.projectImage(key, req, images[2*i], images[2*i+1], rows[2*i].GetRecord(), rows[2*i+1].GetRecord(), totals); err != nil {
+				return err
+			}
+		}
+		var arithmeticErr error
+		if len(totals) > 0 {
+			counters := make([][]byte, 0, len(totals))
+			for k := range totals {
+				counters = append(counters, []byte(k))
+			}
+			slices.SortFunc(counters, bytes.Compare)
+			counts, err := s.observeProjection(ctx, req, counters)
+			if err != nil {
+				return err
+			}
+			if arithmeticErr = applyCountChanges(req, counters, totals, counts); arithmeticErr != nil {
+				// Validate the observed cut before reporting invalid arithmetic.
 				req.Mutations = nil
 			}
 		}
 		if err := validateBatch(req); err != nil {
-			return err
+			if len(keys) == 1 {
+				return err
+			}
+			mid := len(keys) / 2
+			if err := s.reconcileBatch(ctx, keys[:mid]); err != nil {
+				return err
+			}
+			return s.reconcileBatch(ctx, keys[mid:])
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -107,73 +140,68 @@ func (s *Store) observeProjection(ctx context.Context, req *kv.ApplyRequest, key
 	return results, nil
 }
 
-type countChange struct {
-	key       []byte
-	increment bool
-}
+type countDelta struct{ removed, added uint64 }
 
-func (s *Store) projectImage(ctx context.Context, key document.Key, req *kv.ApplyRequest) ([]countChange, error) {
-	primary := storageKey(key)
-	shadow := bytes.Clone(primary)
-	shadow[0] = shadowPrefix
-	images, err := s.observeProjection(ctx, req, [][]byte{primary, shadow})
-	if err != nil {
-		return nil, err
-	}
-	source, saved := images[0].GetRecord(), images[1].GetRecord()
+func (s *Store) projectImage(key document.Key, req *kv.ApplyRequest, primary, shadow []byte, source, saved *kv.Record, totals map[string]countDelta) error {
 	row, err := decodeRow(source, key, primary)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var old, current *pb.MapValue
 	if saved != nil {
 		doc, err := decodeRecord(saved, key, shadow)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		old = &pb.MapValue{Fields: doc.Fields}
 	}
 	if row.live == nil {
 		if saved == nil {
-			return nil, nil
+			return nil
 		}
 		req.Mutations = append(req.Mutations, hitch.DeleteMutation(shadow))
 	} else {
 		if bytes.Equal(source.Value, saved.GetValue()) {
-			return nil, nil
+			return nil
 		}
 		current = &pb.MapValue{Fields: row.live.Fields}
 		req.Mutations = append(req.Mutations, hitch.PutMutation(shadow, source.Value))
 	}
-	var changes []countChange
+
 	for _, idx := range s.indexes[key.Collection] {
 		if !idx.definition.Async {
 			continue
 		}
 		from, err := idx.entryKey(old, key.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		to, err := idx.entryKey(current, key.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		moved := !bytes.Equal(from, to)
 		if from != nil && moved {
 			req.Mutations = append(req.Mutations, hitch.DeleteMutation(from))
 			if idx.definition.Count {
-				changes = append(changes, countChange{key: countKey(from, key.ID)})
+				k := string(countKey(from, key.ID))
+				delta := totals[k]
+				delta.removed++
+				totals[k] = delta
 			}
 		}
 		if to != nil {
 			// The payload and timestamps can change even for a stable tuple.
 			req.Mutations = append(req.Mutations, hitch.PutMutation(to, source.Value))
 			if idx.definition.Count && moved {
-				changes = append(changes, countChange{key: countKey(to, key.ID), increment: true})
+				k := string(countKey(to, key.ID))
+				delta := totals[k]
+				delta.added++
+				totals[k] = delta
 			}
 		}
 	}
-	return changes, nil
+	return nil
 }
 
 func countKey(entry []byte, id string) []byte {
@@ -192,27 +220,28 @@ func decodeCount(record *kv.Record, key []byte) (uint64, error) {
 	return binary.BigEndian.Uint64(record.Value), nil
 }
 
-func applyCountChanges(req *kv.ApplyRequest, changes []countChange, results []*kv.BatchGetResult) error {
-	for i, change := range changes {
-		count, err := decodeCount(results[i].GetRecord(), change.key)
+func applyCountChanges(req *kv.ApplyRequest, keys [][]byte, totals map[string]countDelta, results []*kv.BatchGetResult) error {
+	for i, k := range keys {
+		count, err := decodeCount(results[i].GetRecord(), k)
 		if err != nil {
 			return err
 		}
-		if change.increment {
-			if count == math.MaxUint64 {
-				return fmt.Errorf("materialized count overflow: %w", document.ErrResourceLimit)
-			}
-			count++
-		} else {
-			if count == 0 {
-				return errors.New("materialized count underflow")
-			}
-			count--
+		delta := totals[string(k)]
+		if count < delta.removed {
+			return errors.New("materialized count underflow")
 		}
+		count -= delta.removed
+		if delta.added > math.MaxUint64-count {
+			return fmt.Errorf("materialized count overflow: %w", document.ErrResourceLimit)
+		}
+		if delta.removed == delta.added {
+			continue
+		}
+		count += delta.added
 		if count == 0 {
-			req.Mutations = append(req.Mutations, hitch.DeleteMutation(change.key))
+			req.Mutations = append(req.Mutations, hitch.DeleteMutation(k))
 		} else {
-			req.Mutations = append(req.Mutations, hitch.PutMutation(change.key, binary.BigEndian.AppendUint64(nil, count)))
+			req.Mutations = append(req.Mutations, hitch.PutMutation(k, binary.BigEndian.AppendUint64(nil, count)))
 		}
 	}
 	return nil

@@ -4,16 +4,16 @@
 
 ## Provision the feed
 
-Choose the retention policy, Topic, partition count and Groups **before** bootstrapping Hitch. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. Every authorized Group receives notices for every enrolled collection. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
+Choose the Topic, partition count, retention limits and bootstrap Groups **before** bootstrapping Hitch. Use [flashlight-manage](managed.md) to add external Groups and assign workers. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. A Group receives notices for every enrolled collection unless scoped to a single collection by a publication selector. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
 
-The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers against three Hitch v0.11.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
+The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers and a filtered reader against three Hitch v0.16.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses the outbound coordinator identity `hitch://coordinator/flashlight-fixture`. Replace the coordinator IDs with your own.
 
 ```sh
 export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 ```
 
-- **Timed replay** can lose unacknowledged history when either time or byte retention runs out. To use it, replace `"retain_until_ack":true` with `"retention_millis":3600000`. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
-- **For retention until ACK**, provision a [protected Topic on Hitch v0.11.0](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/design/messaging.md#protected-delivery) as shown above. Keep `retention_bytes`. Every configured Group starts at zero, including one that has never connected. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
+- **Timed replay** can lose unacknowledged history when either time or byte retention runs out. For a replay reader alongside projections, replace `"retain_until_ack":true` with `"retention_millis":3600000,"protected_groups":["flashlight-projections"]`. This changes the external Group to bounded replay. Protect every additional reader that needs complete history. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
+- **For retention until ACK**, provision a [protected Topic on Hitch v0.16.0](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/messaging.md#protected-delivery) as shown above. Keep `retention_bytes`. Every configured Group starts at zero, including one that has never connected. Only the prefix acknowledged by **all** Groups can be reclaimed. A full partition delays relay. A growing backlog can then exhaust the source shard's bounded Outbox and cause new writes with publications to fail. Provision only Groups that will actually run. Size each partition for peak encoded arrival rate and the longest expected ACK delay, including reassignment. Test a stopped consumer and recovery before relying on this policy.
 
 The Store policy is static. Do not change it in place or during restore. Keep the same Keyspace, Topic and partition count in the Flashlight manifest. Store permissions use Hitch coordinator IDs. Client access uses separate [Flashlight mTLS identities](mutual-tls.md).
 
@@ -28,13 +28,13 @@ FLASHLIGHT_INDEXES='[{"collection":"tickets","name":"by_status","fields":[{"path
 flashlight-init
 ```
 
-Start one supervised worker per zero-based partition with the same Hitch connection settings. Its reserved Group is `flashlight-projections`. Give each process a unique consumer name. The worker reads the manifest and connects directly to Hitch. For an external-only feed omit the asynchronous definitions, projection Group and workers.
+For fixed assignments start one supervised worker per zero-based partition with the same Hitch connection settings. Its reserved Group is `flashlight-projections`. Give each process a unique consumer name. The worker reads the manifest and connects directly to Hitch. For an external-only feed omit the asynchronous definitions, projection Group and workers.
 
 ```sh
 FLASHLIGHT_PROJECTION_PARTITION=0 FLASHLIGHT_PROJECTION_CONSUMER=tickets-worker-0 flashlight-project
 ```
 
-For timed replay, establish subscriptions **before accepting writes**. The worker opens its stream with no explicit start offset. Its first frame can arrive after old notices have already expired. Server readiness does not check worker progress, publisher permissions or retention. Monitor workers independently and check Query and Count against known writes.
+For timed replay, establish subscriptions **before accepting writes**. Only external consumers can use timed replay. The reserved projection Group requires protected, unfiltered history with no automatic quarantine. For automatic assignment follow [the managed worker guide](managed.md). Server readiness does not check worker progress, publisher permissions or retention. Monitor workers independently and check Query and Count against known writes.
 
 In a separate process, set the [listener and mTLS settings](configuration.md#listener-and-tls) and bind an authorized Document client URI to the external Group. Keep assignments and the outbound coordinator identity consistent across replicas so another Server can resume a delivery. A mapped caller is also a Document API client with read and write access.
 
@@ -101,8 +101,8 @@ func consumeBatches(ctx context.Context, client *sdk.Client, sub sdk.Subscriptio
 		if err != nil {
 			return err
 		}
-		if want := d.NextOffset + uint64(len(d.Changes)); next != want {
-			return fmt.Errorf("ACK returned offset %d, expected %d", next, want)
+		if want := d.NextOffset + uint64(len(d.Changes)); next < want {
+			return fmt.Errorf("ACK returned offset %d, expected at least %d", next, want)
 		}
 	}
 }
@@ -114,10 +114,10 @@ A delivery uses up to 32 events and 128 KiB of encoded Hitch event credit. `Next
 
 - Set `RequireOrigin` only when creating a Group that must start at offset zero. Once the SDK receives a valid frame, including an empty one, it clears this requirement for reconnects. When opening a new watch for an established Group, pass `false`.
 - A transient disconnect, `UNAVAILABLE` response or premature end of stream triggers reconnect with randomized exponential backoff capped at 2 seconds while the context is live. A receive that sees no frame for 40 seconds also triggers reconnect. This timer runs while waiting for a frame. Cancel the context to stop. Allow [separate HTTP capacity](configuration.md#http-limits-and-deadlines) for ACKs.
-- Only a committed ACK advances the Group. A successful send, a completed handler and a closed stream leave the cursor alone. A lost ACK reply can mean the Group already advanced. Hitch can retry the same token within its operation deadline. A consumer can repeat the most recent ACK within the same assignment.
+- Only a committed ACK advances past delivered events. A selector skips excluded offsets between deliveries. A duplicate ACK can report the cursor after such a skip. A successful send, a completed handler and a closed stream leave the cursor alone. A lost ACK reply can mean the Group already advanced. Hitch can retry the same token within its operation deadline. A consumer can repeat the most recent ACK within the same assignment.
 - Finish processing and ACK within 30 seconds of the Store issuing the range, including network time. One range can be outstanding. Reconnecting to its current assignment replays that exact range without extending the deadline. An expired or reassigned lease invalidates the old token. The next assignment starts at the durable cursor and can group unread events differently.
 - A caller without a Group binding gets `PERMISSION_DENIED`. An unconfigured feed or rejected Hitch coordinator identity or Group policy produces `FAILED_PRECONDITION`. Fix the configuration before opening another watch.
-- An assignment conflict (`ABORTED`) ends the watch. Ensure the previous owner has stopped and wait for its lease to expire before taking over. Reopen with the same Group binding. Switching the consumer name does not reset progress. For a retention gap, follow [gap recovery](#recover-after-a-gap).
+- An assignment conflict (`ABORTED`) ends the watch. Ensure the previous owner has stopped and wait for its lease to expire before taking over. Reopen with the same Group binding. Switching the consumer name does not reset progress. An ACK after replay expiry may fail with `OUT_OF_RANGE` (`sdk.ErrOffsetExpired`). For a retention gap, follow [gap recovery](#recover-after-a-gap).
 
 The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before retrying transient storage errors, resource limits or conflicts with backoff from 1 to 10 seconds. A rejected Group policy, malformed delivery, expired cursor or uncertain Apply outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#streaming-delivery).
 
@@ -139,7 +139,7 @@ func openTickets(ctx context.Context, client *sdk.Client) (sdk.Page, uint64, err
 }
 ```
 
-Each worker re-reads the latest primary for each distinct key in the delivery. A guarded transaction per document replaces its projected image, covering rows and affected counters together. Updates to documents in one source batch can become visible separately. Query and Count are separate reads and can observe different progress. Count includes all matching projected documents, even if Query returns a short page. Keep write preconditions on primary documents. See the [projection invariants and verification](projection-engine.md).
+The worker [pipelines up to four ranges](projection-pipeline.md), re-reads each distinct projected primary and shadow, and combines counter deltas per tuple. Each guarded transaction replaces a batch of projected images, covering rows and affected counters together. Updates to documents in one source batch can become visible separately. Query and Count are separate reads and can observe different progress. Count includes all matching projected documents, even if Query returns a short page. Keep write preconditions on primary documents. See the [projection invariants and verification](projection-engine.md).
 
 ## Recover after a gap
 

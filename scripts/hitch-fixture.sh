@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared by the live check and benchmark runner. All resources are disposable.
 
-# Hitch Store v0.11.0 beta, multi-platform OCI index.
-fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:9ba712f0536aa16e5f208cbbec6fab608b0b64b9db8b96b93565f35691c27887
+# Hitch Store v0.16.0 beta, multi-platform OCI index.
+fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:d3cb3b51d1c17b857cdba26c062d15dbbcd80b4121ca3661240a10cedfb24306
 fixture_seeds=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 fixture_keyspace=flashlight
 # Split orders IDs at m, separate document and index records, then split by_status at m.
@@ -34,6 +34,7 @@ store-1 serverAuth,clientAuth DNS:store-1,URI:hitch://store/1
 store-2 serverAuth,clientAuth DNS:store-2,URI:hitch://store/2
 store-3 serverAuth,clientAuth DNS:store-3,URI:hitch://store/3
 coordinator clientAuth URI:hitch://coordinator/flashlight-fixture
+operator clientAuth URI:hitch://operator/flashlight-fixture
 application serverAuth DNS:flashlight,IP:127.0.0.1
 document clientAuth URI:spiffe://flashlight-fixture/document
 prometheus clientAuth URI:spiffe://flashlight-fixture/metrics
@@ -43,7 +44,11 @@ EOF
 fixture_start_stores() {
     local id incarnation
     incarnation=$(openssl rand -hex 16)
-    docker network create "$fixture_name" >/dev/null
+    if [[ -n ${HITCH_FIXTURE_SUBNET:-} ]]; then
+        docker network create --subnet "$HITCH_FIXTURE_SUBNET" "$fixture_name" >/dev/null
+    else
+        docker network create "$fixture_name" >/dev/null
+    fi
     for id in 1 2 3; do
         docker volume create "$fixture_name-store-$id" >/dev/null
         docker run --detach --name "$fixture_name-store-$id" --network "$fixture_name" --network-alias "store-$id" \

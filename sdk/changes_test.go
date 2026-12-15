@@ -463,3 +463,25 @@ func TestWatchStopsOnAckFailureOrWrongOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchAcceptsFilteredProgressAndSurfacesExpiredAck(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		server := oneDelivery(changePair())
+		server.ack = func(*pb.AckChangesRequest) (*pb.AckChangesResponse, error) {
+			if expired {
+				return nil, connect.NewError(connect.CodeOutOfRange, errors.New("expired"))
+			}
+			// The original ACK confirmed offsets 0 and 1. A duplicate ACK
+			// returns the cursor after the selector skipped offsets 2 and 3.
+			return &pb.AckChangesResponse{NextOffset: 4}, nil
+		}
+		err := changeClient(t, server).Watch(t.Context(), sdk.Subscription{Consumer: "worker"}, func(context.Context, sdk.Change) error { return nil })
+		if expired {
+			if !errors.Is(err, sdk.ErrOffsetExpired) || connect.CodeOf(err) != connect.CodeOutOfRange {
+				t.Fatal(err)
+			}
+		} else if connect.CodeOf(err) != connect.CodeAborted {
+			t.Fatalf("did not reach end of stream: %v", err)
+		}
+	}
+}

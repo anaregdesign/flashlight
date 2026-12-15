@@ -27,6 +27,10 @@ type feedSpace struct {
 	opens, closes, receives int
 	receive                 func() (*hitch.Delivery, error)
 	onAck                   func()
+	ctx                     context.Context
+	sent                    bool
+	state                   *cluster.InspectResponse
+	ackMany                 func([][]byte) (uint64, error)
 }
 
 func (s *feedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
@@ -39,8 +43,25 @@ func (s *feedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyR
 	return r, err
 }
 
-func (s *feedSpace) subscribe(_ context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (deliveryStream, error) {
-	if sub.TopicID != "changes" || size != 32 || budget != 128<<10 {
+func (s *feedSpace) Inspect(context.Context, hitch.Subscription) (*cluster.InspectResponse, error) {
+	if s.state != nil {
+		return s.state, nil
+	}
+	return &cluster.InspectResponse{Exists: true, Partitions: 1, Incarnation: []byte("cluster"), Policy: &cluster.SubscriptionPolicy{Protected: true}}, nil
+}
+
+func (s *feedSpace) AckCompleted(ctx context.Context, h hitch.Subscription, tokens [][]byte) (uint64, error) {
+	if s.ackMany != nil {
+		return s.ackMany(tokens)
+	}
+	if len(tokens) != 1 {
+		return 0, errors.New("unexpected range count")
+	}
+	return s.Ack(ctx, h, tokens[0])
+}
+func (s *feedSpace) subscribe(ctx context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (deliveryStream, error) {
+	s.ctx, s.sent = ctx, false
+	if sub.TopicID != "changes" || !(size == 32 && budget == 128<<10 && sub.MaxInFlight == 0 || size == 64 && budget == 256<<10 && sub.MaxInFlight == 4) {
 		return nil, errors.New("unexpected subscription")
 	}
 	if s.opens != s.closes {
@@ -52,9 +73,16 @@ func (s *feedSpace) subscribe(_ context.Context, sub hitch.Subscription, start *
 }
 
 func (s *feedSpace) Receive() (*hitch.Delivery, error) {
+	if s.sent {
+		<-s.ctx.Done()
+		return nil, s.ctx.Err()
+	}
+	s.sent = true
 	s.receives++
 	if s.receive != nil {
-		return s.receive()
+		d, err := s.receive()
+		s.sent = s.ackMany == nil && d != nil && len(d.Events) > 0
+		return d, err
 	}
 	return s.page, s.readErr
 }
@@ -99,8 +127,7 @@ func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 
 func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 	f, s, sub := feedFixture(t)
-	// The first two events share a key. The second distinct key commits
-	// but loses its response. The third must wait for redelivery.
+	// The first two events share a key. All distinct keys commit once, but the reply is lost.
 	for i, id := range []string{"b", "c"} {
 		projectionWrite(t, s, putOrder(id, "open", "payload"))
 		f.page.Events = append(f.page.Events, &cluster.TopicEvent{
@@ -108,19 +135,19 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 		})
 		f.page.EndOffset++
 	}
-	f.unknownAt = f.applied + 2
+	f.unknownAt = f.applied + 1
 	if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrUnknownCommit) ||
 		f.acks != 0 || len(f.last.Publications) != 0 || f.receives != 1 || f.closes != 1 {
 		t.Fatalf("unknown projection must stop without ACK or publication: %v", err)
 	}
-	checkProjection(t, s, "open", 2)
+	checkProjection(t, s, "open", 3)
 	before := f.applied
 	peer := openFixture(t, f)
 	peer.messages = f
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f.onAck = cancel
-	if err := peer.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.applied != before+3 || f.closes != 2 {
+	if err := peer.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.applied != before+1 || f.closes != 2 {
 		t.Fatalf("redelivery: %v, acks=%d, applies=%d", err, f.acks, f.applied-before)
 	}
 	checkProjection(t, peer, "open", 3)
