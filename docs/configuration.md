@@ -1,10 +1,10 @@
 # Configuration
 
-`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Flashlight needs no data volume.
+`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Flashlight needs no data volume.
 
 ## Hitch connection
 
-Provision three seed Stores using the [Hitch v0.11.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.11.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project` and `flashlight-rebuild` use the public Hitch Go SDK `v0.8.0` over mTLS. Make every advertised Store origin reachable from all four commands, including from within their containers.
+Provision three seed Stores using the [Hitch v0.16.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the public Hitch Go SDK `v0.12.0` over mTLS. Make every advertised Store origin reachable from all five Hitch clients, including from within their containers.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -15,20 +15,35 @@ Provision three seed Stores using the [Hitch v0.11.0 configuration](https://gith
 | `FLASHLIGHT_HITCH_KEY_FILE` | Required | PEM private key for the coordinator certificate. |
 | `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | `10s` | Time budget for Hitch unary operations and each subscription opening attempt. An established stream remains open while its context is live and the connection is healthy. |
 | `FLASHLIGHT_INDEXES` | `[]` | Initializer only. JSON array of index definitions with `collection`, `name`, and `fields`, whose entries have `path` (an array of field names) and `type` (a scalar type name). Optional booleans `async` and `count` default to false. Count requires an asynchronous index. |
-| `FLASHLIGHT_CHANGES` | Unset | Initializer only. JSON object containing a `topic` name, `partitions` (1–256) and `collections` (1–256 distinct collection names). Enroll every asynchronously indexed collection. |
+| `FLASHLIGHT_CHANGES` | Unset | Initializer and manager only. JSON object containing a `topic` name, `partitions` (1–256) and `collections` (1–256 distinct collection names). Enroll every asynchronously indexed collection. |
 
 Use the initializer only on a new, empty Keyspace. The Server and workers read the immutable manifest. Neither initializer setting can change an existing Keyspace. See [index definitions](query.md#declare-indexes-at-initialization). The Hitch client loads its credentials at startup. They are separate from the reloadable inbound listener credentials.
 
 ## Projection worker
 
-Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistently on every Store before bootstrap. Topic, Group and consumer names use `[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}`. Run one `flashlight-project` per partition. The worker uses the reserved Group `flashlight-projections`.
+Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistently on every Store before bootstrap. Topic, Group and consumer names use `[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}`. For static assignment run one `flashlight-project` per partition. For [managed assignment](managed.md) run one per worker identity and let Hitch record ownership. The worker uses the reserved Group `flashlight-projections`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FLASHLIGHT_PROJECTION_PARTITION` | Required | Worker only. Zero-based partition (0–255) below the manifest partition count. |
-| `FLASHLIGHT_PROJECTION_CONSUMER` | Required | Worker only. Unique consumer name for this worker. |
+| `FLASHLIGHT_PROJECTION_PARTITION` | Static mode only | Required zero-based partition (0–255) below the manifest partition count. |
+| `FLASHLIGHT_PROJECTION_CONSUMER` | Required | Worker only. Unique consumer name for this worker. Use the Pod UID for Kubernetes discovery. |
+| `FLASHLIGHT_PROJECTION_PRINCIPAL` | Managed mode only | Coordinator ID of the worker certificate. Required for managed workers and assignment plans. Omit the partition in this mode. |
 
 `flashlight-rebuild` needs only the Hitch connection settings. It sweeps all asynchronously indexed collections. See [gap recovery](changes.md#recover-after-a-gap).
+
+## Subscription manager
+
+`flashlight-manage` uses the [Hitch connection settings](#hitch-connection) with the two operator settings below in place of the coordinator certificate and key. Supply the original `FLASHLIGHT_CHANGES` JSON. The manager checks the partition count against Hitch and trusts the operator to supply the correct Keyspace, Topic and enrolled collections. It has no Document credentials.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_HITCH_OPERATOR_CERT_FILE` | Required | PEM chain with a `hitch://operator/<name>` URI SAN. |
+| `FLASHLIGHT_HITCH_OPERATOR_KEY_FILE` | Required | Matching operator private key PEM path. |
+| `FLASHLIGHT_SUBSCRIPTIONS` | Unset | External Groups to create once. Each JSON array entry has `group`, `principal`, `retention` (`protected` or `replay`), `start` (`origin`, `earliest` or `latest`) and an optional enrolled `collection`. |
+| `FLASHLIGHT_PROJECTION_WORKERS` | Unset | One-shot assignment to a JSON array of up to 256 distinct consumer names. An explicit `[]` parks the Group. |
+| `FLASHLIGHT_PROJECTION_SELECTOR` | Unset | Continuous reconciliation using a Kubernetes Pod label selector in the current namespace. |
+
+Request external Group creation, assignment or both. For assignment set `FLASHLIGHT_PROJECTION_PRINCIPAL` and exactly one of the two roster settings. Without a selector the command exits after one pass. See [managed subscriptions](managed.md) for recovery, role separation and deployment examples.
 
 ## Listener and TLS
 

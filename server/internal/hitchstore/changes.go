@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
 	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
@@ -25,6 +26,8 @@ type deliveryStream interface {
 type messaging interface {
 	subscribe(context.Context, hitch.Subscription, *uint64, uint32, uint32) (deliveryStream, error)
 	Ack(context.Context, hitch.Subscription, []byte) (uint64, error)
+	AckCompleted(context.Context, hitch.Subscription, [][]byte) (uint64, error)
+	Inspect(context.Context, hitch.Subscription) (*cluster.InspectResponse, error)
 }
 
 // Adapt the SDK's concrete stream without exposing transport types to document.
@@ -70,7 +73,48 @@ func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscr
 	return s.messages, hitch.Subscription{TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
 }
 
+// The durable token already carries the ACK fence across replicas. Only the
+// stream needs an Inspect to pin its generation across transparent reconnects.
+func (s *Store) openStream(ctx context.Context, sub document.Subscription, start *uint64, projection bool) (messaging, hitch.Subscription, deliveryStream, error) {
+	m, h, err := s.subscription(sub)
+	if err != nil {
+		return nil, h, nil, err
+	}
+	state, err := m.Inspect(ctx, h)
+	if err != nil {
+		return nil, h, nil, deliveryError(err)
+	}
+	if !state.GetExists() || len(state.Incarnation) == 0 || state.Partitions != s.feed.Partitions {
+		return nil, h, nil, document.ErrChangeFeedNotReady
+	}
+	h.Generation, h.ClusterIncarnation = state.Generation, state.Incarnation
+	count, credit := uint32(changeEvents), uint32(changeCredit)
+	if projection {
+		p := state.Policy
+		if !p.GetProtected() || p.MaxNacks != 0 || len(p.KeyPrefix) > 0 || p.Kind != cluster.EventKind_EVENT_KIND_UNSPECIFIED || state.DeadLetterInfo != nil {
+			return nil, h, nil, document.ErrChangeFeedNotReady
+		}
+		if sub.ClusterIncarnation != "" {
+			if sub.ClusterIncarnation != string(state.Incarnation) || sub.Generation != state.Generation || state.Assignment.GetConsumer() != sub.Consumer {
+				return nil, h, nil, document.ErrConflict
+			}
+		} else if state.Assignment != nil || sub.Generation != 0 {
+			return nil, h, nil, document.ErrChangeFeedNotReady
+		}
+		h.MaxInFlight = projectionRanges
+		count, credit = projectionEvents, projectionBytes
+	}
+	stream, err := m.subscribe(ctx, h, start, count, credit)
+	if err != nil {
+		return nil, h, nil, deliveryError(err)
+	}
+	return m, h, stream, nil
+}
+
 func deliveryError(err error) error {
+	if errors.Is(err, hitch.ErrOffsetExpired) {
+		return document.ErrOffsetExpired
+	}
 	switch connect.CodeOf(err) {
 	case connect.CodePermissionDenied, connect.CodeUnauthenticated:
 		// Retrying cannot repair a mismatched coordinator identity or Group policy.
@@ -91,17 +135,13 @@ func deliveryError(err error) error {
 // WatchChanges receives exactly one frame at a time. The SDK owns reconnects.
 // A failed send or handler closes the stream without implicitly acknowledging it.
 func (s *Store) WatchChanges(ctx context.Context, sub document.Subscription, origin bool, send func(document.Delivery) error) error {
-	m, h, err := s.subscription(sub)
-	if err != nil {
-		return err
-	}
 	var start *uint64
 	if origin {
 		start = new(uint64)
 	}
-	stream, err := m.subscribe(ctx, h, start, changeEvents, changeCredit)
+	_, _, stream, err := s.openStream(ctx, sub, start, false)
 	if err != nil {
-		return deliveryError(err)
+		return err
 	}
 	defer stream.Close()
 	for {
@@ -112,7 +152,7 @@ func (s *Store) WatchChanges(ctx context.Context, sub document.Subscription, ori
 		if err != nil && !errors.Is(err, hitch.ErrOffsetExpired) {
 			return deliveryError(err)
 		}
-		frame, err := s.decodeDelivery(sub, d, errors.Is(err, hitch.ErrOffsetExpired))
+		frame, err := s.decodeDelivery(sub, d, errors.Is(err, hitch.ErrOffsetExpired), false)
 		if err != nil {
 			return err
 		}
@@ -125,10 +165,14 @@ func (s *Store) WatchChanges(ctx context.Context, sub document.Subscription, ori
 	}
 }
 
-func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, expired bool) (document.Delivery, error) {
+func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, expired, projection bool) (document.Delivery, error) {
 	var out document.Delivery
 	invalid := errors.New("invalid Hitch document change delivery")
-	if d == nil || d.OutstandingBytes > changeCredit || d.OldestOffset > d.EndOffset || d.NextOffset > d.EndOffset {
+	events, credit := changeEvents, uint32(changeCredit)
+	if projection {
+		events, credit = projectionEvents, projectionBytes
+	}
+	if d == nil || d.OutstandingBytes > credit || d.OldestOffset > d.EndOffset || d.NextOffset > d.EndOffset {
 		return out, invalid
 	}
 	if len(d.Events) == 0 && d.OutstandingBytes != 0 {
@@ -142,14 +186,18 @@ func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, exp
 		out.Expired = true
 		return out, nil
 	}
-	if out.Next < out.Oldest || len(d.Events) > changeEvents || uint64(len(d.Events)) > out.End-out.Next || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || out.End != out.Next)) {
+	first := out.Next
+	if projection && len(d.Events) > 0 {
+		first = d.Events[0].GetOffset()
+	}
+	if out.Next < out.Oldest || first < out.Next || first > out.End || len(d.Events) > events || uint64(len(d.Events)) > out.End-first || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || !projection && out.End != out.Next)) {
 		return document.Delivery{}, invalid
 	}
 	for i, event := range d.Events {
 		pub := event.GetPublication()
 		body := pub.GetPayload()
 		key, e := decodePrimaryKey(pub.GetKey())
-		if e != nil || !s.feed.Includes(key.Collection) || pub.GetTopicId() != s.feed.Topic || event.GetChange() != nil || len(event.GetEventId()) != 32 || event.GetOffset() != out.Next+uint64(i) || len(body) != 9 || body[0] > 1 {
+		if e != nil || !s.feed.Includes(key.Collection) || pub.GetTopicId() != s.feed.Topic || event.GetChange() != nil || len(event.GetEventId()) != 32 || event.GetOffset() != first+uint64(i) || len(body) != 9 || body[0] > 1 {
 			return document.Delivery{}, invalid
 		}
 		hash := sha256.Sum256(pub.Key)

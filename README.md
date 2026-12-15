@@ -89,7 +89,9 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use matching Flashlight v0.8.0 Server, SDK and Protobuf modules with Hitch v0.11.0 beta on fresh Store volumes (format 8). The streaming API changes the wire contract. Flashlight keeps manifest version 3. Initialize a dedicated Keyspace only for a new database. To upgrade Hitch, [restore a verified logical backup](docs/operations.md#restore-drill-and-cutover) into an isolated cluster. For an older Flashlight format, follow the instructions to [transfer data explicitly](docs/admin.md#replace-an-older-format) and discard saved timestamps and page tokens at cutover.
+Use matching Flashlight v0.9.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
+
+Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
 ## Recover from an uncertain commit
 
@@ -130,7 +132,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 ## Go module releases
 
-Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [five commands](docs/admin.md) at the tagged version.
+Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 

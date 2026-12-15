@@ -1,0 +1,203 @@
+// Package management assigns projection partitions and provisions external
+// readers. Durable ownership and progress live exclusively in Hitch.
+package management
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/anaregdesign/flashlight/server/internal/config"
+	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
+	hitch "github.com/anaregdesign/hitch/sdk"
+	"google.golang.org/protobuf/proto"
+)
+
+const observationInterval = 10 * time.Second
+
+type admin interface {
+	Inspect(context.Context, *cluster.TopicPartition, string) (*cluster.InspectResponse, error)
+	Control(context.Context, *cluster.ControlRequest) (*cluster.ControlResponse, error)
+	Rebalance(context.Context, hitch.RebalancePlan) ([]*cluster.ControlResponse, error)
+}
+
+type controller struct {
+	admin       admin
+	settings    config.Management
+	incarnation []byte
+}
+
+func Manage(ctx context.Context, settings config.Management, a admin) error {
+	c := controller{admin: a, settings: settings}
+	if settings.Workers != nil {
+		if err := validateRoster(settings.Workers); err != nil {
+			return err
+		}
+	}
+	for _, group := range settings.Groups {
+		if err := c.create(ctx, group); err != nil {
+			return err
+		}
+	}
+	if settings.Selector == "" {
+		if settings.Workers == nil {
+			return nil
+		}
+		return c.assign(ctx, func(context.Context) ([]string, error) { return settings.Workers, nil })
+	}
+	list, err := podDiscovery(settings.Selector)
+	if err != nil {
+		return err
+	}
+	for ctx.Err() == nil {
+		if err := c.assign(ctx, list); err != nil && ctx.Err() == nil {
+			slog.Error("assignment reconciliation failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(observationInterval):
+		}
+	}
+	return nil
+}
+
+func (c *controller) inspect(ctx context.Context, topic *cluster.TopicPartition, group string) (*cluster.InspectResponse, error) {
+	s, err := c.admin.Inspect(ctx, topic, group)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.GetIncarnation()) == 0 || s.Partitions != c.settings.Feed.Partitions || c.incarnation != nil && !bytes.Equal(s.Incarnation, c.incarnation) {
+		return nil, errors.New("Hitch cluster incarnation or partition count mismatch")
+	}
+	c.incarnation = s.Incarnation
+	return s, nil
+}
+
+// CREATE only. A rerun must never reset a position, demote a protected Group
+// or recreate an operator tombstone, even after a partially successful run.
+func (c *controller) create(ctx context.Context, g config.ExternalGroup) error {
+	policy := &cluster.SubscriptionPolicy{Principals: []string{g.Principal}, Protected: g.Retention == "protected", Kind: cluster.EventKind_EVENT_KIND_PUBLICATION}
+	if g.Collection != "" {
+		policy.KeyPrefix = hitchstore.CollectionPrefix(g.Collection)
+	}
+	for i := range c.settings.Feed.Partitions {
+		topic := &cluster.TopicPartition{Keyspace: c.settings.Database.Keyspace, TopicId: c.settings.Feed.Topic, Partition: i}
+		s, err := c.inspect(ctx, topic, g.Group)
+		if err != nil {
+			return err
+		}
+		if s.Exists && proto.Equal(s.Policy, policy) && !s.OffsetExpired && s.Assignment == nil {
+			continue
+		}
+		if s.Exists || s.Revision != 0 {
+			return fmt.Errorf("group %s partition %d has conflicting policy, expired progress or a tombstone", g.Group, i)
+		}
+		req := &cluster.ControlRequest{Topic: topic, Group: g.Group, ExpectedIncarnation: s.Incarnation, ExpectedRevision: s.Revision,
+			Action: cluster.ControlAction_CONTROL_ACTION_CREATE, Policy: policy, Reason: "Flashlight external reader at " + g.Start}
+		switch g.Start {
+		case "origin":
+			req.Start = &cluster.ControlRequest_Offset{Offset: 0}
+		case "earliest":
+			req.Start = &cluster.ControlRequest_Earliest{Earliest: true}
+		case "latest":
+			req.Start = &cluster.ControlRequest_Latest{Latest: true}
+		default:
+			return errors.New("missing start position")
+		}
+		result, err := c.admin.Control(ctx, req)
+		if err != nil {
+			return fmt.Errorf("create %s partition %d: %w", g.Group, i, err)
+		}
+		slog.Info("created change subscription", "partition", i, "group", g.Group, "revision", result.GetRevision())
+	}
+	return nil
+}
+
+func validateRoster(consumers []string) error {
+	if len(consumers) > 256 {
+		return errors.New("too many projection workers")
+	}
+	slices.Sort(consumers)
+	for i, name := range consumers {
+		if !document.ValidMessagingName(name) || i > 0 && name == consumers[i-1] {
+			return errors.New("invalid or duplicate projection consumer")
+		}
+	}
+	return nil
+}
+
+func checkProjection(s *cluster.InspectResponse, principal string, partitions uint32) error {
+	p := s.GetPolicy()
+	if !s.GetExists() || s.Partitions != partitions || len(s.Incarnation) == 0 || !p.GetProtected() ||
+		len(p.KeyPrefix) != 0 || p.Kind != cluster.EventKind_EVENT_KIND_UNSPECIFIED || p.MaxNacks != 0 ||
+		!slices.Contains(p.Principals, principal) || s.OffsetExpired || s.DeadLetterInfo != nil {
+		return errors.New("expected an authorized protected projection group without gaps, selectors or quarantine")
+	}
+	return nil
+}
+
+type roster func(context.Context) ([]string, error)
+
+// Read the CAS vector before discovering membership. A competing plan fences
+// stale writes. Re-inspection after a partial plan supplies a new revision above
+// every observed assignment. No local epoch counter is needed on restart.
+func (c *controller) assign(ctx context.Context, list roster) error {
+	m := c.settings
+	plan := hitch.RebalancePlan{Keyspace: m.Database.Keyspace, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
+	var reason string
+	consistent := true
+	for i := range m.Feed.Partitions {
+		topic := &cluster.TopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
+		s, err := c.inspect(ctx, topic, plan.Group)
+		if err != nil {
+			return err
+		}
+		if err := checkProjection(s, m.Principal, m.Feed.Partitions); err != nil {
+			return err
+		}
+		plan.ExpectedRevisions = append(plan.ExpectedRevisions, s.Revision)
+		r := s.Assignment.GetRevision()
+		if i == 0 {
+			reason = s.Audit.GetReason()
+		}
+		if r == 0 || s.Audit.GetAction() != cluster.ControlAction_CONTROL_ACTION_ASSIGN || s.Audit.GetReason() != reason || i != 0 && plan.Revision != r {
+			consistent = false
+		}
+		plan.Revision = max(r, plan.Revision)
+	}
+	consumers, err := list(ctx)
+	if err != nil {
+		return err
+	}
+	if err := validateRoster(consumers); err != nil {
+		return err
+	}
+	// The digest of a complete, sorted roster survives controller restart in
+	// Hitch's latest audit. It never substitutes for assignment or cursor checks.
+	id := sha256.Sum256([]byte(m.Principal + "\x00" + strings.Join(consumers, "\x00")))
+	plan.Reason = fmt.Sprintf("Flashlight projection roster %x", id)
+	if consistent && reason == plan.Reason {
+		return nil
+	}
+	if plan.Revision == math.MaxUint64 {
+		return errors.New("roster revision exhausted")
+	}
+	plan.Revision++
+	plan.ClusterIncarnation = c.incarnation
+	for _, name := range consumers {
+		plan.Workers = append(plan.Workers, hitch.Worker{Principal: m.Principal, Consumer: name})
+	}
+	confirmed, err := c.admin.Rebalance(ctx, plan)
+	slog.Info("projection assignment", "roster", plan.Reason, "revision", plan.Revision, "workers", len(consumers), "confirmed", len(confirmed), "partitions", m.Feed.Partitions)
+	return err
+}

@@ -350,3 +350,74 @@ func TestLiveCatchUp(t *testing.T) {
 	waitForTickets(t, ctx, peer, "hold")
 	waitForTickets(t, ctx, peer, "resolved", "a")
 }
+
+// Force a nonmatching append before the matching one, using the full Group as
+// a barrier. The filtered cursor skips only the former. Rebalance must leave
+// the replacement worker able to update both covering rows and counts.
+func TestLiveFiltered(t *testing.T) {
+	ctx, filtered := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_FILTER_URL"))
+	_, client := liveClient(t)
+	all := watchTickets(t, ctx, client, false)
+	defer all.close()
+	start := all.receive(t)
+	if start.NextOffset != start.EndOffset {
+		t.Fatal("unexpected backlog")
+	}
+	watch := watchTickets(t, ctx, filtered, false)
+	defer watch.close()
+	if ready := watch.receive(t); ready.NextOffset != start.EndOffset {
+		t.Fatal("wrong filtered start")
+	}
+	note := ticket("outside", "pending", "other collection")
+	note.Key.Collection = "notes"
+	apply(t, ctx, client, note)
+	first := all.receive(t)
+	if len(first.Changes) != 1 || first.Changes[0].Key.Collection != "notes" {
+		t.Fatal("missing unfiltered notice")
+	}
+	apply(t, ctx, client, ticket("after", "filtered", "matching collection"))
+	for {
+		page := watch.receive(t)
+		if len(page.Changes) == 0 {
+			continue
+		}
+		if page.NextOffset != start.EndOffset+1 || len(page.Changes) != 1 || page.Changes[0].Key.Collection != "tickets" {
+			t.Fatal("filter failed")
+		}
+		ack, err := filtered.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: ticketConsumer, AckToken: page.AckToken}))
+		if err != nil || ack.Msg.NextOffset != start.EndOffset+2 {
+			t.Fatalf("filtered ACK: %v %v", ack, err)
+		}
+		break
+	}
+	waitForTickets(t, ctx, client, "filtered", "after")
+}
+
+func TestLiveReplayExpiry(t *testing.T) {
+	ctx, client := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_REPLAY_URL"))
+	watch := watchTickets(t, ctx, client, true)
+	defer watch.close()
+	if page := watch.receive(t); page.NextOffset != 0 {
+		t.Fatal("unexpected initial position")
+	}
+	apply(t, ctx, client, ticket("expires", "pending", ""))
+	page := watch.receive(t)
+	if len(page.Changes) != 1 {
+		t.Fatal("missing change")
+	}
+	// Cross the two-second replay horizon while the protected audit Group
+	// still holds the physical record. Expired work must remain unconfirmed.
+	time.Sleep(2200 * time.Millisecond)
+	_, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Consumer: ticketConsumer, AckToken: page.AckToken}))
+	requireCode(t, err, connect.CodeOutOfRange)
+	watch.close()
+	again := watchTickets(t, ctx, client, false)
+	defer again.close()
+	if !again.stream.Receive() {
+		t.Fatalf("missing replay gap: %v", again.stream.Err())
+	}
+	gap := again.stream.Msg()
+	if !gap.OffsetExpired || gap.NextOffset != 0 || gap.OldestOffset != 1 || len(gap.AckToken) != 0 || len(gap.Changes) != 0 {
+		t.Fatalf("unexpected gap: %v", gap)
+	}
+}

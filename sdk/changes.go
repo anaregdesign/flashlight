@@ -207,6 +207,9 @@ func (c *Client) AckChanges(ctx context.Context, sub Subscription, token []byte)
 	res, err := c.documents.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{
 		Consumer: sub.Consumer, Partition: sub.Partition, AckToken: token,
 	}))
+	if connect.CodeOf(err) == connect.CodeOutOfRange {
+		return 0, errors.Join(ErrOffsetExpired, err)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -253,7 +256,9 @@ func (c *Client) Watch(ctx context.Context, sub Subscription, handle func(contex
 		if err != nil {
 			return err
 		}
-		if next != d.NextOffset+uint64(len(d.Changes)) {
+		// On a retried ACK, Hitch can already have advanced over later
+		// nonmatches of this Group's immutable selector.
+		if next < d.NextOffset+uint64(len(d.Changes)) {
 			return errors.New("unexpected acknowledgment offset")
 		}
 	}

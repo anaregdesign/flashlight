@@ -39,10 +39,21 @@ var workerConsumer = variable[string]{name: "FLASHLIGHT_PROJECTION_CONSUMER", me
 	return raw, nil
 }, required: true}
 
-func LoadWorker(lookup Lookup) (Database, document.Subscription, error) {
+type Worker struct {
+	document.Subscription
+	Principal string
+}
+
+func LoadWorker(lookup Lookup) (Database, Worker, error) {
 	env := environment{lookup: lookup}
 	db := env.database()
-	sub := document.Subscription{Group: document.ProjectionGroup, Partition: uint32(read(&env, workerPartition)), Consumer: read(&env, workerConsumer)}
+	sub := Worker{Principal: read(&env, workerPrincipal)}
+	sub.Group, sub.Consumer = document.ProjectionGroup, read(&env, workerConsumer)
+	if sub.Principal == "" {
+		sub.Partition = uint32(read(&env, workerPartition))
+	} else if _, set := lookup(workerPartition.name); set {
+		return db, sub, errors.New("FLASHLIGHT_PROJECTION_PARTITION conflicts with managed FLASHLIGHT_PROJECTION_PRINCIPAL")
+	}
 	return db, sub, env.err
 }
 

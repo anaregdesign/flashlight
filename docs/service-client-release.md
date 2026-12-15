@@ -8,7 +8,7 @@ To import an unreleased SDK from a separate Go module, add its module and the Fl
 go work init /path/to/consumer /path/to/flashlight/pb /path/to/flashlight/sdk
 ```
 
-The Server image includes all [five commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format). Install or build the SDK against the matching published `pb` module outside the workspace when validating a release.
+The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format). Install or build the SDK against the matching published `pb` module outside the workspace when validating a release.
 
 ## Start the Server with an expiry index
 

@@ -191,7 +191,10 @@ func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 	go func() {
 		stopped <- runHTTP(stopping, server, func() error { return server.Serve(listener) }, &draining, time.Second)
 	}()
-	client := &http.Client{Timeout: 2 * time.Second}
+	// Keep the drain assertion about the admitted request. A speculative idle
+	// dial on the shared transport can leave an unrelated StateNew connection
+	// in the server until well past the one-second test shutdown deadline.
+	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{MaxConnsPerHost: 1}}
 	defer client.CloseIdleConnections()
 	url := "http://" + listener.Addr().String()
 	for _, status := range []int{204, 503, 204} {
@@ -200,7 +203,11 @@ func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		_, readErr := io.Copy(io.Discard, response.Body)
 		response.Body.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
 		if response.StatusCode != status {
 			t.Fatalf("readiness = %d, want %d", response.StatusCode, status)
 		}

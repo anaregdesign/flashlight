@@ -17,6 +17,7 @@ type ChangeFeed struct {
 
 const ProjectionGroup = "flashlight-projections"
 
+var ErrOffsetExpired = errors.New("change offset expired")
 var ErrChangeFeedNotReady = errors.New("change feed is not ready")
 
 var messagingName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$")
@@ -47,8 +48,10 @@ func (f *ChangeFeed) Validate(defs []IndexDefinition) error {
 }
 
 type Subscription struct {
-	Group, Consumer string
-	Partition       uint32
+	Group, Consumer    string
+	Partition          uint32
+	Generation         uint64
+	ClusterIncarnation string
 }
 
 type Change struct {
@@ -66,7 +69,7 @@ type Delivery struct {
 	Expired           bool
 }
 
-// WatchChanges calls send synchronously. Only a separate AckChanges advances the Group.
+// WatchChanges calls send synchronously. AckChanges confirms matching events. Hitch skips nonmatches.
 func (s *Service) WatchChanges(ctx context.Context, sub Subscription, origin bool, send func(Delivery) error) error {
 	return s.store.WatchChanges(ctx, sub, origin, send)
 }
