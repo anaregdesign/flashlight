@@ -57,12 +57,13 @@ function observeExamples() {
     if(!paused) steps[0].classList.add("highlight");
   } else {
     watch(".art",()=>showTrace((state.step+1)%3),3200);
+    watch("#scale-demo",()=>showScale(serverCount%3+1),4400,"#scale");
     watch("#architecture-demo",()=>showRoute(state.layers?0:state.read?2:1),7000,"#architecture");
     const actions=["initial",...Object.keys(documentOperations)];
     watch(".doc-preview",()=>showDocument(actions[(actions.indexOf(documentExample.scene)+1)%actions.length]),4200,"#document-demo");
     watch("#flashlight-demo",()=>showMatches(!indexFiltered),5200,"#flashlight");
-    watch("#schema-lists",()=>showDeadline(!schemaMoved),5200,"#schema");
-    watch("#atomic .panel",()=>showSwap(!staleEdit));
+    watch("#schema-lists",()=>showCheckout(!schemaCheckedOut),5200,"#schema");
+    watch("#atomic .panel",()=>showLoan(!loanConflict));
     watch("#wal .panel",()=>showRecovery(!replayed),5200);
     watch("#pubsub-demo",()=>updateDemo(!state.sent || state.ack.every(Boolean)?"send":state.ack[0]?"ack1":"ack0"),3200);
     watch("#tarp-demo",()=>updateDemo("edit"));

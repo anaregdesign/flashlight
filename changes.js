@@ -2,86 +2,94 @@
 
 const changeCopy = {
   ja: {
-    title:"2件の期限を同時に入れ替えられる？",
-    swap:"「Atlas」と「Luna」の期限を入れ替えます。画面を開いてからどちらかが編集されていたら、入れ替えを中止します。",
-    rule:"2件とも変更するか、どちらも変更しない。この性質を「原子性」と呼びます。Flashlight が受け取った一括保存の依頼（Apply）を、Hitch が1つの処理単位（transaction）として扱います。",
-    before:"変更前", after:"結果", current:"編集なし", stale:"別の人が編集",
-    success:"誰も編集していないので、期限が入れ替わりました。",
-    rejected:"別の人が「Luna」の説明を変えたため、どちらの期限も変わりません。",
-    lost:"保存中に通信が切れたら？",
-    possible:"「保存完了」と表示されなくても、保存は済んでいるかもしれません。依頼が届かなかったのか、返事だけが届かなかったのか、画面では区別できません。",
-    verify:"タスクの追加を繰り返すと、同じタスクが2件できることがあります。アプリは再送前に一覧を確認できます。操作ごとに固有の ID を一緒に保存すれば、改名後も追加の結果を確かめられます。"
+    title:"同じ1冊を2人が同時に借りようとしたら？",
+    request:"アプリは ID 001 の本が「貸出可能」と確認できたら、状態を「貸出中」に変え、貸出記録 L001 を作るように Flashlight にまとめて依頼します（Apply）。",
+    rule:"確認後に本の情報が変わっていないことが条件です。Hitch は2つの変更をひとまとめに処理します（transaction）。両方が反映されるか、どちらも反映されない性質を「原子性」と呼びます。",
+    record:"保存先", before:"処理前", after:"処理後", current:"貸出可能", conflict:"先に借りた人がいる",
+    absent:"なし", added:"作成済み",
+    success:"ID 001 の本が貸出中になり、貸出記録 L001 ができました。",
+    rejected:"先に別の人が借りました。今回の依頼では本の状態を変えず、L001 も作りません。",
+    lost:"貸出処理中に通信が切れたら？",
+    possible:"返事がないだけでは、依頼が届かなかったのか、貸出が済んで返事だけが届かなかったのか判断できません。",
+    verify:"別の番号でやり直すと、貸出記録が重複するおそれがあります。アプリは今回の貸出に割り当てた番号 L001 で、記録があるか確認できます。"
   },
   en: {
-    title:"Can two tasks swap due dates?",
-    swap:"The app swaps the due dates of Atlas and Luna only if neither task has changed since the app opened them.",
-    rule:"Both changes take effect or neither does. This is atomicity. Flashlight processes each Apply request as one unit, called a transaction, in Hitch.",
-    before:"Before", after:"Result", current:"No edits", stale:"One task edited",
-    success:"Neither task changed, so the dates swapped.",
-    rejected:"Someone edited Luna’s description, so both dates stayed the same.",
-    lost:"What if the connection drops during a save?",
-    possible:"No reply can mean the request never arrived or the save succeeded and the reply was lost.",
-    verify:"Trying again could create a duplicate task. The app can check the list first. A unique ID saved with each operation identifies it even if the task is later renamed."
+    title:"What if two people try to borrow the same copy?",
+    request:"After checking copy 001 is available, the app asks Flashlight to mark it checked out and create loan L001 in one request called Apply.",
+    rule:"Hitch checks that the book record hasn’t changed and handles both edits as a single transaction. Both take effect or neither does. This is atomicity.",
+    record:"Record", before:"Before", after:"After", current:"Available", conflict:"Someone else got it first",
+    absent:"None", added:"Created",
+    success:"Copy 001 is now checked out and loan L001 is on file.",
+    rejected:"Someone else borrowed copy 001 first. Its status stays the same and loan L001 isn’t created.",
+    lost:"What if the connection drops during checkout?",
+    possible:"No reply can mean the request never arrived or the loan was saved and the reply was lost.",
+    verify:"Trying again with a new loan number risks a duplicate. The app can look up the original loan number, L001, to see whether the record exists."
   },
   es: {
-    title:"¿Se pueden intercambiar dos fechas límite?",
-    swap:"La aplicación intercambia las fechas de Atlas y Luna solo si nadie ha editado las tareas desde que se abrieron.",
-    rule:"Se aplican ambos cambios o ninguno. Eso es la atomicidad. Flashlight procesa cada solicitud Apply como una sola operación en Hitch, llamada transacción.",
-    before:"Antes", after:"Resultado", current:"Sin cambios", stale:"Una tarea editada",
-    success:"Nadie editó las tareas, así que se intercambiaron las fechas.",
-    rejected:"Alguien editó la descripción de Luna. Ambas fechas siguen igual.",
-    lost:"¿Y si se corta la conexión al guardar?",
-    possible:"Si no hay respuesta, puede que la solicitud nunca llegara o que los datos se guardaran y se perdiera la respuesta.",
-    verify:"Reintentar podría duplicar la tarea. La aplicación puede comprobar primero la lista. Un ID único guardado con cada operación permite reconocerla aunque después cambie el nombre de la tarea."
+    title:"¿Y si dos personas piden el mismo ejemplar?",
+    request:"Tras comprobar que el ejemplar 001 está disponible, la aplicación pide a Flashlight que lo marque como prestado y cree el préstamo L001 en una sola solicitud (Apply).",
+    rule:"Hitch comprueba que la ficha siga intacta y trata ambos cambios como una unidad, una transacción. Se aplican ambos o ninguno. Eso es la atomicidad.",
+    record:"Registro", before:"Antes", after:"Después", current:"Disponible", conflict:"Alguien se adelantó",
+    absent:"No existe", added:"Creado",
+    success:"El ejemplar 001 figura como prestado y se creó el préstamo L001.",
+    rejected:"Otra persona ya se llevó el ejemplar 001. La solicitud deja su estado intacto y no crea el préstamo L001.",
+    lost:"¿Y si se corta la conexión durante el préstamo?",
+    possible:"Si no hay respuesta, puede que la solicitud nunca llegara o que se guardara el préstamo y se perdiera la respuesta.",
+    verify:"Reintentar con otro número podría duplicar el préstamo. La aplicación puede buscar el número original, L001, para comprobar si ya existe."
   },
   ko: {
-    title:"두 작업의 마감일을 맞바꿀 수 있을까요?",
-    swap:"앱에서 Atlas와 Luna를 연 뒤 아무도 두 작업을 수정하지 않았을 때만 마감일을 맞바꿔요.",
-    rule:"두 변경이 모두 반영되거나 하나도 반영되지 않는 성질을 원자성이라고 해요. Flashlight는 한 번의 Apply 요청을 Hitch에서 하나로 묶어 처리해요. 이 단위가 트랜잭션이에요.",
-    before:"변경 전", after:"결과", current:"수정 없음", stale:"다른 사람이 수정",
-    success:"수정된 작업이 없어 마감일이 서로 바뀌었어요.",
-    rejected:"다른 사람이 Luna의 설명을 수정해서 두 마감일 모두 그대로예요.",
-    lost:"저장 중에 연결이 끊기면요?",
-    possible:"저장 요청이 도착하지 않아도, 저장은 됐지만 응답만 사라져도 앱은 답을 받지 못해요.",
-    verify:"바로 다시 추가하면 작업이 두 번 등록될 수 있어요. 앱은 먼저 목록을 확인해요. 요청마다 고유 ID를 함께 저장하면 작업 이름이 바뀌어도 어떤 요청이 처리됐는지 알 수 있어요."
+    title:"두 사람이 같은 책 한 권을 동시에 빌리려 하면요?",
+    request:"앱은 001번 책이 대출 가능하다고 확인한 뒤 대출 중으로 바꾸고 대출 기록 L001을 만들도록 Flashlight에 한 번에 요청해요(Apply).",
+    rule:"Hitch는 책 정보가 그사이에 바뀌지 않았는지 확인하고 두 변경을 하나의 단위인 트랜잭션으로 처리해요. 두 변경이 모두 반영되거나 하나도 반영되지 않는 성질을 원자성이라고 해요.",
+    record:"저장 위치", before:"처리 전", after:"처리 후", current:"대출 가능", conflict:"다른 사람이 먼저 대출",
+    absent:"없음", added:"생성됨",
+    success:"001번 책이 대출 중으로 바뀌고 대출 기록 L001이 생겼어요.",
+    rejected:"다른 사람이 001번 책을 먼저 빌렸어요. 이번 요청은 책의 상태를 바꾸지 않고 L001도 만들지 않아요.",
+    lost:"대출 중에 연결이 끊기면요?",
+    possible:"응답이 없으면 요청이 도착하지 않았는지, 대출은 됐지만 응답만 사라졌는지 알 수 없어요.",
+    verify:"새 번호로 다시 요청하면 대출 기록이 중복될 수 있어요. 앱은 처음에 정한 대출 번호 L001로 기록이 있는지 확인할 수 있어요."
   },
   "zh-Hans": {
-    title:"两项任务能互换截止日期吗？",
-    swap:"打开 Atlas 和 Luna 后，只有两项任务都没人编辑过，应用才会互换它们的截止日期。",
-    rule:"两项修改要么一起生效，要么都不生效。这叫作原子性。Flashlight 把一次 Apply 请求中的修改交给 Hitch 一起处理，这个处理单元叫作事务。",
-    before:"修改前", after:"结果", current:"无人编辑", stale:"有人编辑过",
-    success:"两项任务都没人编辑，截止日期已互换。",
-    rejected:"有人修改了 Luna 的说明，两项任务的截止日期都保持原样。",
-    lost:"保存时断网会怎样？",
-    possible:"没收到回复，可能是保存请求没送到，也可能是已经保存，只丢了回复。",
-    verify:"立即重试可能重复添加任务。应用可以先查看任务列表。为每次操作保存唯一的 ID，即使任务改了名，也能查出哪次操作已生效。"
+    title:"两个人同时借同一本书怎么办？",
+    request:"确认 001 号书可借后，应用向 Flashlight 发出一次请求（Apply），把状态改为已借出，同时创建借阅记录 L001。",
+    rule:"Hitch 检查图书信息是否仍与刚才一致，再将两项修改作为一个整体处理，这叫作事务。两项修改要么一起生效，要么都不生效，这叫作原子性。",
+    record:"记录", before:"处理前", after:"处理后", current:"可借", conflict:"别人先借走了",
+    absent:"无", added:"已创建",
+    success:"001 号书已借出，借阅记录 L001 已创建。",
+    rejected:"别人已经借走了 001 号书。这次请求不会改变书的状态，也不会创建 L001。",
+    lost:"借书时断网了怎么办？",
+    possible:"没收到回复，可能是请求没送到，也可能是借阅记录已保存，只丢了回复。",
+    verify:"用新编号重试可能造成重复记录。应用可以先用原来的借阅编号 L001 查询记录是否存在。"
   },
   "zh-Hant": {
-    title:"兩項任務能互換截止日期嗎？",
-    swap:"開啟 Atlas 和 Luna 後，只有兩項任務都沒人編輯過，應用程式才會互換它們的截止日期。",
-    rule:"兩項變更要嘛一起生效，要嘛都不生效。這稱為原子性。Flashlight 把一次 Apply 請求中的變更交給 Hitch 一起處理，這個處理單位稱為交易。",
-    before:"修改前", after:"結果", current:"無人編輯", stale:"有人編輯過",
-    success:"兩項任務都沒人編輯，截止日期已互換。",
-    rejected:"有人修改了 Luna 的說明，兩項任務的截止日期都維持原樣。",
-    lost:"儲存時斷線會怎樣？",
-    possible:"沒收到回覆，可能是儲存請求沒送達，也可能是已經儲存，只有回覆遺失。",
-    verify:"立刻重試可能重複新增任務。應用程式可以先查看任務清單。每次操作都存下專屬的 ID，即使任務改了名稱，也能查出哪次操作已生效。"
+    title:"兩個人同時借同一本書怎麼辦？",
+    request:"確認 001 號書可借後，應用程式向 Flashlight 發出一次請求（Apply），將狀態改為已借出，同時建立借閱紀錄 L001。",
+    rule:"Hitch 檢查圖書資料是否仍與剛才一致，再將兩項變更當成一個整體處理，這稱為交易。兩項變更要嘛一起生效，要嘛都不生效，這稱為原子性。",
+    record:"紀錄", before:"處理前", after:"處理後", current:"可借", conflict:"別人先借走了",
+    absent:"無", added:"已建立",
+    success:"001 號書已借出，借閱紀錄 L001 已建立。",
+    rejected:"別人已經借走了 001 號書。這次請求不會改變書的狀態，也不會建立 L001。",
+    lost:"借書時斷線了怎麼辦？",
+    possible:"沒收到回覆，可能是請求沒送達，也可能是借閱紀錄已儲存，只有回覆遺失。",
+    verify:"用新編號重試可能造成重複紀錄。應用程式可以先用原本的借閱編號 L001 查詢紀錄是否存在。"
   }
 };
 
-let staleEdit = false;
+let loanConflict = false;
 
-function dateSwap() {
+function loanResults() {
   const c=changeCopy[current];
-  const rows=sampleDocuments(true);
-  const date=new Intl.DateTimeFormat(current,{month:"short",day:"numeric"});
-  const format=row=>date.format(new Date(2026,row.m-1,row.d));
+  const available=!loanConflict;
+  const rows=[
+    ["books/001",bookState(available),bookState(false)],
+    ["loans/L001",c.absent,available?c.added:c.absent]
+  ];
   return `<table>
-    <thead><tr><th scope="col">${documentCopy[current].fields.name}</th><th scope="col">${c.before}</th><th scope="col">${c.after}</th></tr></thead>
-    <tbody>${rows.map((row,i)=>`<tr>
-      <th scope="row">${row.name}</th>
-      <td>${format(row)}</td>
-      <td class="${staleEdit?"":"active"}">${format(staleEdit?row:rows[1-i])}</td>
+    <thead><tr><th scope="col">${c.record}</th><th scope="col">${c.before}</th><th scope="col">${c.after}</th></tr></thead>
+    <tbody>${rows.map(([path,before,after])=>`<tr>
+      <th scope="row"><code>${path}</code></th>
+      <td>${before}</td>
+      <td class="${available?"active":""}">${after}</td>
     </tr>`).join("")}</tbody>
   </table>`;
 }
@@ -91,14 +99,14 @@ function atomicExample() {
   return `<details class="explanation" open id="atomic">
     <summary><span>Flashlight × Hitch</span>${c.title}</summary>
     <div class="walkthrough">
-      <div class="prose"><p>${c.swap}</p><p>${c.rule}</p>${relatedLessons(6)}</div>
+      <div class="prose"><p>${c.request}</p><p>${c.rule}</p>${relatedLessons(6)}</div>
       <div class="panel" role="group" aria-label="${t.model} · Apply">
         <div class="buttons modes">
-          <button data-swap="current" aria-pressed="${!staleEdit}">${c.current}</button>
-          <button data-swap="stale" aria-pressed="${staleEdit}">${c.stale}</button>
+          <button type="button" data-loan="available" aria-pressed="${!loanConflict}">${c.current}</button>
+          <button type="button" data-loan="conflict" aria-pressed="${loanConflict}">${c.conflict}</button>
         </div>
-        <div id="swap-results">${dateSwap()}</div>
-        ${status(staleEdit?c.rejected:c.success)}
+        <div id="loan-results">${loanResults()}</div>
+        ${status(loanConflict?c.rejected:c.success)}
       </div>
     </div>
   </details>`;
@@ -114,16 +122,16 @@ function uncertainExample() {
   </details>`;
 }
 
-function showSwap(stale) {
-  staleEdit=stale;
+function showLoan(conflict) {
+  loanConflict=conflict;
   const c=changeCopy[current];
-  document.querySelectorAll("[data-swap]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.swap===(stale?"stale":"current"))));
-  document.getElementById("swap-results").innerHTML=dateSwap();
-  document.querySelector("#atomic .status").textContent=staleEdit?c.rejected:c.success;
+  document.querySelectorAll("[data-loan]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.loan===(conflict?"conflict":"available"))));
+  document.getElementById("loan-results").innerHTML=loanResults();
+  document.querySelector("#atomic .status").textContent=conflict?c.rejected:c.success;
 }
 
 document.addEventListener("click",event=>{
-  const btn=event.target.closest("[data-swap]");
+  const btn=event.target.closest("[data-loan]");
   if(!btn) return;
-  showSwap(btn.dataset.swap==="stale");
+  showLoan(btn.dataset.loan==="conflict");
 });

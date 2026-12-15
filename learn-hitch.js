@@ -6,39 +6,39 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/snapshot.md",
     "copy": {
       "ja": [
-        "タスク一覧を読み込む途中で、名前が変わったら？",
-        "タスク一覧（items）を開いた後、次のページにある 042 番の名前が「Atlas」から「Nova」に変わりました。最初の時点の名前を表示するには？",
-        "MVCC（多版同時実行制御）は、更新前のデータも読める仕組みです。Hitch は各版とその確定時刻を保存します。Hitch SDK で一覧を開くときに読み取る時点を固定すると、次のページでも「Atlas」と表示されます。",
-        "このように時点を固定したデータを「スナップショット」と呼びます。有効期間は最長60秒です。Flashlight の通常の一覧では、次のページに新しい名前が出ることがあります。"
+        "蔵書一覧を見ている途中で、本が貸し出されたら？",
+        "蔵書一覧を開いたとき、001 番は貸出可能でした。その後、誰かが借りました。一覧を開いた時点の貸出状況をもう一度確認できるでしょうか？",
+        "MVCC（多版同時実行制御）は、更新前のデータも読める仕組みです。Hitch は各版とその確定時刻を保存します。貸出前に Hitch SDK で読み取る時点を固定しておくと、その時点では 001 番が貸出可能だったとわかります。",
+        "時点を固定したデータを「スナップショット」と呼びます。有効期間は最長60秒です。Flashlight で通常の一覧を読む場合は、ページごとに新しい変更が反映されることがあります。"
       ],
       "en": [
-        "What if a task is renamed while the list loads?",
-        "You open the items task list. Before you reach task 042 on the next page, someone renames it from Atlas to Nova. Can you still see the original name?",
-        "MVCC (multiversion concurrency control) lets readers see earlier versions. Hitch keeps each version with its commit time. Open a snapshot in the Hitch SDK to fix the time for all pages. You’ll still see Atlas.",
+        "What if someone borrows a book while you browse?",
+        "Copy 001 is available when you open the library catalog. Someone checks it out a moment later. Can you still see its status at the time you opened the catalog?",
+        "MVCC (multiversion concurrency control) lets you read earlier versions. Hitch stores each version with its commit time. A snapshot opened in the Hitch SDK before checkout fixes the time of the read. It still shows 001 as available.",
         "The snapshot lasts up to 60 seconds. With regular Flashlight pagination, a later page can reflect newer edits."
       ],
       "es": [
-        "¿Qué pasa si cambia el nombre de una tarea mientras se carga la lista?",
-        "Abres la lista de tareas items. Antes de llegar a la tarea 042 en la página siguiente, alguien le cambia el nombre de Atlas a Nova. ¿Puedes ver el nombre original?",
-        "Con MVCC (control de concurrencia multiversión) puedes leer versiones anteriores. Hitch guarda cada versión con su hora de confirmación. Al abrir una instantánea en el SDK de Hitch, fijas el mismo momento para todas las páginas. Seguirás viendo Atlas.",
+        "¿Qué pasa si se presta un libro mientras consultas el catálogo?",
+        "Al abrir el catálogo, el ejemplar 001 está disponible. Poco después, alguien se lo lleva en préstamo. ¿Puedes volver a ver su estado al abrir el catálogo?",
+        "Con MVCC (control de concurrencia multiversión) puedes leer versiones anteriores. Hitch guarda cada versión con su hora de confirmación. Una instantánea abierta en el SDK de Hitch antes del préstamo fija el momento de lectura. En ella, 001 sigue disponible.",
         "La instantánea dura hasta 60 segundos. Con la paginación habitual de Flashlight, las páginas siguientes pueden reflejar cambios más recientes."
       ],
       "ko": [
-        "작업 목록을 불러오는 도중에 이름이 바뀌면요?",
-        "작업 목록(items)을 열었어요. 다음 페이지의 042번 작업 이름이 Atlas에서 Nova로 바뀌었어요. 처음 열었을 때의 이름을 볼 수 있을까요?",
-        "MVCC(다중 버전 동시성 제어)는 변경 전의 데이터도 읽을 수 있게 해요. Hitch는 각 버전과 확정 시각을 보관해요. Hitch SDK로 스냅샷을 열면 모든 페이지를 같은 시점 기준으로 읽어서 Atlas가 보여요.",
+        "목록을 보는 중에 책이 대출되면 어떻게 될까요?",
+        "도서 목록을 열었을 때 001번 책은 대출 가능했어요. 잠시 후 누군가 빌려 갔어요. 목록을 처음 열었을 때의 상태를 다시 볼 수 있을까요?",
+        "MVCC(다중 버전 동시성 제어)는 변경 전 데이터도 읽을 수 있게 해요. Hitch는 각 버전과 확정 시각을 보관해요. 대출 전에 Hitch SDK로 스냅샷을 열면 그 시점을 기준으로 읽어서 001번이 대출 가능으로 보여요.",
         "이 스냅샷은 최대 60초간 유효해요. Flashlight에서 일반적인 방식으로 목록을 조회하면 다음 페이지에 새 변경이 반영될 수 있어요."
       ],
       "zh-Hans": [
-        "读取列表时，任务改名了怎么办？",
-        "打开任务列表 items 后，下一页的 042 号任务从 Atlas 改名为 Nova。还能看到打开列表时的名称吗？",
-        "MVCC（多版本并发控制）让你能读到旧版本。Hitch 保存各个版本和各自的提交时间。在 Hitch SDK 中打开快照，各页就按同一时刻读取。下一页仍会显示 Atlas。",
+        "浏览馆藏目录时，有人借走了书怎么办？",
+        "打开馆藏目录时，001 号书还可以借。随后有人借走了它。还能查看打开目录时的状态吗？",
+        "MVCC（多版本并发控制）让你能读到旧版本。Hitch 保存各个版本和提交时间。如果在借出前用 Hitch SDK 打开快照，读取时间点就固定了。快照里 001 仍然可借。",
         "这份快照最长有效 60 秒。使用 Flashlight 的普通分页查询时，后面的页面可能会显示之后的修改。"
       ],
       "zh-Hant": [
-        "讀取清單時，任務改名了怎麼辦？",
-        "開啟任務清單 items 後，下一頁的 042 號任務從 Atlas 改名為 Nova。還能看到開啟清單時的名稱嗎？",
-        "MVCC（多版本並行控制）讓你能讀到舊版本。Hitch 儲存各個版本和各自的提交時間。在 Hitch SDK 中開啟快照，各頁就會以同一時間點為準。下一頁仍會顯示 Atlas。",
+        "瀏覽館藏目錄時，有人借走了書怎麼辦？",
+        "開啟館藏目錄時，001 號書還可以借。隨後有人借走了它。還能查看開啟目錄時的狀態嗎？",
+        "MVCC（多版本並行控制）讓你能讀到舊版本。Hitch 儲存各個版本和提交時間。如果在借出前用 Hitch SDK 開啟快照，讀取時間點就固定了。快照裡 001 仍然可借。",
         "這份快照最長有效 60 秒。使用 Flashlight 的一般分頁查詢時，後面的頁面可能會顯示後來的修改。"
       ]
     }
@@ -50,39 +50,39 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/atomic-commit.md",
     "copy": {
       "ja": [
-        "タスクの期限を変えたら、検索結果も同時に変わる？",
-        "アキさんのタスク 042 の期限を5月3日から6月3日に変えます。担当者と期限で探す索引も更新しないと、5月の検索結果に残ります。",
-        "Hitch はキーの範囲ごとにデータを分けます。この単位がシャードです。ここでは A にタスク、B に同期索引があります。Flashlight は両方の変更を1つのトランザクションにまとめます。まず A と B が変更案を記録します。両方の準備が整うと、代表のキーを持つ側が全体の確定を記録します。これが二相コミット（2PC）です。",
+        "貸し出した本を検索結果から同時に外すには？",
+        "夏目漱石の本で借りられるのは 001 番と 002 番です。001 番を貸し出したら、著者と貸出状況で探す索引にも反映し、検索結果に 002 番だけが残るようにします。",
+        "Hitch はキーの範囲ごとにデータを分けます。この単位がシャードです。ここでは A に本の記録、B に同期索引があります。Flashlight は両方の変更を1つのトランザクションにまとめます。まず A と B が変更案を記録します。両方の準備が整うと、代表のキーを持つ側が全体の確定を記録します。これが二相コミット（2PC）です。",
         "もう一方が作業中でも、読み出すときにその決定を確認できます。すべてのキーが同じシャードにあれば、Hitch SDK は一相コミット（1PC）でまとめて確定できます。"
       ],
       "en": [
-        "Can a task’s due date and its search index change together?",
-        "Aki’s task 042 moves from May 3 to June 3. The index used to search by owner and due date must change too, or the task will still appear in May.",
-        "Hitch splits data into key ranges called shards. A holds the task, B its synchronous index. Flashlight requests one transaction for both. In two-phase commit (2PC), both shards first record their proposed changes. Once both are ready, the shard with the primary key records one decision for both.",
+        "How does a checkout update search results at the same time?",
+        "A search for available books by Natsume Sōseki returns 001 and 002. When someone borrows 001, the index by author and availability must change too. Only 002 should remain.",
+        "Hitch splits data into key ranges called shards. A holds the book record, B its synchronous index. Flashlight requests one transaction for both. In two-phase commit (2PC), both shards record their proposed changes. Once both are ready, the shard with the primary key records one decision for both.",
         "Reads can check that decision while the other shard finishes. If one shard holds all the keys, the Hitch SDK can commit in one phase (1PC)."
       ],
       "es": [
-        "¿Se pueden actualizar a la vez la fecha de vencimiento de una tarea y el índice de búsqueda?",
-        "La tarea 042 de Aki pasa del 3 de mayo al 3 de junio. El índice por responsable y fecha también tiene que cambiar para que la tarea deje de aparecer en mayo.",
-        "Hitch divide los datos por rangos de claves llamados fragmentos. A guarda la tarea y B el índice síncrono. Flashlight pide una sola transacción. En la confirmación en dos fases (2PC), ambos anotan sus cambios provisionales. Cuando están listos, el fragmento con la clave principal registra la decisión para los dos.",
+        "¿Cómo se actualiza la búsqueda al registrar un préstamo?",
+        "Al buscar libros disponibles de Natsume Sōseki aparecen 001 y 002. Al prestar el 001, hay que actualizar el índice por autor y disponibilidad para que solo aparezca el 002.",
+        "Hitch divide los datos por rangos de claves llamados fragmentos. A guarda la ficha y B el índice síncrono. Flashlight pide una sola transacción. En la confirmación en dos fases (2PC), ambos anotan sus cambios provisionales. Cuando están listos, el fragmento con la clave principal registra la decisión para los dos.",
         "Las lecturas pueden consultar la decisión mientras el otro fragmento termina. Si todas las claves están en un solo fragmento, el SDK de Hitch puede confirmar en una fase (1PC)."
       ],
       "ko": [
-        "작업 기한과 검색 색인을 동시에 바꿀 수 있나요?",
-        "아키의 042번 작업 기한을 5월 3일에서 6월 3일로 바꿔요. 담당자와 기한으로 찾는 색인도 갱신해야 5월 검색 결과에서 사라져요.",
-        "Hitch는 키 범위에 따라 데이터를 샤드로 나눠요. A에는 작업이, B에는 동기 색인이 있어요. Flashlight가 두 변경을 하나로 묶으면 두 샤드가 먼저 변경할 내용을 기록해요. 둘 다 준비되면 대표 키를 맡은 샤드가 전체의 결정을 기록해요. 이를 2단계 커밋(2PC)이라고 해요.",
+        "대출 처리와 동시에 검색 결과도 바꾸려면 어떻게 할까요?",
+        "나쓰메 소세키의 책 중 대출 가능한 책을 찾으면 001번과 002번이 나와요. 001번이 대출되면 저자와 대출 가능 여부로 찾는 색인도 바꿔서 002번만 남겨야 해요.",
+        "Hitch는 키 범위에 따라 데이터를 샤드로 나눠요. A에는 도서 기록이, B에는 동기 색인이 있어요. Flashlight가 두 변경을 하나의 트랜잭션으로 묶으면 두 샤드가 먼저 변경할 내용을 기록해요. 둘 다 준비되면 대표 키를 맡은 샤드가 전체의 결정을 기록해요. 이를 2단계 커밋(2PC)이라고 해요.",
         "다른 샤드가 작업 중이어도 읽을 때 이 결정을 확인할 수 있어요. 모든 키가 한 샤드에 있으면 Hitch SDK가 한 단계로 확정해요(1PC)."
       ],
       "zh-Hans": [
-        "修改任务截止日期时，搜索索引能一起更新吗？",
-        "小秋负责的 042 号任务从 5 月 3 日延期到 6 月 3 日。如果不更新按负责人和截止日期查询的索引，五月的搜索结果里仍会有它。",
-        "Hitch 按键的范围划分数据，每块叫一个分片。A 保存任务，B 保存同步索引。Flashlight 把两处修改合成一笔事务。两个分片先记下拟做的修改。双方就绪后，持有主键的分片记录整笔事务的决定。这叫两阶段提交（2PC）。",
+        "借出图书时，如何同步更新搜索结果？",
+        "查找夏目漱石可借的书会找到 001 和 002。借出 001 时，还要更新按作者和借阅状态查询的索引，让搜索结果只剩 002。",
+        "Hitch 按键的范围划分数据，每块叫一个分片。A 保存图书记录，B 保存同步索引。Flashlight 把两处修改合成一笔事务。两个分片先记下拟做的修改。双方就绪后，持有主键的分片记录整笔事务的决定。这叫两阶段提交（2PC）。",
         "另一分片还在处理时，读取操作也能查到这个决定。如果所有键都在一个分片，Hitch SDK 可以用一阶段提交（1PC）。"
       ],
       "zh-Hant": [
-        "修改任務截止日期時，搜尋索引能一起更新嗎？",
-        "小秋負責的 042 號任務從 5 月 3 日延期到 6 月 3 日。如果沒有更新依負責人和截止日期查詢的索引，五月的搜尋結果裡仍會有它。",
-        "Hitch 依鍵的範圍劃分資料，每一塊叫做分片。A 儲存任務，B 儲存同步索引。Flashlight 把兩處修改合成一筆交易。兩個分片先記下預計的修改。雙方就緒後，持有主鍵的分片記錄整筆交易的決定。這叫兩階段提交（2PC）。",
+        "借出圖書時，如何同步更新搜尋結果？",
+        "查詢夏目漱石可借的書會找到 001 和 002。借出 001 時，還要更新依作者和借閱狀態查詢的索引，讓搜尋結果只剩 002。",
+        "Hitch 依鍵的範圍劃分資料，每一塊叫做分片。A 儲存圖書紀錄，B 儲存同步索引。Flashlight 把兩處修改合成一筆交易。兩個分片先記下預計的修改。雙方就緒後，持有主鍵的分片記錄整筆交易的決定。這叫兩階段提交（2PC）。",
         "另一個分片還在處理時，讀取操作也能查到這個決定。如果所有鍵都在同一個分片，Hitch SDK 可以用一階段提交（1PC）。"
       ]
     }
@@ -94,40 +94,40 @@ window.lessons.push(
     "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/journal.md#reopen-and-checkpoint",
     "copy": {
       "ja": [
-        "保存直後に停電しても、変更が残るのはなぜ？",
-        "タスク一覧（items）の 042 番を「Atlas」から「Nova」に改名しました。保存直後、停電で Hitch のサーバー（Store）が1台停止しました。Tarp が管理するファイルにはまだ「Atlas」とあります。",
+        "貸出を記録した直後に停電しても、なぜ記録が残る？",
+        "001 番の貸出が完了した直後、停電で Hitch のサーバー（Store）が1台停止しました。Tarp が管理するデータファイルでは、まだ貸出可能なままです。",
         "WAL（Write-Ahead Log）は、データを更新する前に変更内容を順番にディスクに残す記録です。Hitch では Raft Journal がこの役割を担います。今回は同じデータを持つサーバー群（Raft グループ）1組で処理します。過半数が記録し、変更が確定してメモリにも反映されれば、Hitch は Tarp のファイル更新を待たずに成功を返せます。",
-        "1台に記録があっても確定したとは限りません。再起動時に Tarp が100番まで反映済みで、Raft が105番まで確定済みなら、Hitch は101〜105番だけを順に反映して「Nova」を復元します。未確定の106番は使いません。"
+        "再起動時、Tarp には100番の「貸出可能」まで反映されています。Hitch は確定済みの101番を再生して「貸出中」に戻します。102番の「貸出可能」は記録があっても未確定なので反映しません。"
       ],
       "en": [
-        "Why does a saved change survive a power cut?",
-        "You rename task 042 in the items list from Atlas to Nova. Just after the save succeeds, one Hitch server (Store) loses power. Its Tarp files still say Atlas.",
+        "How can a checkout survive a power cut?",
+        "Just after the library confirms checkout of copy 001, one Hitch storage server (Store) loses power. Its Tarp data files still show 001 as available.",
         "A Write-Ahead Log (WAL) records changes on disk in order before data files are updated. Hitch uses its Raft Journal for this. Here one Raft group handles the change. A majority of servers logs it, Raft commits it and Hitch applies it in memory. Hitch can then confirm the save before Tarp updates its files.",
-        "A log entry alone does not prove a commit. On restart, Tarp has applied entries through 100 and Raft has committed through 105. Hitch replays 101 through 105 to recover Nova. It skips uncommitted entry 106."
+        "On restart, Tarp reflects entry 100 (available). Hitch replays committed entry 101 (checked out). Entry 102 says available again, but its presence in the log alone does not prove a commit, so Hitch skips it."
       ],
       "es": [
-        "¿Cómo se recupera un cambio tras un corte de luz?",
-        "Cambias el nombre de la tarea 042 de la lista items de Atlas a Nova. Tras confirmarse el cambio, un servidor de Hitch (Store) pierde la corriente. Sus archivos de Tarp aún dicen Atlas.",
+        "¿Cómo se recupera un préstamo tras un corte de luz?",
+        "Justo después de confirmar el préstamo del ejemplar 001, un servidor de Hitch (Store) pierde la corriente. Sus archivos de Tarp todavía indican que 001 está disponible.",
         "Un WAL (Write-Ahead Log) anota los cambios en disco en orden antes de actualizar los datos. Hitch usa el Raft Journal para ello. Aquí interviene un solo grupo Raft. La mayoría de los servidores registra el cambio, Raft lo confirma y Hitch lo aplica en memoria. Hitch ya puede informar del éxito sin esperar a Tarp.",
-        "Una anotación por sí sola no prueba que el cambio se haya confirmado. Al reiniciar, Tarp ya refleja los cambios hasta el 100 y Raft ha confirmado hasta el 105. Hitch aplica del 101 al 105 para recuperar Nova. Omite el 106, aún sin confirmar."
+        "Al reiniciar, Tarp refleja la entrada 100 (disponible). Hitch aplica la entrada confirmada 101 (prestado). La 102 dice «disponible», pero anotarla no basta para confirmarla. Hitch no la aplica."
       ],
       "ko": [
-        "저장 직후에 전원이 꺼져도 문서가 남는 이유는 뭘까요?",
-        "작업 목록(items)에서 042번 작업의 이름을 Atlas에서 Nova로 바꿨어요. 저장 직후 Hitch 서버(Store) 한 대의 전원이 꺼졌어요. Tarp 파일에는 아직 Atlas라고 적혀 있어요.",
+        "대출 직후 정전이 돼도 기록이 남는 이유는 뭘까요?",
+        "001번 책 대출이 완료된 직후 정전으로 Hitch 서버(Store) 한 대가 멈췄어요. 이 서버의 Tarp 파일에는 아직 001번이 대출 가능으로 표시돼 있어요.",
         "WAL(Write-Ahead Log)은 데이터 파일을 바꾸기 전에 변경 내용을 디스크에 순서대로 기록하는 로그예요. Hitch의 Raft Journal이 이 역할을 해요. 여기서는 한 서버 그룹(Raft 그룹)이 처리해요. 과반수가 기록하고 Raft가 확정한 변경을 메모리에 반영하면 Hitch는 Tarp의 파일 갱신을 기다리지 않고 성공을 알릴 수 있어요.",
-        "기록만으로는 확정을 알 수 없어요. 재시작할 때 Tarp에 100번까지 반영됐고 Raft는 105번까지 확정했어요. Hitch는 101~105번만 순서대로 적용해 Nova를 복구해요. 미확정 상태인 106번은 적용하지 않아요."
+        "재시작할 때 Tarp에는 100번 기록(대출 가능)까지 반영돼 있어요. Hitch는 확정된 101번을 다시 적용해 대출 중으로 복구해요. 102번(대출 가능)은 기록만 있고 확정되지 않아서 적용하지 않아요."
       ],
       "zh-Hans": [
-        "刚保存就断电，文档为什么还在？",
-        "任务列表 items 中的 042 号任务从 Atlas 改名为 Nova。刚显示保存成功，一台 Hitch 服务器（Store）就断电了。它的 Tarp 文件里仍是 Atlas。",
+        "刚办完借书手续就断电，借阅记录为什么还在？",
+        "001 号书刚办完借出手续，一台 Hitch 服务器（Store）就断电了。它的 Tarp 数据文件里，001 号书仍然可借。",
         "预写日志（WAL，Write-Ahead Log）在更新数据文件前，先将修改按顺序记到磁盘上。Hitch 的 Raft Journal 就是这样的日志。这里由一组服务器（Raft 组）处理。过半数的服务器记录修改，Raft 提交并在内存中生效后，Hitch 就能回复成功，Tarp 可以稍后更新文件。",
-        "有日志不代表已提交。重启时，Tarp 已应用到第 100 条，Raft 已提交到第 105 条。Hitch 按顺序重放第 101 至 105 条，恢复名称 Nova。第 106 条还没提交，暂不应用。"
+        "重启时，Tarp 已应用到第 100 条（可借）。Hitch 重放已提交的第 101 条，恢复为已借出。第 102 条（可借）虽有记录，却还未提交，所以不应用。"
       ],
       "zh-Hant": [
-        "剛儲存就斷電，文件為什麼還在？",
-        "任務清單 items 中的 042 號任務從 Atlas 改名為 Nova。剛顯示儲存成功，一台 Hitch 伺服器（Store）就斷電了。它的 Tarp 檔案裡仍是 Atlas。",
+        "剛辦完借書手續就斷電，借閱紀錄為什麼還在？",
+        "001 號書剛辦完借閱手續，一台 Hitch 伺服器（Store）就斷電了。它的 Tarp 資料檔裡，001 號書仍然可借。",
         "預寫日誌（WAL，Write-Ahead Log）在更新資料檔前，先將變更依序記到磁碟上。Hitch 的 Raft Journal 就是這樣的日誌。這裡由一組伺服器（Raft 群組）處理。過半數的伺服器記錄變更，Raft 提交並在記憶體中生效後，Hitch 就能回覆成功，Tarp 可以稍後更新檔案。",
-        "有日誌紀錄不代表已提交。重新啟動時，Tarp 已套用到第 100 筆，Raft 已提交到第 105 筆。Hitch 依序重播第 101 至 105 筆，還原名稱 Nova。第 106 筆還沒提交，暫不套用。"
+        "重新啟動時，Tarp 已套用到第 100 筆（可借）。Hitch 重播已提交的第 101 筆，還原為已借出。第 102 筆（可借）雖有紀錄，卻還沒提交，所以不套用。"
       ]
     }
   }

@@ -9,10 +9,12 @@
   border:1px solid var(--line); border-radius:18px;
   display:flex; flex-direction:column;
 }
+#flashlight-demo .lookup-sheet:first-child th:first-child,
+#flashlight-demo .lookup-sheet:last-child th:last-child { width:39% }
 #flashlight-demo .lookup-sheet:last-child {
   background:linear-gradient(135deg,#102437,#0e1429); border-color:#62eaff54;
 }
-#flashlight-demo table { width:100%; margin:0 0 12px; border-collapse:collapse; table-layout:auto; text-align:left; font-size:15px }
+#flashlight-demo table { width:100%; margin:0 0 12px; border-collapse:collapse; table-layout:fixed; text-align:left; font-size:15px; overflow-wrap:anywhere }
 #flashlight-demo caption { text-align:left; font-size:17px; font-weight:600; margin-bottom:12px }
 #flashlight-demo td,#flashlight-demo th {
   border:none; border-bottom:1px solid var(--line); background:transparent; border-radius:0; padding:10px 7px;
@@ -20,6 +22,7 @@
 #flashlight-demo th { color:var(--muted); font-size:13px; text-align:left }
 #flashlight-demo td { font-variant-numeric:tabular-nums }
 #flashlight-demo code { white-space:nowrap }
+#flashlight-demo small { display:block; font-size:14px; margin-top:2px }
 #flashlight-demo .lookup-match td { background:#54e8fa15; color:#a4f7ff; border-color:#7be5ff52 }
 #flashlight-demo .lookup-match td:first-child { box-shadow:inset 3px 0 var(--tone) }
 #flashlight-demo .lookup-count {
@@ -31,5 +34,5 @@
   #flashlight-demo { gap:12px }
   #flashlight-demo table { font-size:13px; margin-bottom:3px }
   #flashlight-demo td,#flashlight-demo th { padding:8px 4px }
-  #flashlight-demo th,#flashlight-demo code { font-size:12px }
+  #flashlight-demo th,#flashlight-demo code,#flashlight-demo small { font-size:12px }
 }

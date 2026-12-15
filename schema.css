@@ -20,10 +20,10 @@
   max-width:850px;
   margin:auto;
 }
-#schema .schema-origin span,#schema .schema-label { color:#bec7df; font-size:13px; line-height:1.5 }
+#schema .schema-origin div>span,#schema .schema-label { color:#bec7df; font-size:13px; line-height:1.5 }
 #schema .schema-origin code { display:block; margin-top:4px; font-size:16px; white-space:nowrap }
 #schema .buttons { margin:0 }
-#schema .schema-patch b { color:#b3f5cf }
+#schema .schema-patch b { color:#ffc58f; display:inline-block; min-width:5ch }
 #schema .schema-link { display:block; width:100%; height:38px; stroke:#8bc4ff93; fill:none }
 #schema .schema-link path { vector-effect:non-scaling-stroke; stroke-width:1.5 }
 #schema-lists { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3cqw }
@@ -49,6 +49,9 @@
   margin:0;
 }
 #schema .schema-key { font-size:.94em }
+#schema .schema-key b { font:500 13px ui-monospace,monospace; color:#ffc58f; display:inline-block; min-width:5ch }
+#schema .schema-key code { white-space:nowrap; color:var(--entry) }
+#schema .schema-pair small { display:block; color:var(--muted); font-size:13px }
 #schema li[data-item] {
   color:var(--ink);
   box-shadow:inset 3px 0 var(--entry);

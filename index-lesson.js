@@ -1,84 +1,78 @@
 "use strict";
 
-const indexLesson = {
-  en: {
+const indexLesson={
+  en:{
     title:"What is an index?",
-    intro:"Like the index in a book, a database index helps you jump to the right entries. This one groups tasks by person, then by due date.",
-    byID:"In ID order", byDate:"By person, then due date",
-    found:"Atlas and Luna sit together under Aki."
+    intro:"A book’s index takes you straight to the right pages. This library index groups books by author and availability, so you can go straight to the copies you can borrow.",
+    byID:"By ID", byAuthor:"By author and availability"
   },
-  ja: {
+  ja:{
     title:"インデックスとは？",
-    intro:"本の巻末の索引のように、探しやすい順に並べた一覧がインデックスです。ここでは担当者ごとにタスクを期限順に並べます。",
-    byID:"ID 順", byDate:"担当者ごとの期限順",
-    found:"アキさんの欄で「Atlas」と「Luna」が並んでいます。"
+    intro:"本の巻末の索引を使うと、読みたいページをすぐに開けます。蔵書のインデックスも同じです。著者ごとに貸出状況で分けておくと、借りられる本をまとめて探せます。",
+    byID:"ID 順", byAuthor:"著者と貸出状況で分類"
   },
-  es: {
+  es:{
     title:"¿Qué es un índice?",
-    intro:"Como el índice de un libro, este índice permite ir directo a lo que buscas. Agrupa las tareas por responsable y las ordena por fecha límite.",
-    byID:"Por ID", byDate:"Por responsable y fecha límite",
-    found:"Atlas y Luna aparecen juntas en el grupo de Aki."
+    intro:"El índice de un libro te lleva a la página que buscas. Aquí agrupamos los ejemplares por autor y disponibilidad para encontrar enseguida los que puedes pedir prestados.",
+    byID:"Por ID", byAuthor:"Por autor y disponibilidad"
   },
-  ko: {
-    title:"색인(인덱스)이란 무엇일까요?",
-    intro:"책의 색인처럼 원하는 항목을 바로 찾도록 정리한 목록이에요. 여기서는 담당자별로 작업을 모아 마감일 순으로 정렬해요.",
-    byID:"ID 순", byDate:"담당자별 마감일 순",
-    found:"아키가 맡은 Atlas와 Luna가 나란히 있어요."
+  ko:{
+    title:"인덱스란 무엇일까요?",
+    intro:"책 뒤의 색인으로 원하는 쪽을 바로 찾을 수 있어요. 도서관에서도 저자별로 책을 모아 대출 상태에 따라 나누면 빌릴 수 있는 책만 바로 찾을 수 있어요.",
+    byID:"ID 순", byAuthor:"저자와 대출 상태별"
   },
-  "zh-Hans": {
+  "zh-Hans":{
     title:"什么是索引？",
-    intro:"索引是一份方便查找的列表，就像书末的关键词表。这里把任务按负责人分组，再按截止日期排列。",
-    byID:"按 ID 排列", byDate:"按负责人和截止日期排列",
-    found:"Atlas 和 Luna 在小秋的组里排在一起。"
+    intro:"用书末的索引可以直接翻到需要的那一页。图书馆的索引按作者和借阅状态分组，能直接找到某位作者目前可借的书。",
+    byID:"按 ID 排列", byAuthor:"按作者和借阅状态分组"
   },
-  "zh-Hant": {
+  "zh-Hant":{
     title:"什麼是索引？",
-    intro:"索引是一份方便查詢的清單，就像書末的關鍵字表。這裡將任務依負責人分組，再依截止日期排列。",
-    byID:"依 ID 排列", byDate:"依負責人和截止日期排列",
-    found:"Atlas 和 Luna 在小秋的群組裡排在一起。"
+    intro:"用書末的索引就能直接翻到想看的那一頁。圖書館的索引依作者和借閱狀態分組，能直接找到某位作者目前可借的書。",
+    byID:"依 ID 排列", byAuthor:"依作者和借閱狀態分組"
   }
 };
 
-let indexFiltered = false;
+let indexFiltered=false;
 
 function indexComparison() {
-  const copy = indexLesson[current];
-  const documents = sampleDocuments(false);
-  const entries = [...documents].sort((a,b)=>
-    a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : a.m-b.m || a.d-b.d
-  );
-  const matches = entries.filter(row=>row.owner===t.aki && row.m===5);
-  const date = new Intl.DateTimeFormat(current,{month:"short",day:"numeric"});
-  const {name,owner,date:dateLabel}=documentCopy[current].fields;
-  const columns = ["ID",name,owner,dateLabel];
-  function view(title, order, rows, positions) {
+  const copy=indexLesson[current];
+  const books=sampleDocuments();
+  const entries=[...books].sort(byAuthorAndAvailability);
+  const matches=sampleDocuments(true);
+  const {title,author,available}=documentCopy[current].fields;
+  const columns=["ID · "+title,author,available];
+  const caption=libraryCaption({all:t.index,results:t.results},indexFiltered?"results":"all");
+  function view(heading,order,rows,positions) {
     return `<div class="lookup-sheet">
       <table>
-        <caption>${title}</caption>
+        <caption>${heading}</caption>
         <thead><tr>${positions.map(i=>`<th scope="col">${columns[i]}</th>`).join("")}</tr></thead>
         <tbody>${rows.map(row=>{
-          const values = [`<code>${row.id}</code>`, row.name, row.owner, date.format(new Date(2026,row.m-1,row.d))];
-          return `<tr ${indexFiltered && matches.includes(row)?'class="lookup-match"':""}>${positions.map(i=>`<td>${values[i]}</td>`).join("")}</tr>`;
+          const values=[`<code>${row.id}</code><small>${row.title}</small>`,row.author,bookState(row.available)];
+          const selected=indexFiltered && matches.some(book=>book.id===row.id);
+          return `<tr${selected?' class="lookup-match"':""}>${positions.map(i=>`<td>${values[i]}</td>`).join("")}</tr>`;
         }).join("")}</tbody>
       </table>
-      <div class="lookup-count">${order}<code>${rows.length} / ${documents.length}</code></div>
+      <div class="lookup-count">${order}<code>${rows.length} / ${books.length}</code></div>
     </div>`;
   }
-  return view(t.all,copy.byID,documents,[0,1,2,3])
-    +view(indexFiltered?t.results:t.index,copy.byDate,indexFiltered?matches:entries,[2,3,0,1]);
+  return view(t.all,copy.byID,books,[0,1,2])
+    +view(`<span class="library-caption">${caption}</span>`,copy.byAuthor,indexFiltered?matches:entries,[1,2,0]);
 }
 
-function indexPrompt() {
-  return indexFiltered ? indexLesson[current].found+" "+t.fAfter : t.fBefore;
+function indexPrompt(button=false) {
+  const labels=button?{all:t.filter,results:t.clear}:{all:t.fBefore,results:t.fAfter};
+  return libraryCaption(labels,indexFiltered?"results":"all");
 }
 
 function indexSection() {
-  const copy = indexLesson[current];
+  const copy=indexLesson[current];
   return `<section id="flashlight" class="chapter">
     ${chapterHead("flashlight",copy.title,copy.intro)}
     <div class="lookup-try buttons">
-      <button type="button" data-index-toggle aria-controls="flashlight-demo">${indexFiltered?t.clear:t.filter}</button>
-      <p role="status">${indexPrompt()}</p>
+      <button type="button" class="library-caption" data-index-toggle aria-controls="flashlight-demo">${indexPrompt(true)}</button>
+      <p class="library-caption" role="status">${indexPrompt()}</p>
     </div>
     <div id="flashlight-demo">${indexComparison()}</div>
     <details class="prose" id="index-cost">
@@ -91,15 +85,12 @@ function indexSection() {
 }
 
 function showMatches(filtered) {
-  const button=document.querySelector("[data-index-toggle]");
   indexFiltered=filtered;
-  button.textContent = indexFiltered?t.clear:t.filter;
-  document.getElementById("flashlight-demo").innerHTML = indexComparison();
-  document.querySelector("#flashlight .lookup-try p").textContent = indexPrompt();
+  document.querySelector("[data-index-toggle]").innerHTML=indexPrompt(true);
+  document.getElementById("flashlight-demo").innerHTML=indexComparison();
+  document.querySelector("#flashlight .lookup-try p").innerHTML=indexPrompt();
 }
 
 document.addEventListener("click",event=>{
-  const button = event.target.closest("#flashlight [data-index-toggle]");
-  if(!button) return;
-  showMatches(!indexFiltered);
+  if(event.target.closest("#flashlight [data-index-toggle]")) showMatches(!indexFiltered);
 });

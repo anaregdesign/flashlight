@@ -75,18 +75,19 @@ function raftDemo() {
     [1,2,3].map(k=>`<td class="${k<=n?"lost":k===leader?"active":""}"><span>${k<=n?"×":k===leader?"◆":"◇"}</span>${k<=n?t.offline:k===leader?t.leader:t.copy}</td>`).join("")+"</tr>";
   return `<div class="demoTitle">${t.quorum} <span>${3-n} / 3</span></div>
     <table><thead><tr><th>ID</th>${[1,2,3].map(i=>`<th scope="col">Store ${i}</th>`).join("")}</tr></thead>
-    <tbody>${row("A","000–049",n===0?1:n===1?3:0)}${row("B","050–099",n===2?0:2)}</tbody></table>
+    <tbody>${row("A","001–003",n===0?1:n===1?3:0)}${row("B","004–005",n===2?0:2)}</tbody></table>
     <div class="light ${n===2?"danger":""}">${n===2?t.blocked:t.saved}</div>
     <div class="buttons">${action("stop",t.stop,n===2)}${action("restore",t.restore,n===0,"alt")}</div>
     ${status(t.hStatus[n])}`;
 }
 function diskDemo() {
   const n = state.record;
-  const rows = [[2,"042"],[3,"057"],[4,"068"],[5,"042"]];
-  return `<div class="lookup"><b>${t.index}</b><code>042</code>→<code>${n?"04":"01"}</code></div>
+  const rows = sampleDocuments().slice(0,3);
+  rows.push({...rows[0],available:false});
+  return `<div class="lookup"><b>${t.index}</b><code>001</code>→<code>${n?"04":"01"}</code></div>
     <div class="demoTitle">${t.data}</div>
-    <div class="log ${n===2?"reading":""}">${rows.map(([i,id],k)=>`<div class="record ${k===(n?3:0)?"active":k===3?"empty":""}">
-      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${id}</code><span>${sampleNames[i]}</span>`}</div>`).join("")}</div>
+    <div class="log ${n===2?"reading":""}">${rows.map(({available,id},k)=>`<div class="record ${k===(n?3:0)?"active":k===3?"empty":""}">
+      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${id}</code><span>${bookState(available)}</span>`}</div>`).join("")}</div>
     <div class="buttons">${action("edit",n===0?t.change:n===1?t.find:t.reset)}</div>${status(t.tStatus[n])}`;
 }
 function parityDemo() {
@@ -101,7 +102,7 @@ function parityDemo() {
 }
 function pubDemo() {
   const {sent,ack}=state;
-  return `<div class="topic ${sent?"active":""}"><code>items / 042</code><b>${sent?"●":"○"} &nbsp;Topic</b></div>
+  return `<div class="topic ${sent?"active":""}"><code>books / 001</code><b>${sent?"●":"○"} &nbsp;Topic</b></div>
     <div class="fork ${sent?"sending":""}"></div>
     <div class="workers">${t.workers.map((w,i)=>`<div class="${ack[i]?"active":""}"><b>${w}</b><small>${ack[i]?"✓ "+t.done:sent?t.received:t.waiting}</small>${action("ack"+i,t.ack,!sent||ack[i],"alt")}</div>`).join("")}</div>
     <div class="buttons">${action("send",sent?t.reset:t.publish)}</div>
@@ -118,11 +119,11 @@ function routeControls() {
 function routeDemo() {
   return state.layers?drawStack(t):topology(t,state.read);
 }
-function taskExample() {
-  const task=sampleDocuments(false).find(row=>row.id==="042");
-  return `<div class="task-example">
-    <div class="json-bar">${icon(0)}<code>ID ${task.id}</code><span>JSON</span></div>
-    ${taskJSON(task)}
+function bookExample() {
+  const [book]=sampleDocuments();
+  return `<div class="book-example">
+    <div class="json-bar">${icon(0)}<code>books / ${book.id}</code><span>JSON</span></div>
+    ${bookJSON(book)}
   </div>`;
 }
 function routeText() {
@@ -133,15 +134,15 @@ function routeText() {
 }
 // Keep the page, contents menu and section markers in the same reading order.
 const groups=[
-  ["overview","architecture","start"],
+  ["overview","scale","architecture","start"],
   ["demo","flashlight","schema"],
   ["inside","reliability","wal"],
   ["learn","learn-flashlight","learn-hitch","learn-tarp"]
 ];
-const chapters=groups.flat();
+const chapters=groups.flat().filter(id=>id!=="overview");
 function contents(copy,dest) {
   return `<div class="outline">${groups.map(([first,...rest],i)=>{
-    const links=first==="learn"?rest:[first,...rest];
+    const links=first==="learn" || first==="overview"?rest:[first,...rest];
     return `<div>
       <a class="group-name" href="${dest(first)}"><b>0${i+1}</b> ${copy.groups[i]}</a>
       ${links.map((id,j)=>`<a href="${dest(id)}" data-chapter="${id}">${first==="learn"?names[j]:copy.chapters[chapters.indexOf(id)]}</a>`).join("")}
@@ -161,7 +162,7 @@ function architecture() {
     ${chapterHead("architecture",t.aTitle,t.aIntro)}
     <div class="walkthrough">
       <div class="prose">
-        ${taskExample()}
+        ${bookExample()}
         ${routeControls()}
         <div id="steps" aria-live="polite">${routeText()}</div>
         <p>${t.aNote}</p>
@@ -228,7 +229,7 @@ function relatedLessons(i) {
   const shortlist=[["wire","apply"],["mvcc","transaction"],["btree","compaction"],["lru"],["projections"],["journal"],["apply","transaction"]];
   const list=window.lessons.filter(item=>shortlist[i].includes(item.id));
   if(!list.length) return "";
-  return `<details class="related" id="${["index","replicas","file","repair","notifications","journal","swap"][i]}-reading" style="--tone:${tones[products[i]]}">
+  return `<details class="related" id="${["index","replicas","file","repair","notifications","journal","loan"][i]}-reading" style="--tone:${tones[products[i]]}">
     <summary>${overview[current].more}</summary>
     ${list.map(item=>`<a href="${storyAddress(item.id)}">${item.copy[current][0]} ${arrow}</a>`).join("")}
   </details>`;
@@ -255,12 +256,13 @@ function readerPage(item,ui) {
 }
 function introPage(copy) {
   return `<div class="lead">
-    <div class="eyebrow">${copy.kind}</div>
+    <div class="eyebrow">${copy.license}</div>
     <h1><span>Flashlight</span></h1>
+    <strong class="tagline">${copy.kind}</strong>
     <p>${copy.intro}</p>
     <div class="roles">${names.map((name,i)=>`<a href="#role-${ids[i]}" style="--tone:${tones[i]}">
       <b>${icon(i)}${name}</b><span>${copy.types[i]}</span></a>`).join("")}</div>
-    <div class="buttons"><a class="primary" href="#architecture">${copy.chapters[1]} <span aria-hidden="true">↓</span></a>
+    <div class="buttons"><a class="primary" href="#scale">${scaleCopy[current].title} <span aria-hidden="true">↓</span></a>
       <a class="start-link" href="#demo">${copy.tryIt} <span aria-hidden="true">→</span></a></div>
   </div>
   <div class="art">
@@ -298,7 +300,7 @@ function render() {
   const item=window.lessons.find(it=>it.id===slug);
   document.documentElement.lang=current;
   document.title=item?item.copy[current][0]+" · Flashlight":"Flashlight · "+copy.kind;
-  document.querySelector('meta[name="description"]').content=item?item.copy[current][1]:copy.intro;
+  document.querySelector('meta[name="description"]').content=item?item.copy[current][1]:copy.kind+" · "+copy.intro;
   $("#skip").textContent=t.skip;
   $("#skip").href=item?"#reading":"#overview";
   $(".brand").setAttribute("href",item?storyAddress().replaceAll("&amp;","&"):"#top");
@@ -321,7 +323,7 @@ function render() {
     const disclosures=[...document.querySelectorAll("details[id]")].map(el=>[el.id,el.open]);
     $(".hero").innerHTML=introPage(copy);
     $("article").innerHTML=`<div id="contents"><h2>${t.nav}</h2>${contents(copy,dest)}</div>`
-      +architecture()+projectRoles(copy)
+      +scaleSection()+architecture()+projectRoles(copy)
       +`<section id="demo" class="chapter">${chapterHead("demo",copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
         <details class="prose" id="identity"><summary>${copy.identity}</summary><p>${copy.idBody}</p></details>
         <details class="prose" id="json"><summary>${copy.jsonTitle}</summary><p>${copy.jsonBody}</p>${operationList()}
@@ -330,6 +332,7 @@ function render() {
       </section>`
       +indexSection()+schemaSection()+internals(copy)+directory(ui);
     for(const [id,open] of disclosures) document.getElementById(id).open=open;
+    showScale(serverCount);
     showTrace(state.step<0 && !paused?0:state.step);
   }
   $("footer").innerHTML=`<p>${t.summary}</p><div class="bottom"><span>${t.code}</span>${names.map((x,i)=>`<a style="--tone:${tones[i]}" href="${repository+x.toLowerCase()}">${x} ${arrow}</a>`).join("")}<a href="#top">${t.top} ↑</a></div>`;
@@ -366,6 +369,8 @@ function updateDemo(key) {
   return panel;
 }
 document.addEventListener("click",event=>{
+  const scale=event.target.closest("[data-scale]");
+  if(scale) return showScale(Number(scale.dataset.scale));
   const trace=event.target.closest("[data-trace]");
   if(trace) return showTrace(Number(trace.dataset.trace));
   const btn=event.target.closest("[data-act]");

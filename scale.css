@@ -1,0 +1,40 @@
+#scale .walkthrough { grid-template-columns:1fr 1.12fr; row-gap:32px }
+#scale .chapter-head { margin-bottom:0 }
+#scale-demo {
+  border:1px solid #83c9ff46;
+  border-radius:22px;
+  background:radial-gradient(ellipse at 30% 45%,#12365c66,transparent 65%),linear-gradient(155deg,#0e1328,#100d25);
+  padding:clamp(16px,2vw,30px);
+  min-width:0;
+}
+#scale-demo .scaling { max-width:550px; margin:20px auto 15px }
+.scale-controls,.scale-controls>div { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.scale-controls { color:#dfe6ff; font-weight:600; font-size:15px; flex-wrap:wrap }
+.scale-controls>div { background:#080c1a; border-radius:24px; border:1px solid var(--line); padding:3px; gap:2px }
+.scale-controls button { min-width:48px; padding:9px 14px; border-radius:20px; font-size:14px }
+.scale-controls button[aria-pressed=true] { color:#071429; background:var(--tone); box-shadow:0 0 17px #65eaff29 }
+.scale-controls button:hover { outline:1px solid var(--tone) }
+#scale-demo [role=status] { display:grid; font-size:15px; line-height:1.7; color:#dbe5ff; text-wrap:pretty }
+#scale-demo [role=status] span { grid-area:1/1 }
+#scale-demo span[aria-hidden=true] { visibility:hidden }
+#scale .prose h3 { font-size:clamp(21px,2vw,28px); margin:0 0 20px; line-height:1.5 }
+#scale .prose>a { display:inline-block; margin-top:24px; line-height:1.6 }
+.search-server { transition:transform .45s ease-out,opacity .38s ease-out }
+#search-lines .packet { animation-duration:1.45s }
+@media (min-width:1001px) {
+  #scale { padding-block:clamp(36px,5svh,74px) }
+  #scale .chapter-head { align-self:end }
+  #scale .prose { align-self:start }
+  #scale-demo { grid-column:2; grid-row:1/3 }
+  #scale-demo .scaling { max-height:max(330px,calc(100svh - 324px)) }
+}
+@media (max-width:1000px) {
+  #scale .walkthrough { grid-template-columns:100% }
+}
+@media (max-width:600px) {
+  #scale-demo { padding:14px }
+  #scale-demo .scaling { width:106%; margin-inline:-3% }
+  .scale-controls { font-size:14px }
+  .scale-controls button { min-width:42px; padding:9px 12px }
+  #scale-demo [role=status] { font-size:14px }
+}

@@ -4,33 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070714">
-  <meta name="description" content="Flashlight is an open-source document database for server applications. Try document operations, follow data through Hitch and Tarp, and explore nine technical guides.">
-  <title>Flashlight · Open-source document database</title>
+  <meta name="description" content="Flashlight is an open-source, horizontally scalable document database. Follow a library record through Flashlight, Hitch and Tarp.">
+  <title>Flashlight · Horizontally scalable document database</title>
   <link rel="icon" href="./light.svg">
-  <link rel="stylesheet" href="./style.css?rev=roles">
-  <link rel="stylesheet" href="./demo.css?rev=roles">
-  <link rel="stylesheet" href="./index-lesson.css?rev=roles">
-  <link rel="stylesheet" href="./schema.css?rev=roles">
-  <script defer src="./en.js?rev=roles"></script>
-  <script defer src="./ja.js?rev=roles"></script>
-  <script defer src="./es.js?rev=roles"></script>
-  <script defer src="./ko.js?rev=roles"></script>
-  <script defer src="./zh.js?rev=roles"></script>
-  <script defer src="./stack.js?rev=roles"></script>
-  <script defer src="./guide.js?rev=roles"></script>
-  <script defer src="./learn-flashlight.js?rev=roles"></script>
-  <script defer src="./learn-hitch.js?rev=roles"></script>
-  <script defer src="./learn-tarp.js?rev=roles"></script>
-  <script defer src="./home.js?rev=roles"></script>
-  <script defer src="./overview.js?rev=roles"></script>
-  <script defer src="./demo.js?rev=roles"></script>
-  <script defer src="./index-lesson.js?rev=roles"></script>
-  <script defer src="./schema.js?rev=roles"></script>
-  <script defer src="./changes.js?rev=roles"></script>
-  <script defer src="./wal.js?rev=roles"></script>
-  <script defer src="./playback.js?rev=roles"></script>
-  <script defer src="./article.js?rev=roles"></script>
-  <script defer src="./waves.js?rev=roles"></script>
+  <link rel="stylesheet" href="./style.css?rev=library">
+  <link rel="stylesheet" href="./scale.css?rev=library">
+  <link rel="stylesheet" href="./demo.css?rev=library">
+  <link rel="stylesheet" href="./index-lesson.css?rev=library">
+  <link rel="stylesheet" href="./schema.css?rev=library">
+  <script defer src="./en.js?rev=library"></script>
+  <script defer src="./ja.js?rev=library"></script>
+  <script defer src="./es.js?rev=library"></script>
+  <script defer src="./ko.js?rev=library"></script>
+  <script defer src="./zh.js?rev=library"></script>
+  <script defer src="./stack.js?rev=library"></script>
+  <script defer src="./guide.js?rev=library"></script>
+  <script defer src="./learn-flashlight.js?rev=library"></script>
+  <script defer src="./learn-hitch.js?rev=library"></script>
+  <script defer src="./learn-tarp.js?rev=library"></script>
+  <script defer src="./home.js?rev=library"></script>
+  <script defer src="./scale.js?rev=library"></script>
+  <script defer src="./overview.js?rev=library"></script>
+  <script defer src="./demo.js?rev=library"></script>
+  <script defer src="./index-lesson.js?rev=library"></script>
+  <script defer src="./schema.js?rev=library"></script>
+  <script defer src="./changes.js?rev=library"></script>
+  <script defer src="./wal.js?rev=library"></script>
+  <script defer src="./playback.js?rev=library"></script>
+  <script defer src="./article.js?rev=library"></script>
+  <script defer src="./waves.js?rev=library"></script>
 </head>
 <body id="top">
   <a id="skip" href="#overview">Skip to article</a>
@@ -65,8 +67,8 @@
     <article class="wrap">
       <noscript>
         <h1>Flashlight</h1>
-        <p>An open-source document database for server applications.</p>
-        <p>Flashlight lets applications store documents, query indexed fields and subscribe to changes. Hitch distributes keys across shards and replicates changes using Raft. Tarp handles files on each storage server and can repair limited damage with parity.</p>
+        <p>An open-source, horizontally scalable document database.</p>
+        <p>Add Flashlight servers to share requests. They all access the same data in Hitch. Hitch distributes keys across shards and replicates changes using Raft. Tarp handles files on each storage server and can repair limited damage with parity.</p>
         <p>Enable JavaScript for interactive diagrams and language selection. <a href="https://github.com/anaregdesign/flashlight">Read the documentation on GitHub</a>.</p>
       </noscript>
     </article>
