@@ -1,0 +1,35 @@
+#flashlight .lookup-try { gap:12px 22px; margin:0 0 20px }
+#flashlight .lookup-try button { max-width:100%; overflow-wrap:anywhere }
+#flashlight .lookup-try p { color:#d9daed; font-size:16px; line-height:1.65; flex:1 1 22em; text-wrap:pretty }
+#flashlight-demo {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:18px;
+}
+#flashlight-demo .lookup-sheet {
+  min-width:0; padding:clamp(12px,2vw,25px); background:#111127;
+  border:1px solid var(--line); border-radius:18px;
+  display:flex; flex-direction:column;
+}
+#flashlight-demo .lookup-sheet:last-child {
+  background:linear-gradient(135deg,#102437,#0e1429); border-color:#62eaff54;
+}
+#flashlight-demo table { width:100%; margin:0 0 12px; border-collapse:collapse; table-layout:auto; text-align:left; font-size:15px }
+#flashlight-demo caption { text-align:left; font-size:17px; font-weight:600; margin-bottom:12px }
+#flashlight-demo td,#flashlight-demo th {
+  border:none; border-bottom:1px solid var(--line); background:transparent; border-radius:0; padding:10px 7px;
+}
+#flashlight-demo th { color:var(--muted); font-size:13px; text-align:left }
+#flashlight-demo td { font-variant-numeric:tabular-nums }
+#flashlight-demo code { white-space:nowrap }
+#flashlight-demo .lookup-match td { background:#54e8fa15; color:#a4f7ff; border-color:#7be5ff52 }
+#flashlight-demo .lookup-match td:first-child { box-shadow:inset 3px 0 var(--tone) }
+#flashlight-demo .lookup-count {
+  order:-1; display:flex; justify-content:space-between; align-items:center; gap:8px;
+  font-size:13px; color:var(--muted); margin-bottom:7px;
+}
+@media (max-width:480px) {
+  #flashlight .lookup-try p { font-size:14px }
+  #flashlight-demo { gap:12px }
+  #flashlight-demo table { font-size:13px; margin-bottom:3px }
+  #flashlight-demo td,#flashlight-demo th { padding:8px 4px }
+  #flashlight-demo th,#flashlight-demo code { font-size:12px }
+}

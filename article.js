@@ -7,8 +7,7 @@ const sources = [
   "hitch/blob/v0.16.0/docs/specification.md#storage-and-routing",
   "tarp/blob/v0.26.0/README.md",
   "tarp/blob/v0.26.0/docs/format.md#sealed-data-parity",
-  "flashlight/blob/main/docs/changes.md#consume-changes",
-  "flashlight/blob/main/scripts/check-hitch.sh"
+  "flashlight/blob/main/docs/changes.md#consume-changes"
 ];
 const repository = "https://github.com/anaregdesign/";
 const colors = [...tones,"#ff9a68","#6df3c7","#8fbaff"];
@@ -34,7 +33,7 @@ const manual = query || stored("language");
 let choice = Object.hasOwn(labels,manual) ? manual : "auto";
 let paused = stored("motion")===null ? media.matches : stored("motion")==="off";
 let current, t, timer;
-const state = {layers:false, filtered:false, stopped:0, record:0, lost:0, restored:false,
+const state = {layers:false, stopped:0, record:0, lost:0, restored:false,
   sent:false, ack:[false,false], read:false, step:-1};
 const arrow = '<span aria-hidden="true">↗</span>';
 const play = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5 17 10 5 17.5Z" fill="currentColor"/></svg>';
@@ -50,36 +49,26 @@ function motion() {
 function action(key,text,disabled=false,style="") {
   return `<button class="${style}" data-act="${key}" ${disabled?"disabled":""}>${text}</button>`;
 }
-function section(i,key,heading,demo,extra="") {
+function explanation(i,key,heading,demo,extra="") {
   const title = t[key+"Title"], detail = t[key+"Detail"];
-  return `<section id="${ids[i]}" style="--tone:${colors[i]}" aria-labelledby="title${i}">
-    <div class="prose">
-      <div class="eyebrow"><b>0${i+1}</b>${heading}</div>
-      <h2 id="title${i}">${title}</h2>
+  return `<details class="explanation" id="${ids[i]}" style="--tone:${colors[i]}">
+    <summary><span>${heading}</span>${title}</summary>
+    <div class="walkthrough">
+      <div class="prose">
       <p>${t[key+"Intro"]}</p><p>${t[key+"Body"]}</p>${extra}
-      <details><summary>${t[key+"More"]}</summary>
+      <details id="${ids[i]}-more"><summary>${t[key+"More"]}</summary>
         <p>${detail}</p><a href="${repository+sources[i]}">${t.more} ${arrow}</a>
       </details>
-      ${otherPosts(i)}
+      ${relatedLessons(i)}
     </div>
     <div class="panel" role="group" aria-label="${t.model} · ${heading}">
       <div class="panelTop"><span>${t.model}</span><i></i><i></i><i></i></div>
       <div id="${ids[i]}-demo">${demo()}</div>
     </div>
-  </section>`;
+    </div>
+  </details>`;
 }
 const status = text => `<p class="status" role="status">${text}</p>`;
-function indexDemo() {
-  const on = state.filtered;
-  const articles = [
-    ["007",t.ren,4,27],["018",t.aki,5,19],["042",t.aki,5,3],["057",t.mio,5,8],["068",t.aki,12,1]
-  ].map(([id,author,m,d],i)=>({id,author,m,d,title:t.posts[i]}));
-  const found = on ? articles.filter(a=>a.author===t.aki && a.m===5).sort((a,b)=>a.d-b.d) : articles;
-  const date = new Intl.DateTimeFormat(current,{month:"short",day:"numeric"});
-  return `<div class="demoTitle">${on?t.results:t.all}<span>${found.length} / 5</span></div>
-    <div class="posts ${on?"filtered":""}">${found.map(a=>`<div class="post"><code>${a.id}</code><b>${a.title}</b><span>${a.author}</span><time>${date.format(new Date(2026,a.m-1,a.d))}</time></div>`).join("")}</div>
-    <div class="buttons">${action("filter",on?t.clear:t.filter)}</div>${status(on?t.fAfter:t.fBefore)}`;
-}
 function raftDemo() {
   const n = state.stopped;
   const row = (group,range,leader)=>`<tr><th scope="row">${t.shard} ${group}<code>${range}</code></th>`+
@@ -97,7 +86,7 @@ function diskDemo() {
   return `<div class="lookup"><b>${t.index}</b><code>042</code>→<code>${n?"04":"01"}</code></div>
     <div class="demoTitle">${t.data}</div>
     <div class="log ${n===2?"reading":""}">${rows.map(([i,id],k)=>`<div class="record ${k===(n?3:0)?"active":k===3?"empty":""}">
-      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${id}</code><span>${t.posts[i]}</span>`}</div>`).join("")}</div>
+      <code>0${k+1}</code>${k===3&&!n?"···":`<code>${id}</code><span>${sampleNames[i]}</span>`}</div>`).join("")}</div>
     <div class="buttons">${action("edit",n===0?t.change:n===1?t.find:t.reset)}</div>${status(t.tStatus[n])}`;
 }
 function parityDemo() {
@@ -113,37 +102,71 @@ function parityDemo() {
 }
 function pubDemo() {
   const {sent,ack}=state;
-  return `<div class="topic ${sent?"active":""}"><code>posts / 042</code><b>${sent?"●":"○"} &nbsp;Topic</b></div>
+  return `<div class="topic ${sent?"active":""}"><code>items / 042</code><b>${sent?"●":"○"} &nbsp;Topic</b></div>
     <div class="fork ${sent?"sending":""}"></div>
     <div class="workers">${t.workers.map((w,i)=>`<div class="${ack[i]?"active":""}"><b>${w}</b><small>${ack[i]?"✓ "+t.done:sent?t.received:t.waiting}</small>${action("ack"+i,t.ack,!sent||ack[i],"alt")}</div>`).join("")}</div>
     <div class="buttons">${action("send",sent?t.reset:t.publish)}</div>
     ${status(t.mStatus[sent?1+ack.filter(Boolean).length:0])}`;
 }
-const demos = [indexDemo,raftDemo,diskDemo,parityDemo,pubDemo];
+const demos = [null,raftDemo,diskDemo,parityDemo,pubDemo];
 function routeDemo() {
-  const read=state.read;
-  const flow=(from,to)=>`<svg class="links" viewBox="0 0 600 54" preserveAspectRatio="none" aria-hidden="true">${to.map((x,i)=>`<path class="${i===(read&&to.length===2?1:0)?"signal":""}" d="M${from} 0C${from} 30 ${x} 24 ${x} 54"/>`).join("")}</svg>`;
-  return `<div class="buttons modes">${[t.write,t.read].map((x,i)=>`<button data-act="route${i}" aria-pressed="${read===Boolean(i)}">${x}</button>`).join("")}</div>
-    <div class="route ${read?"reverse":""}">
-      <div class="client">${t.app} <code>042</code></div>
-      ${flow(300,[150,450])}
-      <div class="nodes">${[1,2].map(i=>`<div class="${i===(read?2:1)?"lit":""}">${icon(0)}<b>Flashlight ${i}</b><small>Hitch SDK</small></div>`).join("")}</div>
-      ${flow(read?450:150,[100,300,500])}
-      <div class="nodes stores">${[1,2,3].map(i=>`<div class="${read&&i!==1?"":"lit"}"><b>Store ${i}</b><small>${icon(2)}Tarp</small></div>`).join("")}</div>
-      ${read?"":'<svg class="links replica" viewBox="0 0 600 60" preserveAspectRatio="none" aria-hidden="true"><path class="signal" d="M100 0v14q0 8 8 8H292q8 0 8-8V0M100 0v38q0 8 8 8H492q8 0 8-8V0"/></svg>'}
-    </div>`;
+  const mode=state.layers?2:Number(state.read);
+  const buttons=[t.write,t.read,overview[current].stack].map((label,i)=>
+    `<button data-act="route${i}" aria-pressed="${mode===i}">${label}</button>`).join("");
+  return `<div class="buttons modes" role="group" aria-label="${t.route}">${buttons}</div>
+    <div class="route-art">${state.layers?drawStack(t):topology(t,state.read)}</div>`;
 }
 function routeText() {
-  return (state.read?t.readSteps:t.writeSteps).map(x=>`<li>${x}</li>`).join("");
+  const steps=state.layers?overview[current].roles:state.read?t.readSteps:t.writeSteps;
+  return steps.map((x,i)=>`<li>${state.layers?`<b style="color:${tones[i]}">${names[i]}</b> `:""}${x}</li>`).join("");
+}
+const chapters=["overview","architecture","demo","flashlight","schema","inside","reliability","start","learn"];
+function eyebrow(n) {
+  return `<div class="eyebrow"><b>0${n}</b>${home[current].chapters[n-1]}</div>`;
+}
+function chapterHead(n,title,intro) {
+  return `<div class="chapter-head">${eyebrow(n)}<h2>${title}</h2>${intro?`<p>${intro}</p>`:""}</div>`;
 }
 function architecture() {
-  return `<section id="architecture" style="--tone:${colors[5]}" aria-labelledby="title5">
-    <div class="prose"><div class="eyebrow"><b>06</b>${t.setup}</div>
-      <h2 id="title5">${t.aTitle}</h2><p>${t.aIntro}</p>
+  return `<section id="architecture" class="chapter walkthrough" style="--tone:${colors[5]}">
+    <div class="prose">
+      ${chapterHead(2,t.aTitle,t.aIntro)}
       <ol id="steps" aria-live="polite">${routeText()}</ol>
-      <p>${t.aNote}</p><a class="source" href="${repository+sources[5]}">${t.source} ${arrow}</a>${otherPosts(5)}
+      <p>${t.aNote}</p><a class="source" href="#wal">${walCopy[current].title} ↓</a>
     </div>
-    <div class="panel"><div class="panelTop"><span>${t.route}</span><i></i><i></i><i></i></div><div id="architecture-demo">${routeDemo()}</div></div>
+    <div id="architecture-demo">${routeDemo()}</div>
+  </section>`;
+}
+function projectChoice(copy) {
+  return `<section class="chapter" id="start">
+    ${chapterHead(8,copy.why,copy.reason)}
+    <div class="projects">${names.map((name,i)=>`<div style="--tone:${tones[i]}">
+      <h3>${copy.goals[i]}</h3>
+      <a href="${repository+name.toLowerCase()}">${icon(i)} ${name} ${arrow}</a>
+      <p>${copy.benefits[i]}</p>
+      <a class="source" href="#${ids[i]}">${copy.open} ↑</a>
+    </div>`).join("")}</div>
+  </section>`;
+}
+function internals(copy) {
+  return `<section id="inside" class="chapter">
+    ${chapterHead(6,t.title,t.intro)}
+    ${atomicExample()}
+    ${explanation(4,"m","Flashlight × Hitch · Pub/Sub",pubDemo)}
+    ${explanation(2,"t",names[2],diskDemo)}
+  </section>
+  <section id="reliability" class="chapter" style="--tone:${colors[1]}">
+    ${chapterHead(7,copy.failure,copy.recovery)}
+    ${uncertainExample()}
+    ${walExample()}
+    ${explanation(1,"h","Hitch · Multi-Raft",raftDemo,`<p>${t.raft}</p><p class="hint">${t.split}</p>`)}
+    ${explanation(3,"p","Tarp · XOR",parityDemo)}
+    <details class="explanation" id="backup">
+      <summary><span>Hitch</span>${copy.backup}</summary>
+      <div class="prose"><p>${copy.backupBody}</p>
+        <a class="source" href="${repository}flashlight/blob/main/docs/operations.md#restore-drill-and-cutover">${copy.restoreGuide} ${arrow}</a>
+      </div>
+    </details>
   </section>`;
 }
 // URLs keep a manually selected language. Browser-default links follow the visitor's locale.
@@ -154,9 +177,8 @@ function storyAddress(id="",anchor="") {
   return "./"+(parts.length?"?"+parts.join("&amp;"):"")+(anchor?"#"+anchor:"");
 }
 function directory(ui) {
-  return `<section id="learn" aria-labelledby="library-heading">
-    <div class="eyebrow"><b>07</b>${ui.notes} · ${window.lessons.length}</div>
-    <h2 id="library-heading">${ui.browse}</h2>
+  return `<section id="learn" class="chapter">
+    ${chapterHead(9,ui.browse)}
     <div class="shelves">${names.map((name,i)=>`<div class="shelf" style="--tone:${tones[i]}">
       <h3>${icon(i)}${name}</h3>
       ${window.lessons.filter(item=>item.layer===i).map(item=>`<a href="${storyAddress(item.id)}">
@@ -164,9 +186,9 @@ function directory(ui) {
     </div>`).join("")}</div>
   </section>`;
 }
-function otherPosts(i) {
-  const products=[0,1,2,2,0,1];
-  const shortlist=[["wire","apply"],["mvcc","transaction"],["btree","compaction"],["lru"],["projections"],["journal"]];
+function relatedLessons(i) {
+  const products=[0,1,2,2,0,1,0];
+  const shortlist=[["wire","apply"],["mvcc","transaction"],["btree","compaction"],["lru"],["projections"],["journal"],["apply","transaction"]];
   const list=window.lessons.filter(item=>shortlist[i].includes(item.id));
   if(!list.length) return "";
   return `<div class="related" style="--tone:${tones[products[i]]}"><span>${overview[current].more}</span>${list.map(item=>`<a href="${storyAddress(item.id)}">${item.term} ${arrow}</a>`).join("")}</div>`;
@@ -186,53 +208,57 @@ function readerPage(item,ui) {
     <p>${limit}</p>
     <a class="source" href="${item.source}">${names[i]} · ${t.more} ${arrow}</a>
     <div class="further">
-      <a href="${storyAddress("",ids[i])}"><small>${t.model}</small><b>← ${names[i]}</b></a>
+      <a href="${storyAddress("",item.id==="journal"?"wal":ids[i])}"><small>${t.model}</small><b>← ${names[i]}</b></a>
       ${next?`<a href="${storyAddress(next.id)}"><small>${ui.next}</small><b>${next.term} →</b></a>`:`<a href="${storyAddress("","learn")}"><small>Flashlight</small><b>${ui.notes} →</b></a>`}
     </div>
   </div>`;
 }
-function introPage(ui) {
+function introPage(copy) {
   return `<div class="lead">
-    <div class="eyebrow"><i></i>${t.guide}</div>
-    <h1>${t.headline[0]}<br><span>${t.headline[1]}</span></h1>
-    <p>${t.intro}</p>
+    <div class="eyebrow"><b>01</b>${copy.kind}</div>
+    <h1><span>Flashlight</span></h1>
+    <p>${copy.intro}</p>
     <div class="roles">${names.map((name,i)=>`<a href="#${ids[i]}" style="--tone:${tones[i]}">
-      <b>${icon(i)}${name}</b><span>${ui.roles[i]}</span></a>`).join("")}</div>
-    <div class="buttons"><a class="primary" href="#flashlight">${t.explore}<span aria-hidden="true">↓</span></a>
-      <button class="alt" id="demo" data-act="play"></button>
-      <a href="#learn" class="mini-nav">${ui.notes} ↓</a></div>
-    <div id="trace" role="status"></div></div>
-    <div class="art">
-      <div class="choose-map" role="group" aria-label="${t.model}">
-        <button data-act="map" aria-pressed="${!state.layers}">${ui.map}</button>
-        <button data-act="layers" aria-pressed="${state.layers}">${ui.stack}</button>
-      </div>
-      <div class="drawing">${state.layers?drawStack(t):topology(t,ui)}</div>
-      <a class="exampleLink" href="#architecture">${t.setup} · ${t.write} / ${t.read} ↓</a>
-    </div>`;
+      <b>${icon(i)}${name}</b><span>${copy.types[i]}</span></a>`).join("")}</div>
+    <div class="buttons"><a class="primary" href="#demo">${copy.tryIt}<span aria-hidden="true">↓</span></a>
+      <a class="start-link" href="#start">${copy.chapters[7]} <span aria-hidden="true">→</span></a></div>
+  </div>
+  <div class="art">
+    <div class="drawing">${productMap(copy)}</div>
+    <button class="trace-control" data-act="play">${play}${t.demo}</button>
+    <div id="trace" role="status"></div>
+  </div>`;
 }
 function showTrace() {
-  const i = state.step;
+  const i=state.step;
   $(".drawing").dataset.step=i;
-  if(state.layers) {
-    $(".stack").classList.toggle("playing",i>=0);
-    document.querySelectorAll(".layer").forEach(el=>el.classList.toggle("highlight",el.classList.contains("l"+i)));
+  $(".trace-control").innerHTML=play+(i===2?t.replay:t.demo);
+  $("#trace").innerHTML=i<0?"":`<b style="color:${tones[i]}">0${i+1}</b> ${t.trace[i]}`;
+}
+function revealTarget(scroll=false) {
+  const el=document.getElementById(location.hash.slice(1));
+  if(!el) return;
+  for(let parent=el.closest("details");parent;parent=parent.parentElement.closest("details")) {
+    parent.open=true;
   }
-  $("#demo").innerHTML = play+(i===2?t.replay:t.demo);
-  $("#trace").innerHTML = i<0?"":`<b style="color:${tones[i]}">0${i+1}</b> ${t.trace[i]}`;
+  if(scroll) el.scrollIntoView({behavior:"instant"});
+}
+function menu(open) {
+  $("#menu").setAttribute("aria-expanded",String(open));
+  $("nav").classList.toggle("expanded",open);
 }
 function render() {
   clearTimeout(timer);
   current=choice==="auto"?locale(navigator.languages?.length?navigator.languages:[navigator.language||"en"]):choice;
   t=window.translations[current];
-  const ui=overview[current];
+  const ui=overview[current], copy=home[current];
   const slug=new URL(location.href).searchParams.get("article");
   const item=window.lessons.find(it=>it.id===slug);
   document.documentElement.lang=current;
-  document.title=(item?item.copy[current][0]:t.title)+" · Flashlight";
-  document.querySelector('meta[name="description"]').content=item?item.copy[current][1]:t.intro.replace("\n"," ");
+  document.title=item?item.copy[current][0]+" · Flashlight":"Flashlight · "+copy.kind;
+  document.querySelector('meta[name="description"]').content=item?item.copy[current][1]:copy.intro;
   $("#skip").textContent=t.skip;
-  $("#skip").href=item?"#reading":"#flashlight";
+  $("#skip").href=item?"#reading":"#overview";
   $(".brand").setAttribute("href",item?storyAddress().replaceAll("&amp;","&"):"#top");
   lang.innerHTML=Object.entries({auto:t.auto,...labels}).map(([code,name])=>`<option value="${code}">${name}</option>`).join("");
   lang.value=choice;
@@ -240,16 +266,22 @@ function render() {
   $(".picker span").textContent=labels[current];
   $("nav").setAttribute("aria-label",t.nav);
   const dest=id=>item?storyAddress("",id):"#"+id;
-  $("nav").innerHTML=[...names,t.parity,"Pub/Sub",t.setup,ui.notes].map((x,i)=>`<a href="${dest(ids[i]||"learn")}" style="--tone:${colors[i]||tones[0]}">${x}</a>`).join("");
+  $("#menu").setAttribute("aria-label",t.nav);
+  menu(false);
+  $("nav").innerHTML=chapters.map((id,i)=>
+    `<a href="${dest(id)}" class="${[1,2,3,4,8].includes(i)?"":"menu-only"}"><small>0${i+1}</small>${copy.chapters[i]}</a>`).join("");
   $(".intro").hidden=!!item;
   if(item){
     $("article").innerHTML=readerPage(item,ui);
   }else{
-    $(".hero").innerHTML=introPage(ui);
-    $("article").innerHTML=section(0,"f",names[0],indexDemo)
-      +section(1,"h","Hitch · Multi-Raft",raftDemo,`<p>${t.raft}</p><p class="hint">${t.split}</p>`)
-      +section(2,"t","Tarp",diskDemo)+section(3,"p","Tarp · XOR",parityDemo)
-      +section(4,"m","Flashlight × Hitch · Pub/Sub",pubDemo)+architecture()+directory(ui);
+    const opened=[...document.querySelectorAll("details[open]")].map(el=>el.id).filter(Boolean);
+    $(".hero").innerHTML=introPage(copy);
+    $("article").innerHTML=architecture()
+      +`<section id="demo" class="chapter">${chapterHead(3,copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
+        <details class="prose" id="identity"><summary>${copy.identity}</summary><p>${copy.idBody}</p></details>
+      </section>`
+      +indexSection()+schemaSection()+internals(copy)+projectChoice(copy)+directory(ui);
+    for(const id of opened) document.getElementById(id).open=true;
     showTrace();
   }
   $("footer").innerHTML=`<p>${t.summary}</p><div class="bottom"><span>${t.code}</span>${names.map((x,i)=>`<a style="--tone:${tones[i]}" href="${repository+x.toLowerCase()}">${x} ${arrow}</a>`).join("")}<a href="#top">${t.top} ↑</a></div>`;
@@ -264,7 +296,6 @@ function trace() {
     if(state.step<2) timer=setTimeout(()=>{state.step++;advance();},2300);
     else timer=setTimeout(()=>{
       $(".drawing").dataset.step=-1;
-      if(state.layers) $(".stack").classList.toggle("playing",false);
       state.step=-1;
     },4200);
   }
@@ -272,7 +303,6 @@ function trace() {
 }
 function doAction(key) {
   switch(key) {
-    case "filter": state.filtered=!state.filtered; return 0;
     case "stop": state.stopped=Math.min(2,state.stopped+1); return 1;
     case "restore": state.stopped=0; return 1;
     case "edit": state.record=(state.record+1)%3; return 2;
@@ -281,7 +311,8 @@ function doAction(key) {
     case "parityReset": state.lost=0; state.restored=false; return 3;
     case "send": state.sent=!state.sent; state.ack=[false,false]; return 4;
     case "ack0": case "ack1": if(state.sent) state.ack[Number(key.at(-1))]=true; return 4;
-    case "route0": case "route1": state.read=key==="route1"; return 5;
+    case "route0": case "route1": case "route2":
+      state.read=key==="route1"; state.layers=key==="route2"; return 5;
   }
 }
 document.addEventListener("click",event=>{
@@ -289,21 +320,30 @@ document.addEventListener("click",event=>{
   if(!btn||btn.disabled) return;
   const key=btn.dataset.act;
   if(key==="play") return trace();
-  if(key==="map"||key==="layers"){
-    state.layers=key==="layers";
-    document.querySelectorAll(".choose-map button").forEach(button=>{
-      button.setAttribute("aria-pressed",String(button===btn));
-    });
-    $(".drawing").innerHTML=state.layers?drawStack(t):topology(t,overview[current]);
-    showTrace();
-    return;
-  }
-  const i=doAction(key), panel=$("#"+ids[i]+"-demo");
+  const i=doAction(key);
+  if(i===undefined) return;
+  const panel=$("#"+ids[i]+"-demo");
   panel.innerHTML=i===5?routeDemo():demos[i]();
   if(i===5) $("#steps").innerHTML=routeText();
   const next=panel.querySelector(`[data-act="${key}"]:enabled`)||panel.querySelector("button:enabled");
   next?.focus({preventScroll:true});
 });
+$("#menu").onclick=()=>menu($("#menu").getAttribute("aria-expanded")!=="true");
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&$("nav").classList.contains("expanded")) {
+    menu(false);
+    $("#menu").focus();
+  }
+});
+document.addEventListener("click",event=>{
+  if(!event.target.closest("#menu")) menu(false);
+  const href=event.target.closest("a")?.getAttribute("href");
+  if(href?.startsWith("#")) {
+    const el=document.getElementById(href.slice(1));
+    if(el?.matches("details")) el.open=true;
+  }
+});
+window.addEventListener("hashchange",()=>revealTarget());
 $("#motion").onclick=()=>{
   paused=!paused;
   remember("motion",paused?"off":"on");
@@ -313,7 +353,7 @@ media.addEventListener("change",()=>{
   if(!stored("motion")) {paused=media.matches;motion();}
 });
 lang.onchange=()=>{
-  const anchor=[...document.querySelectorAll("section")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
+  const anchor=[...document.querySelectorAll("section.chapter,.explanation")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
   choice=lang.value;
   remember("language",choice);
   const url=new URL(location.href);
@@ -321,11 +361,13 @@ lang.onchange=()=>{
   try {history.replaceState(null,"",url);}catch{}
   state.step=-1;
   render();
-  if(anchor) $("#"+anchor.id).scrollIntoView({behavior:"instant"});
+  if(anchor) document.getElementById(anchor.id)?.scrollIntoView({behavior:"instant"});
 };
 window.addEventListener("languagechange",()=>{if(choice==="auto") render();});
 function progress() {
   $("#progress").style.transform=`scaleX(${Math.max(0,Math.min(1,scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)))})`;
 }
 window.addEventListener("scroll",progress,{passive:true});
+document.addEventListener("toggle",progress,true);
 render();
+revealTarget(true);

@@ -4,29 +4,40 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070714">
-  <meta name="description" content="Trace a blog post through Flashlight, Hitch and Tarp. Explore indexes, Multi-Raft, local storage, XOR parity, Pub/Sub and nine short technical guides with worked examples.">
-  <title>Where does your data go? · Flashlight</title>
+  <meta name="description" content="Flashlight is an open-source document database for server applications. Try document operations, follow data through Hitch and Tarp, and explore nine technical guides.">
+  <title>Flashlight · Open-source document database</title>
   <link rel="icon" href="./light.svg">
-  <link rel="stylesheet" href="./style.css?rev=guide-9">
-  <script defer src="./en.js"></script>
-  <script defer src="./ja.js?rev=guide-9"></script>
-  <script defer src="./es.js"></script>
-  <script defer src="./ko.js"></script>
-  <script defer src="./zh.js"></script>
-  <script defer src="./stack.js"></script>
-  <script defer src="./guide.js?rev=guide-9"></script>
-  <script defer src="./learn-flashlight.js?rev=guide-9"></script>
-  <script defer src="./learn-hitch.js?rev=guide-9"></script>
-  <script defer src="./learn-tarp.js?rev=guide-9"></script>
-  <script defer src="./article.js?rev=guide-9"></script>
-  <script defer src="./waves.js?rev=guide-9"></script>
+  <link rel="stylesheet" href="./style.css?rev=guide">
+  <link rel="stylesheet" href="./demo.css?rev=guide">
+  <link rel="stylesheet" href="./index-lesson.css?rev=guide">
+  <link rel="stylesheet" href="./schema.css?rev=guide">
+  <script defer src="./en.js?rev=guide"></script>
+  <script defer src="./ja.js?rev=guide"></script>
+  <script defer src="./es.js?rev=guide"></script>
+  <script defer src="./ko.js?rev=guide"></script>
+  <script defer src="./zh.js?rev=guide"></script>
+  <script defer src="./stack.js?rev=guide"></script>
+  <script defer src="./guide.js?rev=guide"></script>
+  <script defer src="./learn-flashlight.js?rev=guide"></script>
+  <script defer src="./learn-hitch.js?rev=guide"></script>
+  <script defer src="./learn-tarp.js?rev=guide"></script>
+  <script defer src="./home.js?rev=guide"></script>
+  <script defer src="./overview.js?rev=guide"></script>
+  <script defer src="./demo.js?rev=guide"></script>
+  <script defer src="./index-lesson.js?rev=guide"></script>
+  <script defer src="./schema.js?rev=guide"></script>
+  <script defer src="./changes.js?rev=guide"></script>
+  <script defer src="./wal.js?rev=guide"></script>
+  <script defer src="./article.js?rev=guide"></script>
+  <script defer src="./waves.js?rev=guide"></script>
 </head>
 <body id="top">
-  <a id="skip" href="#flashlight">Skip to article</a>
+  <a id="skip" href="#overview">Skip to article</a>
   <header>
     <div class="wrap mast">
       <a class="brand" href="#top"><img src="./light.svg" width="33" height="35" alt="">Flashlight</a>
-      <nav></nav>
+      <button id="menu" aria-expanded="false" aria-controls="chapters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <nav id="chapters"></nav>
       <div class="tools">
         <button id="motion"></button>
         <label class="picker">
@@ -43,14 +54,15 @@
     <div id="progress"></div>
   </header>
   <main>
-    <div class="intro">
+    <section class="intro" id="overview">
       <canvas aria-hidden="true"></canvas>
       <div class="wrap hero"></div>
-    </div>
+    </section>
     <article class="wrap">
       <noscript>
-        <h1>Where does your data go?</h1>
-        <p>Flashlight organizes posts as documents and lets a blog find them by author and date. Hitch distributes keys across shards and replicates changes using Raft. Tarp handles files on each storage server and can repair limited damage with parity.</p>
+        <h1>Flashlight</h1>
+        <p>An open-source document database for server applications.</p>
+        <p>Flashlight lets applications store documents, query indexed fields and subscribe to changes. Hitch distributes keys across shards and replicates changes using Raft. Tarp handles files on each storage server and can repair limited damage with parity.</p>
         <p>Enable JavaScript for interactive diagrams and language selection. <a href="https://github.com/anaregdesign/flashlight">Read the documentation on GitHub</a>.</p>
       </noscript>
     </article>
