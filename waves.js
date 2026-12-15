@@ -1,7 +1,7 @@
 // Silk-like strands follow the same moving spine. Only paint the visible hero.
 (() => {
   const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
-  if(!ctx) return;
+  if(!ctx || canvas.closest('.intro').hidden) return;
   const random=noise(458);
   const stars=Array.from({length:180},()=>[random(),random(),random()*1.2+.35,random()*6.28]);
   let w=0,h=0,frame=0,t=0,last=0,near=true,gradient;
