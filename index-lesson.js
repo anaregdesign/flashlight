@@ -3,39 +3,39 @@
 const indexLesson = {
   en: {
     title:"What is an index?",
-    intro:"A book’s index lets you jump to a topic without reading every page. A task app can use the same idea. Flashlight keeps a second list of the same five tasks, grouped by the person responsible and ordered by due date.",
+    intro:"Like the index in a book, a database index helps you jump to the right entries. This one groups tasks by person, then by due date.",
     byID:"In ID order", byDate:"By person, then due date",
-    found:"Look under Aki and take only the tasks due in May. Atlas and Luna sit together."
+    found:"Atlas and Luna sit together under Aki."
   },
   ja: {
     title:"インデックスとは？",
-    intro:"本の巻末の索引（インデックス）で言葉を引くと、目的のページをすぐに開けます。タスクを探すときも同じです。ここでは、5件のタスクを担当者ごとにまとめ、期限が早い順に並べた一覧を別に用意します。",
+    intro:"本の巻末の索引のように、探しやすい順に並べた一覧がインデックスです。ここでは担当者ごとにタスクを期限順に並べます。",
     byID:"ID 順", byDate:"担当者ごとの期限順",
-    found:"アキさんの欄で期限が5月のところを見ると、「Atlas」と「Luna」が並んでいます。"
+    found:"アキさんの欄で「Atlas」と「Luna」が並んでいます。"
   },
   es: {
     title:"¿Qué es un índice?",
-    intro:"El índice al final de un libro permite ir a un tema sin leer todas las páginas. Una aplicación de tareas puede hacer algo parecido. Flashlight mantiene otra lista con las mismas cinco tareas, agrupadas por responsable y ordenadas por fecha límite.",
+    intro:"Como el índice de un libro, este índice permite ir directo a lo que buscas. Agrupa las tareas por responsable y las ordena por fecha límite.",
     byID:"Por ID", byDate:"Por responsable y fecha límite",
-    found:"En el grupo de Aki, las dos tareas que vencen en mayo, Atlas y Luna, aparecen juntas."
+    found:"Atlas y Luna aparecen juntas en el grupo de Aki."
   },
   ko: {
     title:"색인(인덱스)이란 무엇일까요?",
-    intro:"책 뒤의 색인에서 단어를 찾으면 모든 쪽을 읽지 않고도 원하는 쪽을 펼칠 수 있어요. 작업을 찾을 때도 같은 방법을 써요. 여기서는 작업 다섯 건을 담당자별로 모아 기한이 빠른 순으로 정리한 목록을 따로 만들어요.",
-    byID:"ID 순", byDate:"담당자별 기한 순",
-    found:"아키가 맡은 작업 중 기한이 5월인 Atlas와 Luna가 나란히 있어요."
+    intro:"책의 색인처럼 원하는 항목을 바로 찾도록 정리한 목록이에요. 여기서는 담당자별로 작업을 모아 마감일 순으로 정렬해요.",
+    byID:"ID 순", byDate:"담당자별 마감일 순",
+    found:"아키가 맡은 Atlas와 Luna가 나란히 있어요."
   },
   "zh-Hans": {
     title:"什么是索引？",
-    intro:"在书末的索引里查一个词，就能直接翻到相应的页面。查找任务也可以用这个办法。这里把同样的五项任务另列一份清单，先按负责人分组，再按截止日期从早到晚排列。",
+    intro:"索引是一份方便查找的列表，就像书末的关键词表。这里把任务按负责人分组，再按截止日期排列。",
     byID:"按 ID 排列", byDate:"按负责人和截止日期排列",
-    found:"在小秋负责的那一组里，五月到期的 Atlas 和 Luna 排在一起。"
+    found:"Atlas 和 Luna 在小秋的组里排在一起。"
   },
   "zh-Hant": {
     title:"什麼是索引？",
-    intro:"在書末的索引裡查一個詞，就能直接翻到對應的頁面。查詢任務也可以用這個方法。這裡把同樣的五項任務另列一份清單，先依負責人分組，再依截止日期從早到晚排列。",
+    intro:"索引是一份方便查詢的清單，就像書末的關鍵字表。這裡將任務依負責人分組，再依截止日期排列。",
     byID:"依 ID 排列", byDate:"依負責人和截止日期排列",
-    found:"在小秋負責的那一組裡，五月到期的 Atlas 和 Luna 排在一起。"
+    found:"Atlas 和 Luna 在小秋的群組裡排在一起。"
   }
 };
 
@@ -75,7 +75,7 @@ function indexPrompt() {
 function indexSection() {
   const copy = indexLesson[current];
   return `<section id="flashlight" class="chapter">
-    ${chapterHead(4,copy.title,copy.intro)}
+    ${chapterHead("flashlight",copy.title,copy.intro)}
     <div class="lookup-try buttons">
       <button type="button" data-index-toggle aria-controls="flashlight-demo">${indexFiltered?t.clear:t.filter}</button>
       <p role="status">${indexPrompt()}</p>
@@ -90,11 +90,16 @@ function indexSection() {
   </section>`;
 }
 
-document.addEventListener("click",event=>{
-  const button = event.target.closest("#flashlight [data-index-toggle]");
-  if(!button) return;
-  indexFiltered = !indexFiltered;
+function showMatches(filtered) {
+  const button=document.querySelector("[data-index-toggle]");
+  indexFiltered=filtered;
   button.textContent = indexFiltered?t.clear:t.filter;
   document.getElementById("flashlight-demo").innerHTML = indexComparison();
   document.querySelector("#flashlight .lookup-try p").textContent = indexPrompt();
+}
+
+document.addEventListener("click",event=>{
+  const button = event.target.closest("#flashlight [data-index-toggle]");
+  if(!button) return;
+  showMatches(!indexFiltered);
 });

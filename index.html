@@ -7,37 +7,41 @@
   <meta name="description" content="Flashlight is an open-source document database for server applications. Try document operations, follow data through Hitch and Tarp, and explore nine technical guides.">
   <title>Flashlight · Open-source document database</title>
   <link rel="icon" href="./light.svg">
-  <link rel="stylesheet" href="./style.css?rev=tasks">
-  <link rel="stylesheet" href="./demo.css?rev=tasks">
-  <link rel="stylesheet" href="./index-lesson.css?rev=tasks">
-  <link rel="stylesheet" href="./schema.css?rev=tasks">
-  <script defer src="./en.js?rev=tasks"></script>
-  <script defer src="./ja.js?rev=tasks"></script>
-  <script defer src="./es.js?rev=tasks"></script>
-  <script defer src="./ko.js?rev=tasks"></script>
-  <script defer src="./zh.js?rev=tasks"></script>
-  <script defer src="./stack.js?rev=tasks"></script>
-  <script defer src="./guide.js?rev=tasks"></script>
-  <script defer src="./learn-flashlight.js?rev=tasks"></script>
-  <script defer src="./learn-hitch.js?rev=tasks"></script>
-  <script defer src="./learn-tarp.js?rev=tasks"></script>
-  <script defer src="./home.js?rev=tasks"></script>
-  <script defer src="./overview.js?rev=tasks"></script>
-  <script defer src="./demo.js?rev=tasks"></script>
-  <script defer src="./index-lesson.js?rev=tasks"></script>
-  <script defer src="./schema.js?rev=tasks"></script>
-  <script defer src="./changes.js?rev=tasks"></script>
-  <script defer src="./wal.js?rev=tasks"></script>
-  <script defer src="./article.js?rev=tasks"></script>
-  <script defer src="./waves.js?rev=tasks"></script>
+  <link rel="stylesheet" href="./style.css?rev=roles">
+  <link rel="stylesheet" href="./demo.css?rev=roles">
+  <link rel="stylesheet" href="./index-lesson.css?rev=roles">
+  <link rel="stylesheet" href="./schema.css?rev=roles">
+  <script defer src="./en.js?rev=roles"></script>
+  <script defer src="./ja.js?rev=roles"></script>
+  <script defer src="./es.js?rev=roles"></script>
+  <script defer src="./ko.js?rev=roles"></script>
+  <script defer src="./zh.js?rev=roles"></script>
+  <script defer src="./stack.js?rev=roles"></script>
+  <script defer src="./guide.js?rev=roles"></script>
+  <script defer src="./learn-flashlight.js?rev=roles"></script>
+  <script defer src="./learn-hitch.js?rev=roles"></script>
+  <script defer src="./learn-tarp.js?rev=roles"></script>
+  <script defer src="./home.js?rev=roles"></script>
+  <script defer src="./overview.js?rev=roles"></script>
+  <script defer src="./demo.js?rev=roles"></script>
+  <script defer src="./index-lesson.js?rev=roles"></script>
+  <script defer src="./schema.js?rev=roles"></script>
+  <script defer src="./changes.js?rev=roles"></script>
+  <script defer src="./wal.js?rev=roles"></script>
+  <script defer src="./playback.js?rev=roles"></script>
+  <script defer src="./article.js?rev=roles"></script>
+  <script defer src="./waves.js?rev=roles"></script>
 </head>
 <body id="top">
   <a id="skip" href="#overview">Skip to article</a>
   <header>
     <div class="wrap mast">
       <a class="brand" href="#top"><img src="./light.svg" width="33" height="35" alt="">Flashlight</a>
-      <button id="menu" aria-expanded="false" aria-controls="chapters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-      <nav id="chapters"></nav>
+      <nav>
+        <div class="group-links"></div>
+        <button id="menu" aria-expanded="false" aria-controls="chapters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="2"/></svg><span></span></button>
+        <div id="chapters" hidden></div>
+      </nav>
       <div class="tools">
         <button id="motion"></button>
         <label class="picker">

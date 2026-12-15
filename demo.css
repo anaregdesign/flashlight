@@ -27,9 +27,7 @@
   transition:background .2s,border-color .2s;
 }
 #document-demo .doc-actions button:hover { border-color:#89f4ff92 }
-#document-demo .doc-actions code { color:var(--muted); font-size:12px; white-space:nowrap }
 #document-demo .doc-actions button[aria-pressed="true"] { border-color:var(--accent); background:#71f3ff1c; box-shadow:inset 3px 0 var(--accent) }
-#document-demo .doc-actions button[aria-pressed="true"] code { color:var(--accent) }
 #document-demo .doc-preview { min-width:0; border:1px solid var(--line); border-radius:14px; background:#0b0c1e; display:grid; grid-template-rows:auto 1fr }
 #document-demo .doc-path { background:#ffffff07; padding:11px 18px; gap:5px; border-radius:14px 14px 0 0; border-bottom:1px solid var(--line) }
 #document-demo .doc-path svg { color:var(--accent); width:20px }
@@ -76,7 +74,7 @@
   #document-demo .doc-feedback { flex-direction:column; gap:15px }
   #document-demo .doc-trace { gap:clamp(32px,7cqw,50px) }
   #document-demo .doc-trace span+span:before { width:clamp(24px,7cqw - 8px,42px) }
-  #document-demo .doc-preview { min-height:260px }
+  #document-demo .doc-preview { min-height:315px }
 }
 @container (max-width:455px) {
   #document-demo .doc-actions { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -86,6 +84,10 @@
   #document-demo .doc-result b { grid-column:2 / -1 }
   #document-demo .doc-result time { grid-column:3; grid-row:2 }
   #document-demo .doc-fields,#document-demo .doc-list { padding:14px }
-  #document-demo .doc-feedback p { font-size:14px }
+  #document-demo .doc-feedback p { font-size:14px; min-height:5em }
+  #document-demo .doc-preview { min-height:370px }
   #document-demo .doc-trace span { font-size:12px }
 }
+
+.operation-list { display:grid; grid-template-columns:auto 1fr; gap:7px 18px; align-items:baseline; font-size:15px; line-height:1.6 }
+.operation-list dd { margin:0 }

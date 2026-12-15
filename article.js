@@ -32,7 +32,7 @@ const query = new URL(location.href).searchParams.get("lang");
 const manual = query || stored("language");
 let choice = Object.hasOwn(labels,manual) ? manual : "auto";
 let paused = stored("motion")===null ? media.matches : stored("motion")==="off";
-let current, t, timer;
+let current, t, stopPlayback;
 const state = {layers:false, stopped:0, record:0, lost:0, restored:false,
   sent:false, ack:[false,false], read:false, step:-1};
 const arrow = '<span aria-hidden="true">↗</span>';
@@ -49,15 +49,15 @@ function motion() {
 function action(key,text,disabled=false,style="") {
   return `<button class="${style}" data-act="${key}" ${disabled?"disabled":""}>${text}</button>`;
 }
-function explanation(i,key,heading,demo,extra="") {
+function explanation(i,key,heading,demo) {
   const title = t[key+"Title"], detail = t[key+"Detail"];
-  return `<details class="explanation" id="${ids[i]}" style="--tone:${colors[i]}">
+  return `<details class="explanation" open id="${ids[i]}" style="--tone:${colors[i]}">
     <summary><span>${heading}</span>${title}</summary>
     <div class="walkthrough">
       <div class="prose">
-      <p>${t[key+"Intro"]}</p><p>${t[key+"Body"]}</p>${extra}
+      <p>${t[key+"Intro"]}</p><p>${t[key+"Body"]}</p>${key==="h"?`<p class="hint">${t.split}</p>`:""}
       <details id="${ids[i]}-more"><summary>${t[key+"More"]}</summary>
-        <p>${detail}</p><a href="${repository+sources[i]}">${t.more} ${arrow}</a>
+        <p>${detail}</p>${key==="h"?`<p>${t.raft}</p>`:""}${key==="p"?'<div class="equation">1 ⊕ 0 ⊕ 1 = 0</div>':""}<a href="${repository+sources[i]}">${t.more} ${arrow}</a>
       </details>
       ${relatedLessons(i)}
     </div>
@@ -74,7 +74,7 @@ function raftDemo() {
   const row = (group,range,leader)=>`<tr><th scope="row">${t.shard} ${group}<code>${range}</code></th>`+
     [1,2,3].map(k=>`<td class="${k<=n?"lost":k===leader?"active":""}"><span>${k<=n?"×":k===leader?"◆":"◇"}</span>${k<=n?t.offline:k===leader?t.leader:t.copy}</td>`).join("")+"</tr>";
   return `<div class="demoTitle">${t.quorum} <span>${3-n} / 3</span></div>
-    <table><thead><tr><th>Raft</th>${[1,2,3].map(i=>`<th scope="col">Store ${i}</th>`).join("")}</tr></thead>
+    <table><thead><tr><th>ID</th>${[1,2,3].map(i=>`<th scope="col">Store ${i}</th>`).join("")}</tr></thead>
     <tbody>${row("A","000–049",n===0?1:n===1?3:0)}${row("B","050–099",n===2?0:2)}</tbody></table>
     <div class="light ${n===2?"danger":""}">${n===2?t.blocked:t.saved}</div>
     <div class="buttons">${action("stop",t.stop,n===2)}${action("restore",t.restore,n===0,"alt")}</div>
@@ -94,9 +94,8 @@ function parityDemo() {
   const bits=[1,0,1], parity=bits.reduce((a,b)=>a^b);
   for(let k=0;k<lost;k++) bits[k]=null;
   if(restored) bits[0]=parity^bits[1]^bits[2];
-  return `<div class="demoTitle">XOR<span>3 + 1</span></div>
+  return `<div class="demoTitle">${t.parity}<span>3 + 1</span></div>
     <div class="bits">${[...bits,parity].map((b,i)=>`<div class="${i===3||(!i&&restored)?"active":b===null?"lost":""}"><small>${i===3?t.parity:"0"+(i+1)}</small><b>${b??"?"}</b></div>`).join("")}</div>
-    <div class="equation">${bits.map(b=>b??"?").join(" ⊕ ")} = ${parity}</div>
     <div class="buttons">${action("damage",t.damage,lost===2)}${action("repair",t.repair,lost!==1,"alt")}${action("parityReset",t.reset,!lost&&!restored,"plain")}</div>
     ${status(t.pStatus[restored?3:lost])}`;
 }
@@ -127,25 +126,44 @@ function taskExample() {
   </div>`;
 }
 function routeText() {
-  const steps=state.layers?overview[current].roles:state.read?t.readSteps:t.writeSteps;
-  return steps.map((x,i)=>`<li>${state.layers?`<b style="color:${tones[i]}">${names[i]}</b> `:""}${x}</li>`).join("");
+  const mode=state.layers?2:Number(state.read);
+  return [t.writeSteps,t.readSteps,overview[current].roles].map((steps,n)=>
+    `<ol aria-hidden="${n!==mode}">${steps.map((x,i)=>
+      `<li>${n===2?`<b style="color:${tones[i]}">${names[i]}</b> `:""}${x}</li>`).join("")}</ol>`).join("");
 }
-const chapters=["overview","architecture","demo","flashlight","schema","inside","reliability","start","learn"];
-function eyebrow(n) {
-  return `<div class="eyebrow"><b>0${n}</b>${home[current].chapters[n-1]}</div>`;
+// Keep the page, contents menu and section markers in the same reading order.
+const groups=[
+  ["overview","architecture","start"],
+  ["demo","flashlight","schema"],
+  ["inside","reliability","wal"],
+  ["learn","learn-flashlight","learn-hitch","learn-tarp"]
+];
+const chapters=groups.flat();
+function contents(copy,dest) {
+  return `<div class="outline">${groups.map(([first,...rest],i)=>{
+    const links=first==="learn"?rest:[first,...rest];
+    return `<div>
+      <a class="group-name" href="${dest(first)}"><b>0${i+1}</b> ${copy.groups[i]}</a>
+      ${links.map((id,j)=>`<a href="${dest(id)}" data-chapter="${id}">${first==="learn"?names[j]:copy.chapters[chapters.indexOf(id)]}</a>`).join("")}
+    </div>`;
+  }).join("")}</div>`;
 }
-function chapterHead(n,title,intro) {
-  return `<div class="chapter-head">${eyebrow(n)}<h2>${title}</h2>${intro?`<p>${intro}</p>`:""}</div>`;
+function chapterHead(id,title,intro) {
+  const copy=home[current], group=groups.findIndex(ids=>ids.includes(id));
+  const topic=id==="learn"?"":`<span>/</span> ${copy.chapters[chapters.indexOf(id)]}`;
+  return `<div class="chapter-head">
+    <div class="eyebrow"><b>0${group+1}</b>${copy.groups[group]} ${topic}</div>
+    <h2>${title}</h2>${intro?`<p>${intro}</p>`:""}</div>`;
 }
 function architecture() {
   const ui=overview[current];
   return `<section id="architecture" class="chapter" style="--tone:${colors[5]}">
-    ${chapterHead(2,t.aTitle,t.aIntro)}
+    ${chapterHead("architecture",t.aTitle,t.aIntro)}
     <div class="walkthrough">
       <div class="prose">
         ${taskExample()}
         ${routeControls()}
-        <ol id="steps" aria-live="polite">${routeText()}</ol>
+        <div id="steps" aria-live="polite">${routeText()}</div>
         <p>${t.aNote}</p>
         <details id="communication"><summary>${ui.how}</summary>
           <p>${ui.network}</p><a class="source" href="#wal">${walCopy[current].title} ↓</a>
@@ -155,30 +173,31 @@ function architecture() {
     </div>
   </section>`;
 }
-function projectChoice(copy) {
+function projectRoles(copy) {
+  const examples=[schemaCopy[current].title,t.hTitle,t.tTitle];
   return `<section class="chapter" id="start">
-    ${chapterHead(8,copy.why,copy.reason)}
-    <div class="projects">${names.map((name,i)=>`<div style="--tone:${tones[i]}">
-      <h3>${copy.goals[i]}</h3>
-      <a href="${repository+name.toLowerCase()}">${icon(i)} ${name} ${arrow}</a>
-      <p>${copy.benefits[i]}</p>
-      <a class="source" href="#${ids[i]}">${copy.open} ↑</a>
+    ${chapterHead("start",copy.rolesTitle,copy.rolesIntro)}
+    <div class="projects">${names.map((name,i)=>`<div id="role-${ids[i]}" style="--tone:${tones[i]}">
+      <h3><a href="${repository+name.toLowerCase()}">${icon(i)} ${name} ${arrow}</a></h3>
+      <strong>${copy.actions[i]}</strong>
+      <p>${copy.responsibilities[i]}</p>
+      <a class="source" href="#${["schema","hitch","tarp"][i]}">${examples[i]} ↓</a>
     </div>`).join("")}</div>
   </section>`;
 }
 function internals(copy) {
   return `<section id="inside" class="chapter">
-    ${chapterHead(6,t.title,t.intro)}
+    ${chapterHead("inside",t.title,t.intro)}
     ${atomicExample()}
-    ${explanation(4,"m","Flashlight × Hitch · Pub/Sub",pubDemo)}
+    ${explanation(4,"m","Flashlight × Hitch",pubDemo)}
     ${explanation(2,"t",names[2],diskDemo)}
   </section>
   <section id="reliability" class="chapter" style="--tone:${colors[1]}">
-    ${chapterHead(7,copy.failure,copy.recovery)}
+    ${chapterHead("reliability",copy.failure)}
     ${uncertainExample()}
     ${walExample()}
-    ${explanation(1,"h","Hitch · Multi-Raft",raftDemo,`<p>${t.raft}</p><p class="hint">${t.split}</p>`)}
-    ${explanation(3,"p","Tarp · XOR",parityDemo)}
+    ${explanation(1,"h","Hitch",raftDemo)}
+    ${explanation(3,"p","Tarp",parityDemo)}
     <details class="explanation" id="backup">
       <summary><span>Hitch</span>${copy.backup}</summary>
       <div class="prose"><p>${copy.backupBody}</p>
@@ -196,8 +215,8 @@ function storyAddress(id="",anchor="") {
 }
 function directory(ui) {
   return `<section id="learn" class="chapter">
-    ${chapterHead(9,ui.browse)}
-    <div class="shelves">${names.map((name,i)=>`<div class="shelf" style="--tone:${tones[i]}">
+    ${chapterHead("learn",ui.browse)}
+    <div class="shelves">${names.map((name,i)=>`<div class="shelf" id="learn-${ids[i]}" style="--tone:${tones[i]}">
       <h3>${icon(i)}${name}</h3>
       ${window.lessons.filter(item=>item.layer===i).map(item=>`<a href="${storyAddress(item.id)}">
         <strong>${item.term}</strong><span>${item.copy[current][0]}</span><b aria-hidden="true">↗</b></a>`).join("")}
@@ -209,7 +228,10 @@ function relatedLessons(i) {
   const shortlist=[["wire","apply"],["mvcc","transaction"],["btree","compaction"],["lru"],["projections"],["journal"],["apply","transaction"]];
   const list=window.lessons.filter(item=>shortlist[i].includes(item.id));
   if(!list.length) return "";
-  return `<div class="related" style="--tone:${tones[products[i]]}"><span>${overview[current].more}</span>${list.map(item=>`<a href="${storyAddress(item.id)}">${item.term} ${arrow}</a>`).join("")}</div>`;
+  return `<details class="related" id="${["index","replicas","file","repair","notifications","journal","swap"][i]}-reading" style="--tone:${tones[products[i]]}">
+    <summary>${overview[current].more}</summary>
+    ${list.map(item=>`<a href="${storyAddress(item.id)}">${item.copy[current][0]} ${arrow}</a>`).join("")}
+  </details>`;
 }
 function readerPage(item,ui) {
   const [headline,problem,method,limit]=item.copy[current];
@@ -233,24 +255,26 @@ function readerPage(item,ui) {
 }
 function introPage(copy) {
   return `<div class="lead">
-    <div class="eyebrow"><b>01</b>${copy.kind}</div>
+    <div class="eyebrow">${copy.kind}</div>
     <h1><span>Flashlight</span></h1>
     <p>${copy.intro}</p>
-    <div class="roles">${names.map((name,i)=>`<a href="#${ids[i]}" style="--tone:${tones[i]}">
+    <div class="roles">${names.map((name,i)=>`<a href="#role-${ids[i]}" style="--tone:${tones[i]}">
       <b>${icon(i)}${name}</b><span>${copy.types[i]}</span></a>`).join("")}</div>
-    <div class="buttons"><a class="primary" href="#demo">${copy.tryIt}<span aria-hidden="true">↓</span></a>
-      <a class="start-link" href="#start">${copy.chapters[7]} <span aria-hidden="true">→</span></a></div>
+    <div class="buttons"><a class="primary" href="#architecture">${copy.chapters[1]} <span aria-hidden="true">↓</span></a>
+      <a class="start-link" href="#demo">${copy.tryIt} <span aria-hidden="true">→</span></a></div>
   </div>
   <div class="art">
     <div class="drawing">${productMap(copy)}</div>
-    <button class="trace-control" data-act="play">${play}${t.demo}</button>
+    <div class="trace-control" role="group" aria-label="${t.demo}">
+      ${names.map((name,i)=>`<button data-trace="${i}" style="--tone:${tones[i]}" aria-label="${name}" title="${name}"></button>`).join("")}
+    </div>
     <div id="trace" role="status"></div>
   </div>`;
 }
-function showTrace() {
-  const i=state.step;
+function showTrace(i) {
+  state.step=i;
   $(".drawing").dataset.step=i;
-  $(".trace-control").innerHTML=play+(i===2?t.replay:t.demo);
+  document.querySelectorAll("[data-trace]").forEach((button,n)=>button.setAttribute("aria-pressed",String(i===n)));
   $("#trace").innerHTML=i<0?"":`<b style="color:${tones[i]}">0${i+1}</b> ${t.trace[i]}`;
 }
 function revealTarget(scroll=false) {
@@ -263,10 +287,10 @@ function revealTarget(scroll=false) {
 }
 function menu(open) {
   $("#menu").setAttribute("aria-expanded",String(open));
-  $("nav").classList.toggle("expanded",open);
+  $("#chapters").hidden=!open;
 }
 function render() {
-  clearTimeout(timer);
+  stopPlayback?.();
   current=choice==="auto"?locale(navigator.languages?.length?navigator.languages:[navigator.language||"en"]):choice;
   t=window.translations[current];
   const ui=overview[current], copy=home[current];
@@ -285,42 +309,43 @@ function render() {
   $("nav").setAttribute("aria-label",t.nav);
   const dest=id=>item?storyAddress("",id):"#"+id;
   $("#menu").setAttribute("aria-label",t.nav);
+  $("#menu span").textContent=t.nav;
   menu(false);
-  $("nav").innerHTML=chapters.map((id,i)=>
-    `<a href="${dest(id)}" class="${[1,2,3,4,8].includes(i)?"":"menu-only"}"><small>0${i+1}</small>${copy.chapters[i]}</a>`).join("");
+  $(".group-links").innerHTML=groups.map(([id],i)=>
+    `<a href="${dest(id)}">${copy.groups[i]}</a>`).join("");
+  $("#chapters").innerHTML=contents(copy,dest);
   $(".intro").hidden=!!item;
   if(item){
     $("article").innerHTML=readerPage(item,ui);
   }else{
-    const opened=[...document.querySelectorAll("details[open]")].map(el=>el.id).filter(Boolean);
+    const disclosures=[...document.querySelectorAll("details[id]")].map(el=>[el.id,el.open]);
     $(".hero").innerHTML=introPage(copy);
-    $("article").innerHTML=architecture()
-      +`<section id="demo" class="chapter">${chapterHead(3,copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
+    $("article").innerHTML=`<div id="contents"><h2>${t.nav}</h2>${contents(copy,dest)}</div>`
+      +architecture()+projectRoles(copy)
+      +`<section id="demo" class="chapter">${chapterHead("demo",copy.demoTitle,copy.demoIntro)}<div id="document-demo">${documentDemo()}</div>
         <details class="prose" id="identity"><summary>${copy.identity}</summary><p>${copy.idBody}</p></details>
-        <details class="prose" id="json"><summary>${copy.jsonTitle}</summary><p>${copy.jsonBody}</p>
+        <details class="prose" id="json"><summary>${copy.jsonTitle}</summary><p>${copy.jsonBody}</p>${operationList()}
           <a href="${repository}flashlight/blob/main/docs/service-client-release.md#write-and-patch-with-json">Go SDK · ${t.more} ${arrow}</a>
         </details>
       </section>`
-      +indexSection()+schemaSection()+internals(copy)+projectChoice(copy)+directory(ui);
-    for(const id of opened) document.getElementById(id).open=true;
-    showTrace();
+      +indexSection()+schemaSection()+internals(copy)+directory(ui);
+    for(const [id,open] of disclosures) document.getElementById(id).open=open;
+    showTrace(state.step<0 && !paused?0:state.step);
   }
   $("footer").innerHTML=`<p>${t.summary}</p><div class="bottom"><span>${t.code}</span>${names.map((x,i)=>`<a style="--tone:${tones[i]}" href="${repository+x.toLowerCase()}">${x} ${arrow}</a>`).join("")}<a href="#top">${t.top} ↑</a></div>`;
   motion();
+  stopPlayback=observeExamples();
+  readingTopic=item?"learn-"+ids[item.layer]:"";
+  sections=item?[]:[...document.querySelectorAll("#overview, .chapter, #wal, .shelf")];
+  activeSection="";
   progress();
 }
-function trace() {
-  clearTimeout(timer);
-  state.step=0;
-  function advance() {
-    showTrace();
-    if(state.step<2) timer=setTimeout(()=>{state.step++;advance();},2300);
-    else timer=setTimeout(()=>{
-      $(".drawing").dataset.step=-1;
-      state.step=-1;
-    },4200);
-  }
-  advance();
+function showRoute(mode) {
+  state.read=mode===1;
+  state.layers=mode===2;
+  document.querySelectorAll("#architecture .modes button").forEach((b,i)=>b.setAttribute("aria-pressed",String(i===mode)));
+  document.querySelectorAll("#steps ol").forEach((list,i)=>list.setAttribute("aria-hidden",String(i!==mode)));
+  $("#architecture-demo").innerHTML=routeDemo();
 }
 function doAction(key) {
   switch(key) {
@@ -332,33 +357,34 @@ function doAction(key) {
     case "parityReset": state.lost=0; state.restored=false; return 3;
     case "send": state.sent=!state.sent; state.ack=[false,false]; return 4;
     case "ack0": case "ack1": if(state.sent) state.ack[Number(key.at(-1))]=true; return 4;
-    case "route0": case "route1": case "route2":
-      state.read=key==="route1"; state.layers=key==="route2"; return 5;
   }
 }
+function updateDemo(key) {
+  const i=doAction(key);
+  const panel=$("#"+ids[i]+"-demo");
+  panel.innerHTML=demos[i]();
+  return panel;
+}
 document.addEventListener("click",event=>{
+  const trace=event.target.closest("[data-trace]");
+  if(trace) return showTrace(Number(trace.dataset.trace));
   const btn=event.target.closest("[data-act]");
   if(!btn||btn.disabled) return;
   const key=btn.dataset.act;
-  if(key==="play") return trace();
-  const i=doAction(key);
-  if(i===undefined) return;
-  const panel=$("#"+ids[i]+"-demo");
-  panel.innerHTML=i===5?routeDemo():demos[i]();
-  if(i===5) {
-    btn.parentElement.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));
-    $("#steps").innerHTML=routeText();
-    return;
-  }
+  if(key.startsWith("route")) return showRoute(Number(key.at(-1)));
+  const panel=updateDemo(key);
   const next=panel.querySelector(`[data-act="${key}"]:enabled`)||panel.querySelector("button:enabled");
   next?.focus({preventScroll:true});
 });
 $("#menu").onclick=()=>menu($("#menu").getAttribute("aria-expanded")!=="true");
 document.addEventListener("keydown",event=>{
-  if(event.key==="Escape"&&$("nav").classList.contains("expanded")) {
+  if(event.key==="Escape"&&!$("#chapters").hidden) {
     menu(false);
     $("#menu").focus();
   }
+});
+$("nav").addEventListener("focusout",event=>{
+  if(!event.currentTarget.contains(event.relatedTarget)) menu(false);
 });
 document.addEventListener("click",event=>{
   if(!event.target.closest("#menu")) menu(false);
@@ -378,21 +404,44 @@ media.addEventListener("change",()=>{
   if(!stored("motion")) {paused=media.matches;motion();}
 });
 lang.onchange=()=>{
-  const anchor=[...document.querySelectorAll("section.chapter,.explanation")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
+  const anchor=[...document.querySelectorAll("#contents,section.chapter,.explanation,.shelf")].reverse().find(el=>el.getBoundingClientRect().top<innerHeight*.35);
   choice=lang.value;
   remember("language",choice);
   const url=new URL(location.href);
   if(choice==="auto") url.searchParams.delete("lang"); else url.searchParams.set("lang",choice);
   try {history.replaceState(null,"",url);}catch{}
-  state.step=-1;
   render();
   if(anchor) document.getElementById(anchor.id)?.scrollIntoView({behavior:"instant"});
 };
 window.addEventListener("languagechange",()=>{if(choice==="auto") render();});
+let sections=[],activeSection="",readingTopic="";
+function visibleSection() {
+  if(readingTopic) return readingTopic;
+  const line=Math.max(100,innerHeight*.32);
+  const section=sections.findLast(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.top<=line && rect.bottom>line && (!el.id.startsWith("learn-") || rect.width>innerWidth*.5);
+  });
+  return section?.id || (scrollY+innerHeight>=document.documentElement.scrollHeight-1?"learn":"overview");
+}
 function progress() {
-  $("#progress").style.transform=`scaleX(${Math.max(0,Math.min(1,scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)))})`;
+  const fraction=scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight);
+  $("#progress").style.transform=`scaleX(${Math.max(0,Math.min(1,fraction))})`;
+  const id=visibleSection();
+  if(id===activeSection) return;
+  activeSection=id;
+  const group=groups.findIndex(ids=>ids.includes(id));
+  document.querySelectorAll(".group-links a").forEach((a,i)=>{
+    if(i===group) a.setAttribute("aria-current","location");
+    else a.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("#chapters [data-chapter]").forEach(a=>{
+    if(a.dataset.chapter===id) a.setAttribute("aria-current","location");
+    else a.removeAttribute("aria-current");
+  });
 }
 window.addEventListener("scroll",progress,{passive:true});
+window.addEventListener("resize",progress);
 document.addEventListener("toggle",progress,true);
 render();
 revealTarget(true);

@@ -2,7 +2,7 @@
 #flashlight .lookup-try button { max-width:100%; overflow-wrap:anywhere }
 #flashlight .lookup-try p { color:#d9daed; font-size:16px; line-height:1.65; flex:1 1 22em; text-wrap:pretty }
 #flashlight-demo {
-  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:18px;
+  display:grid; grid-auto-rows:1fr; grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr)); gap:18px;
 }
 #flashlight-demo .lookup-sheet {
   min-width:0; padding:clamp(12px,2vw,25px); background:#111127;

@@ -5,42 +5,42 @@ const overview = {
     roles:["アプリからタスクを受け取り、担当者と期限で検索できるようにします。","1台が故障してもタスクを開けるように、同じデータを複数のサーバーに保存します。","各サーバーでタスクの情報をファイルに書き込み、必要に応じて読み出します。"],
     caption:"保存と検索", save:"保存する", open:"開く",
     how:"サーバー同士はどうやって通信する？",
-    network:"アプリが Flashlight にタスクの保存を依頼するときは Put、読み出すときは Get という操作を使います。通信には ConnectRPC を使います。Flashlight は Hitch SDK を使って保存用サーバーに接続します。保存用サーバー同士が変更の順序に合意する仕組みが Raft です。",
+    network:"アプリから保存（Put）や読み出し（Get）の依頼を伝える仕組みが ConnectRPC です。Flashlight は接続用のライブラリ（Hitch SDK）を使います。保存用サーバー同士が変更の順序に合意する仕組みが Raft です。",
     stack:"3層の役割", notes:"技術解説", browse:"技術解説を読む", more:"関連する解説", next:"次の解説"
   },
   en: {
     roles:["Receives the task from the app. It also keeps a list for searches by owner and due date.","Keeps copies on different servers so the task is still available if one server fails.","Writes the task data to a file on each server and reads it back when needed."],
     caption:"Save and search", save:"Save", open:"Open",
     how:"How do the servers communicate?",
-    network:"The app calls Put to save a task and Get to open it. The requests travel over ConnectRPC. Flashlight uses the Hitch SDK to contact the storage servers. Those servers use a protocol called Raft to agree on the order of changes.",
+    network:"The app calls Put to save a task and Get to open it. The requests travel over ConnectRPC. Flashlight uses a library called the Hitch SDK to contact the storage servers. Those servers use a protocol called Raft to agree on the order of changes.",
     stack:"Three layers", notes:"Guides", browse:"Explore the technology", more:"Related reading", next:"Next article"
   },
   es: {
     roles:["Recibe la tarea de la aplicación y permite buscarla por responsable y fecha límite.","Guarda copias en distintos servidores para poder abrir la tarea aunque falle uno.","Escribe los datos de la tarea en los archivos de cada servidor y los lee cuando hace falta."],
     caption:"Guardar y buscar", save:"Guardar", open:"Abrir",
     how:"¿Cómo se comunican los servidores?",
-    network:"La aplicación usa Put para guardar una tarea y Get para abrirla. Envía estas peticiones mediante ConnectRPC. Flashlight se conecta a los servidores de almacenamiento con el SDK de Hitch. Los servidores usan el protocolo Raft para acordar el orden de los cambios.",
+    network:"La aplicación usa Put para guardar una tarea y Get para abrirla. Envía estas peticiones mediante ConnectRPC. Flashlight se conecta a los servidores de almacenamiento con una biblioteca llamada SDK de Hitch. Los servidores usan el protocolo Raft para acordar el orden de los cambios.",
     stack:"Tres capas", notes:"Guías", browse:"Explorar las tecnologías", more:"Para saber más", next:"Siguiente artículo"
   },
   ko: {
     roles:["앱에서 작업을 받아 담당자와 마감일로 찾을 수 있게 해요.","서버 한 대가 멈춰도 작업을 열 수 있도록 여러 서버에 복사본을 저장해요.","각 서버에서 작업 정보를 파일에 쓰고 필요할 때 읽어요."],
     caption:"저장과 검색", save:"저장", open:"열기",
     how:"서버끼리는 어떻게 통신할까요?",
-    network:"앱은 작업을 저장할 때 Put을, 열 때 Get을 사용해요. 이 요청은 ConnectRPC를 통해 전달돼요. Flashlight는 Hitch SDK를 이용해 저장 서버에 연결해요. 저장 서버끼리 변경 순서에 합의하는 방식이 Raft예요.",
+    network:"앱은 작업을 저장할 때 Put을, 열 때 Get을 사용해요. 이 요청은 ConnectRPC를 통해 전달돼요. Flashlight는 연결용 라이브러리인 Hitch SDK를 이용해 저장 서버에 연결해요. 저장 서버끼리 변경 순서에 합의하는 방식이 Raft예요.",
     stack:"세 계층", notes:"기술 해설", browse:"기술 해설 읽기", more:"관련 글", next:"다음 글"
   },
   "zh-Hans": {
     roles:["接收应用发来的任务，并支持按负责人和截止日期查找。","在多台服务器上保存副本，即使一台故障也能打开任务。","在每台服务器上把任务写入文件，需要时再读取。"],
     caption:"保存与查询", save:"保存", open:"打开",
     how:"服务器之间如何通信？",
-    network:"应用用 Put 保存任务，用 Get 打开任务。请求通过 ConnectRPC 发送。Flashlight 通过 Hitch SDK 连接到存储服务器。存储服务器借助 Raft 协议就修改顺序达成一致。",
+    network:"应用用 Put 保存任务，用 Get 打开任务。请求通过 ConnectRPC 发送。Flashlight 通过名为 Hitch SDK 的程序库连接到存储服务器。存储服务器借助 Raft 协议就修改顺序达成一致。",
     stack:"三个层次", notes:"技术解读", browse:"深入了解技术", more:"相关阅读", next:"下一篇"
   },
   "zh-Hant": {
     roles:["接收應用程式送來的任務，並支援依負責人和截止日期查詢。","在多台伺服器上儲存副本，即使一台故障也能開啟任務。","在每台伺服器上把任務寫入檔案，需要時再讀取。"],
     caption:"儲存與查詢", save:"儲存", open:"開啟",
     how:"伺服器之間如何通訊？",
-    network:"應用程式用 Put 儲存任務，用 Get 開啟任務。請求透過 ConnectRPC 傳送。Flashlight 透過 Hitch SDK 連線到儲存伺服器。儲存伺服器透過 Raft 協定就變更順序達成共識。",
+    network:"應用程式用 Put 儲存任務，用 Get 開啟任務。請求透過 ConnectRPC 傳送。Flashlight 透過名為 Hitch SDK 的函式庫連線到儲存伺服器。儲存伺服器透過 Raft 協定就變更順序達成共識。",
     stack:"三個層次", notes:"技術解說", browse:"深入了解技術", more:"延伸閱讀", next:"下一篇"
   }
 };
@@ -97,7 +97,7 @@ function topology(t,read) {
       ${wire("M112 557V578Q112 598 132 598H300Q320 598 320 578V557",violet,!read)}
       ${wire("M112 557V578Q112 598 132 598H508Q528 598 528 578V557",violet,!read)}
       <rect x="264" y="579" width="112" height="38" rx="18" fill="#231442" stroke="#9b72ee"/>
-      <text x="320" y="605" font-size="21" font-weight="600" fill="#e6d4ff">Raft</text>
+      <text x="320" y="605" font-size="21" font-weight="600" fill="#e6d4ff">${t.copy}</text>
     </g>
     <g class="storage">${stores}</g>
   </svg>`;
