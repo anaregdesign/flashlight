@@ -1,9 +1,0 @@
-module github.com/anaregdesign/flashlight/pb
-
-go 1.26.11
-
-require (
-	connectrpc.com/connect v1.21.1
-	google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7
-	google.golang.org/protobuf v1.36.12
-)
