@@ -1,6 +1,8 @@
 # Asynchronous projections
 
-This is the worker contract for [#87](https://github.com/anaregdesign/flashlight/issues/87).
+[Issue #87](https://github.com/anaregdesign/flashlight/issues/87) defines
+the projection invariants. The [managed pipeline](projection-pipeline.md)
+applies them across parallel batches and changing worker assignments.
 An index is synchronous unless its definition sets `async`. A materialized
 `count` requires an asynchronous index. Readers of asynchronous Query rows
 opt into eventual results. Count is an explicit read of projected state.
@@ -12,8 +14,8 @@ For each enrolled document key `d`, let `P[d]` be the current primary image.
 A deletion marker and a missing key both have no live image. A marker is a
 real record with a guarded revision. A missing key has an absence guard.
 Let `S[d]` be the last projected live image, or empty. The shadow key is
-the primary key with its first byte replaced by `04` (hex). A projection
-worker exclusively owns shadow, asynchronous covering and count records.
+the primary key with its first byte replaced by `04` (hex). The projection
+workers exclusively own shadow, asynchronous covering and count records.
 
 For each asynchronous index `i`, `T(i, x)` is its complete, canonically
 encoded typed tuple for eligible image `x` and empty otherwise. Missing
@@ -39,17 +41,19 @@ mutations. For each enabled count, the change at tuple `t` is
 delta(i,t) = [next = t] - [old = t]
 ```
 
-Skip zero deltas. For every changed count require a representable sum.
-A decrement to zero deletes the record. A negative result or overflow
-must never wrap. Confirm the observations with a check-only transaction
-before reporting an arithmetic fault that could be due to a mixed cut.
+Aggregate departures and arrivals separately over distinct keys in a
+batch. Guard all counters with either kind of change, including a net
+change of zero. Omit counter writes for zero net changes. A decrement
+to zero deletes the record. A negative result or overflow must never
+wrap. Confirm the observations with a check-only transaction before
+reporting an arithmetic fault that could be due to a mixed cut.
 
-Submit one guarded Hitch Apply per document attempt. Guard the observed
-primary, shadow and each changed count by revision or absence. This
+Submit one guarded Hitch Apply per admitted batch attempt. Guard every
+observed primary, shadow and touched count by revision or absence. This
 includes guard-only validation on apparent no-ops. A failed guard or a
-definite conflict discards the whole plan. Retry with fresh observations
-at most twice. Return an unknown outcome immediately. A subsequent event
-or sweep always starts from newly read state.
+definite conflict discards that batch plan. Retry with fresh observations
+within the retry budget. Never replay an unknown commit. A subsequent
+delivery or sweep always starts from newly read state.
 
 ## Why guards suffice
 
@@ -130,9 +134,9 @@ implement and exercise these obligations.
 and encoding boundary. `TestProjectionLargestSupportedIndexFanout` checks
 a full fanout move within the Hitch limits.
 
-## Streaming delivery
+## External streaming delivery
 
-[Issue #90](https://github.com/anaregdesign/flashlight/issues/90) replaces polling with server-streaming WatchChanges and keeps AckChanges unary. The projection worker opens the same Hitch subscription directly. Both use the public SDK and hold no durable offsets locally.
+[Issue #90](https://github.com/anaregdesign/flashlight/issues/90) replaces polling with server-streaming WatchChanges and keeps AckChanges unary. An external Watch accepts one outstanding range. The [projection worker](projection-pipeline.md) opens a separate multi-range subscription directly. Both use the public SDK and hold no durable offsets locally.
 
 ### Counterexamples and revised protocol
 
@@ -141,16 +145,16 @@ a full fanout move within the Hitch limits.
 3. A new event arrives during a lease change. The replacement consumer can receive a larger batch from the same durable position. Only the original assignment pins the range.
 4. One long-lived Watch occupies the only unary slot. An otherwise healthy client can never submit its ACK through that Server.
 
-[Watch.lean](../formal/Watch.lean) fixes the scope to one Group and partition. Let `next` be its durable exclusive progress, `count` the number of unacknowledged changes in its outstanding range, and `done` the contiguous prefix successfully processed by the current worker. The ghost frontier `processed` tracks durably handled work across retries. Start at the retained position established by Hitch. The guarantee does not cover earlier expired history.
+[Watch.lean](../formal/Watch.lean) fixes the scope to one Group and partition. Let `next` be its durable exclusive progress, `count` the number of unacknowledged changes in its outstanding range, and `done` the contiguous prefix successfully processed by the current worker. The ghost frontier `processed` tracks durably handled work across retries. Start at the retained position established by Hitch. For a filtered external Group this proof concerns delivered runs of matching events. The pipeline model separately verifies skips across nonmatches. The guarantee does not cover earlier expired history.
 
 - Resolve the Group from the verified leaf Document URI on both RPCs. A request cannot select the reserved worker Group. A new stream may request the origin. On resume use Hitch's durable position. A successful first frame, including an empty one, establishes readiness. Empty lease heartbeats carry no token, do not advance progress and are never acknowledged.
-- Accept one outstanding range of at most 32 events and 128 KiB encoded credit. Validate scope, partition, key, contiguous offsets, payloads and token before exposing any event. Receive, validate and send synchronously with no application queue or read-ahead. The next receive waits for the send or worker processing to complete. A terminal gap carries offsets only. Stop and reconcile instead of advancing past missing history.
-- Process each distinct key in the delivery in order of its first occurrence. A repeated key needs no additional transaction. ACK the entire range only after all required guarded updates succeed. Cancellation, failed sends, failed reconciliation or a lost stream never produce an implicit ACK. An ambiguous Apply ends that attempt without retry or ACK. A later delivery rereads current state. An ambiguous ACK may already have advanced the Group. Retry only the same token within its assignment or resume from durable progress.
-- The Hitch SDK reconnects transient transport failures. The worker closes a failed subscription before retrying recoverable processing or assignment failures with bounded backoff. An outstanding range does not renew its lease on reconnect. Reassignment fences the old token and releases the range without advancing the cursor. A new delivery starts at that cursor and may group events differently. Duplicate ACK of the most recent token in its current assignment is harmless. A gap, malformed delivery or unresolved commit stops the worker.
+- Accept one outstanding range of at most 32 events and 128 KiB encoded credit. Validate scope, partition, key, contiguous offsets, payloads and token before exposing any event. Receive, validate and send synchronously with no application queue or read-ahead. The next receive waits for the send to complete. A terminal gap carries offsets only. Stop and reconcile instead of advancing past missing history.
+- Process every change in the external delivery. Repeated keys can refer to different events. ACK only after every effect is durable. Cancellation, failed sends, handler failure or a lost stream never produce an implicit ACK. An ambiguous ACK may already have advanced the Group. Retry only the same token within its assignment or resume from durable progress.
+- The Hitch SDK reconnects transient transport failures. An outstanding range does not renew its lease on reconnect. Reassignment fences the old token and releases the range without advancing the cursor. A new delivery starts at that cursor after any authorized skip of nonmatching events and may group events differently. Duplicate ACK of the most recent token in its current assignment is harmless. A gap or malformed delivery stops the caller.
 - Admit at most `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` watches and independently the same number of unary RPCs including ACK. Both pools honor body limits, authorization and draining. Unary request timeouts remain unchanged. Watches use client cancellation, server drain and bounded response writes so slow readers cannot retain slots indefinitely. There is no unconditional liveness or fairness guarantee.
 
 ### Verification boundary
 
 `safe_trace` proves by induction that progress never outruns processed work and the outstanding range fits both credits. `only_finished_ack_advances`, `outstanding_is_stable`, `reassignment_preserves_cursor` and `old_token_fenced` cover early ACK, disconnect and reassignment. `redelivery_can_finish` constructs a successful completion trace given available processing and a valid lease. `separate_admission` proves that even a full watch pool leaves spare unary capacity usable, with a combined bound of twice the configured limit.
 
-The model assumes the existing per-document projection invariants, valid successful ACKs from Hitch, unique scoped tokens and a consumer that reports success only after durable handling. It does not prove external application behavior, cryptographic security, transport timing or absence of network partitions. Server tests exercise the implementation boundaries, including cross-replica redelivery.
+The external Watch model assumes valid successful ACKs from Hitch, unique scoped tokens and a consumer that reports success only after durable handling. It does not prove external application behavior, cryptographic security, transport timing or absence of network partitions. Server tests exercise the implementation boundaries, including cross-replica redelivery.
