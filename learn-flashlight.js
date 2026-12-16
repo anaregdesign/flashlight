@@ -126,3 +126,48 @@ window.lessons.push(
     }
   }
 );
+
+window.lessons.push({
+  "id": "database",
+  "layer": 0,
+  "term": "Database · Collection · Keyspace",
+  "source": "https://github.com/anaregdesign/flashlight/blob/main/docs/database-design.md#database-routing",
+  "copy": {
+    "ja": [
+      "同じ蔵書番号を別の図書館でも使える？",
+      "データベースは複数のコレクションをまとめる単位です。例えば、図書館ごとに蔵書（books）と会員（members）をまとめます。",
+      "東館の east と西館の west が同じ Flashlight を使っていても、east の books の 001 と west の books の 001 は別の本です。東館の本を貸し出しても西館の在庫は変わりません。",
+      "Flashlight はリクエストごとにデータベースを1つ選び、同名の Hitch Keyspace を使います。1回のトランザクションはその中で完結します。認証は共通で、接続を許可されたアプリは両館のデータを操作できます。"
+    ],
+    "en": [
+      "Can two libraries reuse the same book ID?",
+      "A database groups collections. Each library can keep its books and members together in one database.",
+      "On one Flashlight endpoint, copy 001 in the east database and copy 001 in west are separate records in their respective books collections. Lending one leaves the other available.",
+      "Each request selects one database and its matching Hitch Keyspace. Transactions stay within that database. Authentication is shared, so authorized Document clients can access both libraries."
+    ],
+    "es": [
+      "¿Pueden dos bibliotecas usar el mismo número de ejemplar?",
+      "Una base de datos agrupa colecciones. Cada biblioteca puede reunir sus libros (books) y socios (members) en una base de datos.",
+      "Aunque compartan Flashlight, el ejemplar 001 de books en east y el 001 de books en west son registros distintos. Prestar uno no cambia la disponibilidad del otro.",
+      "Cada petición elige una base de datos y su Keyspace de Hitch del mismo nombre. Cada transacción se limita a esa base. La autenticación es común y los clientes autorizados pueden acceder a las dos bibliotecas."
+    ],
+    "ko": [
+      "두 도서관에서 같은 등록 번호를 쓸 수 있나요?",
+      "데이터베이스는 여러 컬렉션을 묶어요. 각 도서관은 소장 도서(books)와 회원(members)을 한 데이터베이스에서 관리할 수 있어요.",
+      "Flashlight를 함께 써도 east와 west의 books 컬렉션에 있는 001번은 서로 다른 책이에요. 한쪽에서 대출해도 다른 쪽의 대출 상태는 그대로예요.",
+      "요청마다 데이터베이스 하나와 이름이 같은 Hitch Keyspace를 사용해요. 트랜잭션은 그 안에서만 실행돼요. 인증을 공유하므로 허용된 앱은 두 도서관의 데이터에 모두 접근할 수 있어요."
+    ],
+    "zh-Hans": [
+      "两家图书馆能用同一个馆藏编号吗？",
+      "数据库把多个集合组织在一起。每家图书馆可以把馆藏（books）和读者（members）放在同一个数据库里。",
+      "即使共用 Flashlight，east 和 west 两个数据库中 books 集合的 001 也是两条独立的记录。借出其中一本不会改变另一本的状态。",
+      "每次请求选择一个数据库，使用同名的 Hitch Keyspace。事务只在该数据库内执行。两馆共用认证，获准的应用可以访问两馆的数据。"
+    ],
+    "zh-Hant": [
+      "兩間圖書館能用同一個館藏編號嗎？",
+      "資料庫將多個集合組織在一起。每間圖書館可以把館藏（books）和讀者（members）放在同一個資料庫裡。",
+      "即使共用 Flashlight，east 和 west 兩個資料庫中 books 集合的 001 也是兩筆獨立的紀錄。借出其中一本不會改變另一本的狀態。",
+      "每次請求選擇一個資料庫，使用同名的 Hitch Keyspace。交易只在該資料庫內執行。兩館共用驗證，獲准的應用程式可以存取兩館的資料。"
+    ]
+  }
+});
