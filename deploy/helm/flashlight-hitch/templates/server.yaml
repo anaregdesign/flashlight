@@ -1,0 +1,84 @@
+{{- if has .Values.server.probeClientURI .Values.server.documentClientURIs }}
+{{- fail "Use a separate probe URI without Document permissions" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name | quote }}
+  labels:
+    {{- include "flashlight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "flashlight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - {name: https, port: 8080, targetPort: https}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name | quote }}
+  labels:
+    {{- include "flashlight.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.server.replicas }}
+  selector:
+    matchLabels:
+      {{- include "flashlight.labels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "flashlight.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+    spec:
+      {{- include "flashlight.podSecurity" . | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: flashlight
+          image: {{ .Values.server.image | quote }}
+          {{- include "flashlight.containerSecurity" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          ports:
+            - {name: https, containerPort: 8080}
+          env:
+            {{- include "flashlight.hitchEnv" . | nindent 12 }}
+            - {name: FLASHLIGHT_LISTEN_ADDR, value: "0.0.0.0:8080"}
+            - {name: FLASHLIGHT_TLS_CERT_FILE, value: /tls/server/cert.pem}
+            - {name: FLASHLIGHT_TLS_KEY_FILE, value: /tls/server/key.pem}
+            - {name: FLASHLIGHT_TLS_CLIENT_CA_FILE, value: /tls/server/ca.pem}
+            - name: FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS
+              value: {{ .Values.server.documentClientURIs | toJson | replace "$" "$$" | quote }}
+            - name: FLASHLIGHT_TLS_PROBE_CLIENT_URIS
+              value: {{ list .Values.server.probeClientURI | toJson | replace "$" "$$" | quote }}
+            - {name: FLASHLIGHT_PROBE_URL, value: "https://127.0.0.1:8080/readyz"}
+            - {name: FLASHLIGHT_PROBE_CA_FILE, value: /tls/probe/ca.pem}
+            - {name: FLASHLIGHT_PROBE_CERT_FILE, value: /tls/probe/cert.pem}
+            - {name: FLASHLIGHT_PROBE_KEY_FILE, value: /tls/probe/key.pem}
+          startupProbe:
+            tcpSocket: {port: https}
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/flashlight-probe"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 1
+          volumeMounts:
+            {{- range $role := list "server" "probe" "coordinator" }}
+            - name: {{ $role }}
+              mountPath: /tls/{{ $role }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- range $role := list "server" "probe" "coordinator" }}
+        - name: {{ $role }}
+          secret:
+            secretName: {{ $.Release.Name }}-{{ $role }}-tls
+            defaultMode: 0440
+        {{- end }}

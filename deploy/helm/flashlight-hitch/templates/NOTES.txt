@@ -1,0 +1,6 @@
+Document endpoint: https://{{ .Release.Name }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:8080
+Use a Document client certificate trusted by the server and authorized by its URI SAN.
+{{ if and .Release.IsInstall .Values.initialize }}
+Check initialization with kubectl -n {{ .Release.Namespace }} logs job/{{ .Release.Name }}-init -c initialize
+{{ end }}
+Uninstall retains Store PVCs. Preserve the cluster incarnation and TLS Secrets with the data.
