@@ -1,6 +1,6 @@
 # Flashlight with Hitch
 
-Install a private Document API and a dedicated three-voter Hitch cluster in one Helm release. The Server connects directly to all three Stores over mTLS. Only Stores have persistent volumes. Chart `0.2.0` pins Flashlight Server `v0.10.0` and Hitch Store `v0.16.0` by multi-platform digest. This configuration supports synchronous indexes. It does not provision change feeds, projection workers, backup automation or a public endpoint.
+Install a private Document API and a dedicated three-voter Hitch cluster in one Helm release. The Server connects directly to all three Stores over mTLS. Only Stores have persistent volumes. Chart `0.2.1` pins Flashlight Server `v0.11.0` and Hitch Store `v0.16.0` by multi-platform digest. This configuration supports synchronous indexes. It does not provision change feeds, projection workers, backup automation or a public endpoint.
 
 ## Try it locally
 
@@ -28,7 +28,7 @@ Provision six existing Secrets in `books`. Each contains `cert.pem`, `key.pem` a
 | `library-server-tls` | Server auth, DNS `library.books.svc.cluster.local` and IP `127.0.0.1` for the probe. Trust the authorized client issuers. |
 | `library-probe-tls` | Client auth with the exact probe URI below. Trust the Flashlight server. |
 
-Issue a separate client certificate to the application with a Document URI. Never distribute the coordinator or probe key to clients. Restrict Secret access and network reachability. See the [mTLS guide](https://github.com/anaregdesign/flashlight/blob/server/v0.10.0/docs/mutual-tls.md) for rotation.
+Issue a separate client certificate to the application with a Document URI. Never distribute the coordinator or probe key to clients. Restrict Secret access and network reachability. See the [mTLS guide](https://github.com/anaregdesign/flashlight/blob/server/v0.11.0/docs/mutual-tls.md) for rotation.
 
 For a **disposable test only**, the following commands create matching Secrets in the fresh namespace above. Use the chart's default test identities instead of the production example in the next section. The application credentials stay in `$work/pki/document`.
 
@@ -76,7 +76,7 @@ For a published version, use the OCI package in place of the source directory.
 
 ```sh
 helm install library oci://ghcr.io/anaregdesign/charts/flashlight-hitch \
-  --version 0.2.0 -n books -f library.yaml --wait --wait-for-jobs --timeout 12m
+  --version 0.2.1 -n books -f library.yaml --wait --wait-for-jobs --timeout 12m
 ```
 
 Connect to `https://library.books.svc.cluster.local:8080` from inside the cluster. With these values, `client.Database("east")` and `client.Database("west")` can both use collection `books` and ID `001` independently. Only `east` has the `by_author` index. The default values register a single database named `flashlight`. Set `databases`, `clusterDomain`, `store.storageClass`, `store.size` and resource requests in your values file as needed. See [values.yaml](https://github.com/anaregdesign/flashlight/blob/main/deploy/helm/flashlight-hitch/values.yaml) for all defaults.
@@ -88,7 +88,7 @@ Connect to `https://library.books.svc.cluster.local:8080` from inside the cluste
 - `helm upgrade` skips initialization. Before adding a database on upgrade, run `flashlight-init` separately on its empty Keyspace with the intended index definitions. Register it on all replicas, then direct client traffic to it. Removing a database from the list preserves its data.
 - To scale, keep the same chart, images and values file and set `--set server.replicas=2`. Indexes are fixed at initialization. To reattach the same initialized databases after uninstall, preserve the namespace, release name, cluster incarnation, DNS, Keyspace names, certificates and all three PVCs. Install with `--set initialize=false`. Avoid rollback to an install revision containing initialization Jobs, including automatic rollback on the first upgrade. It can recreate the Jobs. Use an explicit upgrade to a known compatible configuration with `initialize=false` instead.
 - Store StatefulSets use `OnDelete`. Apply compatible configuration changes one voter at a time, checking replication and quorum before proceeding. The disruption budget covers voluntary evictions. PVC templates cannot resize existing claims.
-- Flashlight v0 releases can break compatibility even in patches. For incompatible releases, keep the source and follow the [transfer and recovery guide](https://github.com/anaregdesign/flashlight/blob/server/v0.10.0/docs/operations.md) with fresh volumes.
+- Flashlight v0 releases can break compatibility even in patches. For incompatible releases, keep the source and follow the [transfer and recovery guide](https://github.com/anaregdesign/flashlight/blob/server/v0.11.0/docs/operations.md) with fresh volumes.
 
 ## Clean up
 

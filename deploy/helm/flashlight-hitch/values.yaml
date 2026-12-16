@@ -8,8 +8,8 @@ databases:
 initialize: true
 
 server:
-  # Flashlight v0.10.0
-  image: ghcr.io/anaregdesign/flashlight@sha256:36031ed0f22cf2f5dcfa116a11ce623082dc2517bf29b3be6d1b424399b5af1b
+  # Flashlight v0.11.0
+  image: ghcr.io/anaregdesign/flashlight@sha256:0af05b25dc85a955f25fa3ef9bd946d88cdb811e6225d6c238e2e3c869d0fec0
   replicas: 1
   # Replace the test identities with the URI SANs issued by your private CA.
   documentClientURIs: [spiffe://flashlight.test/document]
