@@ -4,7 +4,7 @@ Flashlight ships six commands in the Server image. All read their settings from 
 
 | Command | Responsibility |
 | --- | --- |
-| `flashlight` | Open an initialized Hitch Keyspace and serve the Document API. |
+| `flashlight` | Open every registered, initialized Hitch Keyspace and serve the Document API. |
 | `flashlight-init` | Validate the index and change feed definitions and install a manifest in a new, empty Keyspace. |
 | `flashlight-probe` | Check the Server's authenticated HTTPS readiness. |
 | `flashlight-project` | Consume a fixed partition or the current managed assignment and reconcile asynchronous covering rows and counts. |

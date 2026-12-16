@@ -45,14 +45,14 @@ func TestDocumentMasksAndBatchGet(t *testing.T) {
 				document func(*pb.DocumentMask) *pb.Document
 			}{
 				{"Get", func(mask *pb.DocumentMask) *pb.Document {
-					got, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key, Mask: mask}))
+					got, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: key, Mask: mask}))
 					if err != nil {
 						t.Fatal(err)
 					}
 					return got.Msg.GetDocument()
 				}},
 				{"BatchGet", func(mask *pb.DocumentMask) *pb.Document {
-					batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Keys: []*pb.DocumentKey{missing, key}, Mask: mask}))
+					batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Database: "test", Keys: []*pb.DocumentKey{missing, key}, Mask: mask}))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -63,14 +63,14 @@ func TestDocumentMasksAndBatchGet(t *testing.T) {
 					return results[1].GetFound()
 				}},
 				{"List", func(mask *pb.DocumentMask) *pb.Document {
-					page, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Collection: "orders", Mask: mask}))
+					page, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Database: "test", Collection: "orders", Mask: mask}))
 					if err != nil || len(page.Msg.GetDocuments()) != 1 {
 						t.Fatalf("list results: %v, %v", page, err)
 					}
 					return page.Msg.GetDocuments()[0]
 				}},
 				{"Query", func(mask *pb.DocumentMask) *pb.Document {
-					matched := readQuery(t, client, &pb.QueryRequest{
+					matched := readQuery(t, client, &pb.QueryRequest{Database: "test",
 						Collection: "orders", Index: "by_long", Mask: mask,
 						EqualPrefix: []*pb.Scalar{stringOperand("long")},
 					}).GetDocuments()
@@ -102,7 +102,7 @@ func TestDocumentMasksAndBatchGet(t *testing.T) {
 			patch := putIfUpdateTimeMatches(key, created, `{"contact":{"city":"Kyoto"},"__name__":"patched","ignored":true}`)
 			patch.GetPut().UpdateMask = mask
 			updated := apply(t, client, patch)
-			got, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key}))
+			got, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 			if err != nil || !proto.Equal(documenttest.Fields(got.Msg.GetDocument()), documenttest.Object(
 				`{"status":"ready","contact":{"city":"Kyoto","zip":"123"},"__name__":"patched"}`)) ||
 				!proto.Equal(got.Msg.GetDocument().GetCreateTime(), created) || !proto.Equal(got.Msg.GetDocument().GetUpdateTime(), updated) {
@@ -111,7 +111,7 @@ func TestDocumentMasksAndBatchGet(t *testing.T) {
 			emptyPatch := putIfUpdateTimeMatches(key, updated, `{"contact":null}`)
 			emptyPatch.GetPut().UpdateMask = &pb.DocumentMask{}
 			advanced := apply(t, client, emptyPatch)
-			preserved, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key}))
+			preserved, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 			if err != nil || !proto.Equal(documenttest.Fields(preserved.Msg.GetDocument()), documenttest.Fields(got.Msg.GetDocument())) ||
 				!proto.Equal(preserved.Msg.GetDocument().GetCreateTime(), created) ||
 				!proto.Equal(preserved.Msg.GetDocument().GetUpdateTime(), advanced) || proto.Equal(advanced, updated) {
@@ -130,11 +130,11 @@ func TestBinaryApplyRejectsUnknownDeleteField(t *testing.T) {
 	unknown := protowire.AppendTag(nil, 100, protowire.VarintType)
 	unknown = protowire.AppendVarint(unknown, 1)
 	deleteDoc.ProtoReflect().SetUnknown(unknown)
-	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Batch: []*pb.Operation{
+	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{
 		{Key: key, Change: &pb.Operation_Delete{Delete: deleteDoc}},
 	}}))
 	requireCode(t, err, connect.CodeInvalidArgument)
-	got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Key: key}))
+	got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 	if err != nil || !got.Msg.GetDocument().GetFields()["retained"].GetBooleanValue() {
 		t.Fatalf("invalid delete changed the document: %v, %v", got, err)
 	}
@@ -146,9 +146,9 @@ func TestProtoJSONApplyRejectsUnknownDeleteField(t *testing.T) {
 	key := &pb.DocumentKey{Collection: "items", Id: "a"}
 	apply(t, client, putIfAbsent(key, `{"retained":true}`))
 
-	_, handler := connectapi.NewHandler(document.NewService(store))
+	_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", store)})
 	for _, contentType := range []string{"application/json", "application/json; charset=utf-8"} {
-		body := `{"batch":[{"key":{"collection":"items","id":"a"},"delete":{"unexpectedField":true}}]}`
+		body := `{"database":"test","batch":[{"key":{"collection":"items","id":"a"},"delete":{"unexpectedField":true}}]}`
 		req := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("Connect-Protocol-Version", "1")
@@ -158,7 +158,7 @@ func TestProtoJSONApplyRejectsUnknownDeleteField(t *testing.T) {
 			t.Fatalf("%s accepted an unknown field: %d %s", contentType, result.Code, result.Body)
 		}
 	}
-	got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Key: key}))
+	got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 	if err != nil || !got.Msg.GetDocument().GetFields()["retained"].GetBooleanValue() {
 		t.Fatalf("invalid delete changed the document: %v, %v", got, err)
 	}
@@ -181,14 +181,14 @@ func TestApplyRejectsUnknownFieldInUpdateMaskAtomically(t *testing.T) {
 			patch := putIfUpdateTimeMatches(second, updateTime, "{}")
 			patch.GetPut().UpdateMask = &pb.DocumentMask{}
 			patch.GetPut().UpdateMask.ProtoReflect().SetUnknown(unknown)
-			_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Batch: []*pb.Operation{
+			_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{
 				putIfUpdateTimeMatches(first, updateTime, "{}"), patch,
 			}}))
 			requireCode(t, err, connect.CodeInvalidArgument)
 		}},
 		{"ProtoJSON", func(t *testing.T) {
-			_, handler := connectapi.NewHandler(document.NewService(store))
-			body := `{"batch":[{"key":{"collection":"items","id":"a"},"put":{"body":{}}},{"key":{"collection":"items","id":"b"},"put":{"body":{},"updateMask":{"unexpectedField":true}}}]}`
+			_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", store)})
+			body := `{"database":"test","batch":[{"key":{"collection":"items","id":"a"},"put":{"body":{}}},{"key":{"collection":"items","id":"b"},"put":{"body":{},"updateMask":{"unexpectedField":true}}}]}`
 			request := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Connect-Protocol-Version", "1")
@@ -202,7 +202,7 @@ func TestApplyRejectsUnknownFieldInUpdateMaskAtomically(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			test.apply(t)
 			for _, key := range []*pb.DocumentKey{first, second} {
-				got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Key: key}))
+				got, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 				if err != nil || !proto.Equal(documenttest.Fields(got.Msg.GetDocument()), documenttest.Object(original)) ||
 					!proto.Equal(got.Msg.GetDocument().GetUpdateTime(), updateTime) {
 					t.Fatalf("invalid batch changed %v: %v, %v", key, got, err)
@@ -227,7 +227,7 @@ func TestBinaryReadRejectsUnknownMaskFields(t *testing.T) {
 			mask := fieldMask([]string{"retained"})
 			unknown := protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 1)
 			test.message(mask).ProtoReflect().SetUnknown(unknown)
-			_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Key: key, Mask: mask}))
+			_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key, Mask: mask}))
 			requireCode(t, err, connect.CodeInvalidArgument)
 		})
 	}

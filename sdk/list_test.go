@@ -42,11 +42,11 @@ func TestListOverConnect(t *testing.T) {
 	_, handler := pbconnect.NewDocumentServiceHandler(listServer{
 		list: func(request *pb.ListRequest) (*connect.Response[pb.ListResponse], error) {
 			switch {
-			case proto.Equal(request, &pb.ListRequest{Collection: collection}):
+			case proto.Equal(request, &pb.ListRequest{Database: "test", Collection: collection}):
 				return connect.NewResponse(firstPage), nil
-			case proto.Equal(request, &pb.ListRequest{Collection: collection, PageSize: pageSize, PageToken: nextPageToken, Mask: &pb.DocumentMask{}}):
+			case proto.Equal(request, &pb.ListRequest{Database: "test", Collection: collection, PageSize: pageSize, PageToken: nextPageToken, Mask: &pb.DocumentMask{}}):
 				return connect.NewResponse(lastPage), nil
-			case proto.Equal(request, &pb.ListRequest{Collection: collection, PageSize: pageSize, PageToken: rejectedToken, Mask: wireMask}):
+			case proto.Equal(request, &pb.ListRequest{Database: "test", Collection: collection, PageSize: pageSize, PageToken: rejectedToken, Mask: wireMask}):
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(rejectedMessage))
 			default:
 				t.Errorf("unexpected List request %v", request)
@@ -56,7 +56,7 @@ func TestListOverConnect(t *testing.T) {
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL)
+	client := sdk.NewClient(server.Client(), server.URL).Database("test")
 
 	page, err := client.List(t.Context(), collection, 0, "")
 	if err != nil || !matchesPage(page, firstPage) {

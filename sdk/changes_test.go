@@ -42,7 +42,7 @@ func (s changeServer) AckChanges(_ context.Context, req *connect.Request[pb.AckC
 	return connect.NewResponse(msg), nil
 }
 
-func changeClient(t *testing.T, s changeServer) *sdk.Client {
+func changeClient(t *testing.T, s changeServer) *sdk.Database {
 	t.Helper()
 	if s.ack == nil {
 		s.ack = func(*pb.AckChangesRequest) (*pb.AckChangesResponse, error) {
@@ -53,7 +53,7 @@ func changeClient(t *testing.T, s changeServer) *sdk.Client {
 	_, handler := pbconnect.NewDocumentServiceHandler(s)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return sdk.NewClient(server.Client(), server.URL)
+	return sdk.NewClient(server.Client(), server.URL).Database("test")
 }
 
 func changePair() *pb.WatchChangesResponse {
@@ -81,7 +81,7 @@ func TestWatchChangesValidatesBeforeOpening(t *testing.T) {
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("invalid subscription reached transport")
 		return nil, errors.New("unexpected request")
-	})}, "http://flashlight.test")
+	})}, "http://flashlight.test").Database("test")
 	for _, sub := range []sdk.Subscription{{}, {Consumer: "worker", Partition: 256}, {Consumer: string(bytes.Repeat([]byte("w"), 65))}} {
 		if _, err := client.WatchChanges(t.Context(), sub); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("invalid subscription %+v: %v", sub, err)
@@ -190,7 +190,7 @@ func TestWatchChangesReconnectsOnMidFrameDisconnect(t *testing.T) {
 					}
 					handler.ServeHTTP(rec, r)
 					return rec.Result(), nil
-				})}, "http://flashlight.test")
+				})}, "http://flashlight.test").Database("test")
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 				stream, err := client.WatchChanges(ctx, sdk.Subscription{Consumer: "worker"})
@@ -231,7 +231,7 @@ func TestWatchChangesRetriesPeerResetButNotInternalStatus(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	client := sdk.NewClient(server.Client(), server.URL)
+	client := sdk.NewClient(server.Client(), server.URL).Database("test")
 	stream, err := client.WatchChanges(ctx, sdk.Subscription{Consumer: "worker", RequireOrigin: true})
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestWatchRedeliversFailedPrefixAndConfirmsWholeDelivery(t *testing.T) {
 		},
 		ack: func(req *pb.AckChangesRequest) (*pb.AckChangesResponse, error) {
 			acks.Add(1)
-			want := &pb.AckChangesRequest{Consumer: sub.Consumer, Partition: sub.Partition, AckToken: changePair().AckToken}
+			want := &pb.AckChangesRequest{Database: "test", Consumer: sub.Consumer, Partition: sub.Partition, AckToken: changePair().AckToken}
 			if !proto.Equal(req, want) || handled.Load() != 4 {
 				t.Errorf("unexpected ACK %v after %d callbacks", req, handled.Load())
 			}
@@ -434,7 +434,7 @@ func TestWatchBoundsUnansweredAck(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, r)
 			return rec.Result(), nil
-		})}, "http://flashlight.test")
+		})}, "http://flashlight.test").Database("test")
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		start := time.Now()

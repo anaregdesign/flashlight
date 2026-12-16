@@ -18,12 +18,12 @@ func TestDocumentGzipNegotiation(t *testing.T) {
 	key := &pb.DocumentKey{Collection: "orders", Id: "small-get"}
 	client := testClient(store)
 	apply(t, client, putIfAbsent(key, `{"status":"paid"}`))
-	request := &pb.GetRequest{Key: key}
+	request := &pb.GetRequest{Database: "test", Key: key}
 	want, err := client.Get(t.Context(), connect.NewRequest(request))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, handler := connectapi.NewHandler(document.NewService(store))
+	_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", store)})
 	server := httptest.NewUnstartedServer(handler)
 	server.EnableHTTP2 = true
 	server.StartTLS()

@@ -53,7 +53,7 @@ var ErrOffsetExpired = errors.New("change offset expired")
 type ChangeStream struct {
 	ctx        context.Context
 	stop       context.CancelFunc
-	c          *Client
+	c          *Database
 	sub        Subscription
 	wire       *connect.ServerStreamForClient[pb.WatchChangesResponse]
 	disconnect context.CancelFunc
@@ -61,7 +61,7 @@ type ChangeStream struct {
 
 // WatchChanges opens lazily. An empty frame signals readiness or a
 // heartbeat. Acknowledge a nonempty delivery only after durable processing.
-func (c *Client) WatchChanges(ctx context.Context, sub Subscription) (*ChangeStream, error) {
+func (c *Database) WatchChanges(ctx context.Context, sub Subscription) (*ChangeStream, error) {
 	if sub.Consumer == "" || len(sub.Consumer) > 64 || sub.Partition >= 256 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid change subscription"))
 	}
@@ -84,7 +84,7 @@ func (s *ChangeStream) frame() (*pb.WatchChangesResponse, error) {
 	// have lease frames. Do not impose a wall-clock limit on a healthy Watch.
 	deadline := time.AfterFunc(40*time.Second, s.disconnect)
 	if s.wire == nil {
-		s.wire, err = s.c.documents.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{
+		s.wire, err = s.c.documents.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Database: s.c.name,
 			Consumer: s.sub.Consumer, Partition: s.sub.Partition, RequireOrigin: s.sub.RequireOrigin,
 		}))
 	}
@@ -203,8 +203,8 @@ func decodeDelivery(msg *pb.WatchChangesResponse) (Delivery, error) {
 
 // AckChanges confirms the entire nonempty delivery after durable processing.
 // Pass the token unchanged with the original consumer and partition.
-func (c *Client) AckChanges(ctx context.Context, sub Subscription, token []byte) (uint64, error) {
-	res, err := c.documents.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{
+func (c *Database) AckChanges(ctx context.Context, sub Subscription, token []byte) (uint64, error) {
+	res, err := c.documents.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: c.name,
 		Consumer: sub.Consumer, Partition: sub.Partition, AckToken: token,
 	}))
 	if connect.CodeOf(err) == connect.CodeOutOfRange {
@@ -222,7 +222,7 @@ func (c *Client) AckChanges(ctx context.Context, sub Subscription, token []byte)
 // or lost acknowledgment may cause redelivery, including of earlier successes.
 // Each ACK has a 20-second timeout or the caller's earlier deadline. An
 // ACK error stops Watch even if the server may have committed the ACK.
-func (c *Client) Watch(ctx context.Context, sub Subscription, handle func(context.Context, Change) error) error {
+func (c *Database) Watch(ctx context.Context, sub Subscription, handle func(context.Context, Change) error) error {
 	if handle == nil {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("missing change handler"))
 	}

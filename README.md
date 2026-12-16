@@ -41,6 +41,28 @@ The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a 
 
 This example uses the Server and Go SDK from the same checkout. If you use a tagged release, follow the README at its tag. [Go workspace setup](docs/service-client-release.md) · [Releases](https://github.com/anaregdesign/flashlight/releases)
 
+### Shared endpoint
+
+Initialize each fresh Keyspace separately with the Hitch connection settings in the environment.
+
+```sh
+FLASHLIGHT_DATABASE=blog flashlight-init
+FLASHLIGHT_DATABASE=sns flashlight-init
+FLASHLIGHT_DATABASES='["blog","sns"]' flashlight
+```
+
+All authorized Document clients can access every registered database. [Database routing and operational boundaries](docs/database-design.md#database-routing)
+
+```go
+connection := sdk.NewClient(httpClient, baseURL)
+blog := connection.Database("blog")
+sns := connection.Database("sns")
+key := sdk.Key{Collection: "users", ID: "001"}
+// These reads address independent documents.
+blogUser, blogErr := blog.Get(ctx, key)
+snsUser, snsErr := sns.Get(ctx, key)
+```
+
 ### Firestore-style field paths
 
 Use `sdk.DocumentMask{"id", "name"}` with `client.Get` to select the top-level `id` and `name` fields. Use `profile.country` for a nested field and `` metadata.`display.name` `` for a key named `display.name` inside `metadata`. Read the document ID from `doc.Key.ID` and the stored `id` field from `doc.Fields["id"]`. [Field path syntax](docs/database-design.md#field-masks)
@@ -56,7 +78,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
+func createAndRenameAccount(ctx context.Context, client *sdk.Database) (sdk.Document, error) {
 	key := sdk.Key{Collection: "accounts", ID: "example"}
 	initial := `{
 		"id": "acct-123",
@@ -93,7 +115,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use matching Flashlight v0.9.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
+Use matching Flashlight v0.10.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
 
 Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
@@ -121,7 +143,7 @@ Flashlight exposes `GET /metrics` on the same private listener as the API. In mT
 | BatchGet key slots | `flashlight_batch_get_keys_total` counts requested, duplicate, found, and missing slots on successful calls. |
 | Query work | `flashlight_query_index_entries_examined_total` counts returned covering rows, `flashlight_query_documents_read_total` counts decode attempts, and `flashlight_query_document_bytes_read_total` counts encoded bytes before projection. |
 | Hitch Apply | `flashlight_storage_commit_duration_seconds` times SDK Apply attempts, and `flashlight_storage_commit_outcomes_total` counts `committed`, `not_applied`, and `unknown` outcomes. Attempts include check-only transactions and can outnumber successful RPCs. |
-| Hitch readiness | `flashlight_hitch_keyspace_ready` reports the last authenticated manifest check, not the HTTP drain flag or health of other shards. |
+| Hitch readiness | `flashlight_hitch_keyspace_ready` reports whether all databases passed their latest authenticated manifest checks, not the HTTP drain flag or health of other shards. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
 
 For `WatchChanges`, each RPC and HTTP observation covers the stream lifetime. A reconnect starts a new observation. Use `flashlight_rpc_in_flight{method="WatchChanges"}` to track active handlers. Measure delivery delay separately.

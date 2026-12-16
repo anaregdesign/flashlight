@@ -85,7 +85,7 @@ func TestCompoundQueryContract(t *testing.T) {
 				{name: "literal dotted path", index: "dotted", equal: []*pb.Scalar{stringOperand("DE")}, want: []string{"a"}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					request := &pb.QueryRequest{Collection: collection, Index: tc.index, EqualPrefix: tc.equal, NextRange: tc.interval, PageSize: 1}
+					request := &pb.QueryRequest{Database: "test", Collection: collection, Index: tc.index, EqualPrefix: tc.equal, NextRange: tc.interval, PageSize: 1}
 					var ids []string
 					for range len(tc.want) + 1 {
 						page := readQuery(t, client, request)
@@ -105,7 +105,7 @@ func TestCompoundQueryContract(t *testing.T) {
 					}
 				})
 			}
-			first := &pb.QueryRequest{Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand("active")}, PageSize: 1}
+			first := &pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand("active")}, PageSize: 1}
 			token := readQuery(t, client, first).GetNextPageToken()
 			if token == "" {
 				t.Fatal("missing Query token")
@@ -114,28 +114,28 @@ func TestCompoundQueryContract(t *testing.T) {
 				query *pb.QueryRequest
 				code  connect.Code
 			}{
-				{&pb.QueryRequest{Collection: collection, Index: "missing", EqualPrefix: first.EqualPrefix}, connect.CodeFailedPrecondition},
-				{&pb.QueryRequest{Collection: collection, Index: "compound"}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "compound", NextRange: &pb.Range{}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(1), Upper: intOperand(0)}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(0), Upper: stringOperand("0")}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(0), Upper: intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{{}}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{stringOperand("0")}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(1), intOperand(2)}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(0)}, NextRange: &pb.Range{Lower: intOperand(1)}}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand(strings.Repeat("x", document.MaxIndexStringBytes+1))}}, connect.CodeResourceExhausted},
-				{&pb.QueryRequest{Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand("done")}, PageToken: token}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "compound", EqualPrefix: first.EqualPrefix, NextRange: &pb.Range{Lower: intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
-				{&pb.QueryRequest{Collection: collection, Index: "compound", EqualPrefix: first.EqualPrefix, PageToken: "@"}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "missing", EqualPrefix: first.EqualPrefix}, connect.CodeFailedPrecondition},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound"}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", NextRange: &pb.Range{}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(1), Upper: intOperand(0)}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(0), Upper: stringOperand("0")}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", NextRange: &pb.Range{Lower: intOperand(0), Upper: intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{{}}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{stringOperand("0")}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(1), intOperand(2)}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(0)}, NextRange: &pb.Range{Lower: intOperand(1)}}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand(strings.Repeat("x", document.MaxIndexStringBytes+1))}}, connect.CodeResourceExhausted},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", EqualPrefix: []*pb.Scalar{stringOperand("done")}, PageToken: token}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", EqualPrefix: first.EqualPrefix, NextRange: &pb.Range{Lower: intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "opened", EqualPrefix: []*pb.Scalar{intOperand(0)}, PageToken: token}, connect.CodeInvalidArgument},
+				{&pb.QueryRequest{Database: "test", Collection: collection, Index: "compound", EqualPrefix: first.EqualPrefix, PageToken: "@"}, connect.CodeInvalidArgument},
 			} {
 				_, err := client.Query(t.Context(), connect.NewRequest(tc.query))
 				requireCode(t, err, tc.code)
 			}
-			_, err := client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Collection: collection, PageToken: token}))
+			_, err := client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: collection, PageToken: token}))
 			requireCode(t, err, connect.CodeInvalidArgument)
-			list, err := client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Collection: collection, PageSize: 1}))
+			list, err := client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: collection, PageSize: 1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestQueryMaximumKeyAndEncodedPageLimit(t *testing.T) {
 	} {
 		t.Run(wire.name, func(t *testing.T) {
 			client := testClient(store, wire.options...)
-			request := &pb.QueryRequest{
+			request := &pb.QueryRequest{Database: "test",
 				Collection: collection, Index: index, PageSize: document.MaxPageSize,
 				EqualPrefix: []*pb.Scalar{stringOperand(term), stringOperand(term), stringOperand(term), stringOperand(term)},
 			}

@@ -49,7 +49,7 @@ func putOrder(id, status, payload string) document.Operation {
 func TestApplyChecksExpandedCountAndWireBudgetBeforeSubmitting(t *testing.T) {
 	t.Run("entry count after index expansion", func(t *testing.T) {
 		space, store := indexedFixture(t, 4)
-		svc := document.NewService(store)
+		svc := document.NewService("test", store)
 		ops := make([]document.Operation, 22)
 		for i := range ops {
 			ops[i] = putOrder(fmt.Sprintf("%02d", i), "open", "")
@@ -84,7 +84,7 @@ func TestApplyChecksExpandedCountAndWireBudgetBeforeSubmitting(t *testing.T) {
 	})
 	t.Run("covering values exceed wire budget before count", func(t *testing.T) {
 		space, store := indexedFixture(t, 1)
-		svc := document.NewService(store)
+		svc := document.NewService("test", store)
 		payload := strings.Repeat("x", 220<<10)
 		ops := make([]document.Operation, 10)
 		for i := range ops {
@@ -151,7 +151,7 @@ func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 	space, writer := indexedFixture(t, 0)
 	writer.now = func() time.Time { return time.Unix(1, 0) }
 	old := []document.Operation{putOrder("a", "old", ""), putOrder("b", "old", "")}
-	before, err := document.NewService(writer).Apply(ctx, old)
+	before, err := document.NewService("test", writer).Apply(ctx, old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 			return nil, err
 		}
 		changed := []document.Operation{putOrder("a", "new", ""), putOrder("b", "new", "")}
-		if stamp, err := document.NewService(writer).Apply(ctx, changed); err != nil || *stamp != *before+1 {
+		if stamp, err := document.NewService("test", writer).Apply(ctx, changed); err != nil || *stamp != *before+1 {
 			t.Fatalf("intervening write: %v, %v", stamp, err)
 		}
 		second, err := space.BatchGetKeys(ctx, keys[1:])
@@ -177,7 +177,7 @@ func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 		{Key: old[0].Key, Kind: document.Check, Precondition: &document.Precondition{Kind: document.UpdateTimeCondition, UpdateTime: *before}},
 		{Key: old[1].Key, Kind: document.Check, Precondition: &document.Precondition{Kind: document.UpdateTimeCondition, UpdateTime: *before + 1}},
 	}
-	if _, err := document.NewService(reader).Apply(ctx, guard); !errors.Is(err, document.ErrConflict) || reads != 2 {
+	if _, err := document.NewService("test", reader).Apply(ctx, guard); !errors.Is(err, document.ErrConflict) || reads != 2 {
 		t.Fatalf("mixed observations accepted or not rechecked: reads=%d, error=%v", reads, err)
 	}
 }
@@ -190,7 +190,7 @@ func TestApplyDoesNotReplayUnknownCommit(t *testing.T) {
 		}
 		return nil, hitch.ErrUnknownCommit
 	}})
-	svc := document.NewService(store)
+	svc := document.NewService("test", store)
 	op := putOrder("order", "open", "committed")
 	before := space.Attempts()
 	stamp, err := svc.Apply(t.Context(), []document.Operation{op})
@@ -207,13 +207,13 @@ func TestClockSurvivesReopenAndRefreshesUnchangedIndex(t *testing.T) {
 	ctx := t.Context()
 	writer.now = func() time.Time { return time.Unix(10, 0) }
 	first := putOrder("one", "open", "old")
-	original, err := document.NewService(writer).Apply(ctx, []document.Operation{first})
+	original, err := document.NewService("test", writer).Apply(ctx, []document.Operation{first})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reopened := openFixture(t, space)
 	reopened.now = func() time.Time { return time.Unix(0, 0) }
-	svc := document.NewService(reopened)
+	svc := document.NewService("test", reopened)
 	patched := putOrder("one", "open", "new")
 	updated, err := svc.Apply(ctx, []document.Operation{patched})
 	if err != nil || *updated != *original+1 {

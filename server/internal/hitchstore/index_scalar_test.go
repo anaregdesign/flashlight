@@ -157,7 +157,7 @@ func TestTypedIndexQueryBoundsAndPagination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := document.NewService(store)
+	service := document.NewService("test", store)
 	var puts []document.Operation
 	for _, fixture := range []struct {
 		id     string

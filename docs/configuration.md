@@ -8,7 +8,8 @@ Provision three seed Stores using the [Hitch v0.16.0 configuration](https://gith
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `FLASHLIGHT_HITCH_KEYSPACE` | Required | Canonical Hitch Keyspace name reserved exclusively for this Flashlight database. It is not an access-control boundary. |
+| `FLASHLIGHT_DATABASES` | Required for Server | Nonempty JSON array of distinct canonical Hitch Keyspace names, e.g. `["blog","sns"]`. All must be initialized. Restart all replicas to change membership. |
+| `FLASHLIGHT_DATABASE` | Required for init, project, manage and rebuild | Canonical Hitch Keyspace name reserved exclusively for this Flashlight database. It is not an access-control boundary. |
 | `FLASHLIGHT_HITCH_SEEDS` | Required | Exactly three comma-separated Catalog seed Stores, each `id=https://host:port` with a distinct positive decimal ID and HTTPS origin. Use no whitespace, credentials, path, query, or fragment. |
 | `FLASHLIGHT_HITCH_CA_FILE` | Required | PEM trust bundle for the Stores' server certificates. |
 | `FLASHLIGHT_HITCH_CERT_FILE` | Required | PEM chain for the outbound Hitch coordinator client certificate (`hitch://coordinator/<name>` URI SAN). |

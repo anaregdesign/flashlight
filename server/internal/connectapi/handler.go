@@ -14,12 +14,26 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-type handler struct {
-	service *document.Service
+// Registry is immutable while serving requests.
+type Registry map[string]*document.Service
+
+func (r Registry) resolve(name string) (*document.Service, error) {
+	if name == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("database required"))
+	}
+	svc, ok := r[name]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("database not registered"))
+	}
+	return svc, nil
 }
 
-func NewHandler(service *document.Service, interceptors ...connect.Interceptor) (string, http.Handler) {
-	return pbconnect.NewDocumentServiceHandler(&handler{service: service},
+type handler struct {
+	services Registry
+}
+
+func NewHandler(services Registry, interceptors ...connect.Interceptor) (string, http.Handler) {
+	return pbconnect.NewDocumentServiceHandler(&handler{services: services},
 		connect.WithReadMaxBytes(MaxMessageBytes),
 		connect.WithSendMaxBytes(MaxMessageBytes),
 		// Replace the bundled codec so the server advertises gzip once.
@@ -41,11 +55,15 @@ func newDocumentGzipWriter() connect.Compressor {
 }
 
 func (h *handler) Get(ctx context.Context, req *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	mask, err := readMask(req.Msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	doc, err := h.service.Get(ctx, fromKey(req.Msg.GetKey()))
+	doc, err := service.Get(ctx, fromKey(req.Msg.GetKey()))
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -53,13 +71,17 @@ func (h *handler) Get(ctx context.Context, req *connect.Request[pb.GetRequest]) 
 }
 
 func (h *handler) List(ctx context.Context, req *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	msg := req.Msg
 	mask, err := readMask(msg.GetMask())
 	if err != nil {
 		return nil, rpcError(err)
 	}
 	budget := responsePageBudget(mask, usesProtoJSON(req.Header()))
-	page, err := h.service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize(), budget)
+	page, err := service.List(ctx, msg.GetCollection(), msg.GetPageToken(), msg.GetPageSize(), budget)
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -71,6 +93,10 @@ func (h *handler) List(ctx context.Context, req *connect.Request[pb.ListRequest]
 }
 
 func (h *handler) Apply(ctx context.Context, req *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	if hasUnknownFields(req.Msg.ProtoReflect()) {
 		return nil, rpcError(document.ErrInvalidArgument)
 	}
@@ -87,7 +113,7 @@ func (h *handler) Apply(ctx context.Context, req *connect.Request[pb.ApplyReques
 		operations[i] = op
 	}
 
-	updateTime, err := h.service.Apply(ctx, operations)
+	updateTime, err := service.Apply(ctx, operations)
 	if err != nil {
 		return nil, rpcError(err)
 	}

@@ -36,7 +36,7 @@ func projectionFixture(t *testing.T, extra ...document.IndexDefinition) (*hitcht
 
 func projectionWrite(t *testing.T, s *Store, ops ...document.Operation) {
 	t.Helper()
-	if _, err := document.NewService(s).Apply(t.Context(), ops); err != nil {
+	if _, err := document.NewService("test", s).Apply(t.Context(), ops); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -64,7 +64,7 @@ func checkProjection(t *testing.T, s *Store, status string, want int) []*documen
 		t.Fatalf("count %q = %d, %v, want %d", status, n, err, want)
 	}
 	q.AllowEventual = true
-	page, err := document.NewService(s).Query(t.Context(), q, nil)
+	page, err := document.NewService("test", s).Query(t.Context(), q, nil)
 	if err != nil || len(page.Documents) != want {
 		t.Fatalf("covering rows %q = %v, %v, want %d", status, page.Documents, err, want)
 	}
@@ -76,7 +76,7 @@ func TestProjectionReplacesImagesAndCountsCompleteTuples(t *testing.T) {
 	ctx := t.Context()
 	a := putOrder("a", "open", "first")
 	projectionWrite(t, s, a)
-	if _, err := document.NewService(s).Query(ctx, tupleQuery("status", "open"), nil); !errors.Is(err, document.ErrIndexNotReady) {
+	if _, err := document.NewService("test", s).Query(ctx, tupleQuery("status", "open"), nil); !errors.Is(err, document.ErrIndexNotReady) {
 		t.Fatalf("implicit eventual read: %v", err)
 	}
 	checkProjection(t, s, "open", 0)

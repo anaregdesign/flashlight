@@ -22,7 +22,8 @@ The Store policy is static. Do not change it in place or during restore. Keep th
 With the [Hitch connection variables](configuration.md#hitch-connection) set, run the initializer once on an empty Keyspace. The feed and index catalog are immutable. The example adds one asynchronous index and a materialized count per status.
 
 ```sh
-export FLASHLIGHT_HITCH_KEYSPACE=flashlight
+export FLASHLIGHT_DATABASE=flashlight
+export FLASHLIGHT_DATABASES='["flashlight"]'
 FLASHLIGHT_CHANGES='{"topic":"changes","partitions":1,"collections":["tickets"]}' \
 FLASHLIGHT_INDEXES='[{"collection":"tickets","name":"by_status","fields":[{"path":["status"],"type":"string"}],"async":true,"count":true}]' \
 flashlight-init
@@ -59,7 +60,7 @@ Watch each partition separately. Hitch maps the encoded primary key by the first
 [Flashlight #90](https://github.com/anaregdesign/flashlight/issues/90) uses a server stream for `WatchChanges` and a separate unary `AckChanges`. The [Go SDK](../sdk/changes.go) can handle the ACK for you. Run one watch per partition with a unique consumer name per worker. This example uses partition zero.
 
 ```go
-func consume(ctx context.Context, client *sdk.Client, requireOrigin bool,
+func consume(ctx context.Context, client *sdk.Database, requireOrigin bool,
 	handle func(context.Context, sdk.Change) error) error {
 	return client.Watch(ctx, sdk.Subscription{
 		Partition: 0, Consumer: "tickets-audit-0", RequireOrigin: requireOrigin,
@@ -74,7 +75,7 @@ Return success only after recording the effect durably with its event ID or comp
 Use `client.WatchChanges` for explicit control. It validates local arguments and returns a `*sdk.ChangeStream`. The first `Receive` opens the RPC. Read from one goroutine and call `Close` to interrupt a blocked receive or reconnect. The following example accepts a function that durably processes a batch. It uses `context`, `fmt`, `time` and the Flashlight `sdk`. With manual ACKs, set your own deadline.
 
 ```go
-func consumeBatches(ctx context.Context, client *sdk.Client, sub sdk.Subscription,
+func consumeBatches(ctx context.Context, client *sdk.Database, sub sdk.Subscription,
 	process func(context.Context, []sdk.Change) error) error {
 	stream, err := client.WatchChanges(ctx, sub)
 	if err != nil {
@@ -126,7 +127,7 @@ The projection worker uses the Hitch SDK stream directly. It closes a failed sub
 Use `AllowEventual: true` (Connect JSON `allowEventual`) on every asynchronous Query. Otherwise the Server returns `FAILED_PRECONDITION`. Count explicitly requests an eventually consistent counter for one complete typed tuple, in declared order, on an index with `count: true`. It has no range, page or field mask. An absent counter means zero. For the example above, use the [same imports as the service client](service-client-release.md#query-and-apply-update-time-checks).
 
 ```go
-func openTickets(ctx context.Context, client *sdk.Client) (sdk.Page, uint64, error) {
+func openTickets(ctx context.Context, client *sdk.Database) (sdk.Page, uint64, error) {
 	tuple := []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "open"}}}
 	page, err := client.Query(ctx, sdk.Query{
 		Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true,

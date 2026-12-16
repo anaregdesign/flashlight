@@ -47,7 +47,7 @@ var _ document.Store = (*Store)(nil)
 
 type Observer interface {
 	ObserveHitchCommit(time.Duration, string)
-	ObserveHitchReady(bool)
+	ObserveHitchReady(string, bool)
 	ObserveQueryWork(entries, documents, bytes int)
 }
 
@@ -148,7 +148,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		s.messages = hitchMessages{keyspace}
 	}
 	if observer != nil {
-		observer.ObserveHitchReady(true)
+		observer.ObserveHitchReady(space.Name(), true)
 	}
 	return s, nil
 }
@@ -181,7 +181,7 @@ func (s *Store) WatchHealth(parent context.Context) func() {
 			bad := err != nil
 			if s.unready.Swap(bad) != bad {
 				if s.observer != nil {
-					s.observer.ObserveHitchReady(!bad)
+					s.observer.ObserveHitchReady(s.space.Name(), !bad)
 				}
 				if bad {
 					slog.Warn("Hitch keyspace is unavailable", "error", err)

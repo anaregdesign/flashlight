@@ -28,7 +28,7 @@ const (
 // fresh reads. The callback must tolerate repeated calls and should avoid
 // external side effects. A successful commit returns the shared update time,
 // or nil when the transaction contains no Put.
-func (c *Client) RunTransaction(
+func (c *Database) RunTransaction(
 	ctx context.Context,
 	keys []Key,
 	write func(context.Context, []BatchGetResult) ([]Operation, error),

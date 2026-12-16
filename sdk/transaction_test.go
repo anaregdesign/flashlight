@@ -38,7 +38,7 @@ func TestRunTransactionRereadsAndGuardsEveryKey(t *testing.T) {
 		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 			attempt := applies.Add(1)
 			guard := wireUpdatedAt(testTime(int(attempt)))
-			want := &pb.ApplyRequest{Batch: []*pb.Operation{
+			want := &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{
 				{Key: wireKey(keys[1]), CurrentDocument: wireExists(false), Change: &pb.Operation_Put{Put: &pb.Put{Body: body}}},
 				{Key: wireKey(keys[4]), CurrentDocument: guard, Change: &pb.Operation_Delete{Delete: &pb.Delete{}}},
 				{Key: wireKey(keys[0]), CurrentDocument: guard, Change: &pb.Operation_Put{Put: &pb.Put{
@@ -157,7 +157,7 @@ func TestRunTransactionValidatesReadOnlyObservations(t *testing.T) {
 		},
 		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 			attempt := int(applies.Add(1))
-			want := &pb.ApplyRequest{Batch: []*pb.Operation{{
+			want := &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{{
 				Key: wireKey(key), CurrentDocument: wireUpdatedAt(testTime(attempt)),
 				Change: &pb.Operation_Check{Check: &pb.Check{}},
 			}}}
@@ -192,7 +192,7 @@ func TestRunTransactionDeleteReturnsNoUpdateTime(t *testing.T) {
 		},
 		write: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
 			applies.Add(1)
-			want := &pb.ApplyRequest{Batch: []*pb.Operation{{
+			want := &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{{
 				Key:             wireKey(key),
 				CurrentDocument: wireUpdatedAt(testTime(1)),
 				Change:          &pb.Operation_Delete{Delete: &pb.Delete{}},
@@ -278,7 +278,7 @@ func TestRunTransactionDoesNotRetryLostCommitResponse(t *testing.T) {
 		}
 		res.Body.Close()
 		return nil, errors.New("lost response")
-	})}, server.URL)
+	})}, server.URL).Database("test")
 	_, err := client.RunTransaction(t.Context(), []sdk.Key{key}, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error) {
 		return []sdk.Operation{sdk.DeleteOperation(key, nil)}, nil
 	})
@@ -370,8 +370,8 @@ func newTransactionTestServer(t *testing.T, implementation transactionTestServer
 	return server
 }
 
-func newTransactionTestClient(t *testing.T, implementation transactionTestServer, options ...connect.ClientOption) *sdk.Client {
+func newTransactionTestClient(t *testing.T, implementation transactionTestServer, options ...connect.ClientOption) *sdk.Database {
 	t.Helper()
 	server := newTransactionTestServer(t, implementation)
-	return sdk.NewClient(server.Client(), server.URL, options...)
+	return sdk.NewClient(server.Client(), server.URL, options...).Database("test")
 }

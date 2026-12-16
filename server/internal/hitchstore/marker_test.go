@@ -26,7 +26,7 @@ func TestDeleteRecreateAcrossRollback(t *testing.T) {
 	}
 	reopened := openFixture(t, space)
 	reopened.now = func() time.Time { return time.UnixMicro(-200) }
-	svc := document.NewService(reopened)
+	svc := document.NewService("test", reopened)
 	op.Precondition = &document.Precondition{Kind: document.ExistsCondition}
 	op.UpdateMask = &document.FieldMask{}
 	stamp, err := svc.Apply(ctx, []document.Operation{op})
@@ -46,7 +46,7 @@ func TestDeleteRecreateAcrossRollback(t *testing.T) {
 func TestListResumesAfterConsumedRows(t *testing.T) {
 	_, store := indexedFixture(t, 0)
 	ctx := t.Context()
-	svc := document.NewService(store)
+	svc := document.NewService("test", store)
 	var puts, deletes []document.Operation
 	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
 		op := putOrder(id, "open", "")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -34,6 +35,8 @@ type Metrics struct {
 	commitDuration prometheus.Histogram
 	commitOutcomes *prometheus.CounterVec
 	hitchReady     prometheus.Gauge
+	healthMu       sync.Mutex
+	unavailable    map[string]bool
 	admission      *prometheus.CounterVec
 	query          queryMetrics
 }
@@ -80,7 +83,7 @@ func New() *Metrics {
 		}, []string{"outcome"}),
 		hitchReady: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "flashlight_hitch_keyspace_ready",
-			Help: "Whether the last authenticated read of the Hitch keyspace manifest succeeded.",
+			Help: "Whether all registered Hitch keyspaces passed their latest manifest check.",
 		}),
 		admission: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_rpc_admission_rejections_total",
@@ -180,8 +183,18 @@ func (m *Metrics) ObserveHitchCommit(duration time.Duration, outcome string) {
 	m.commitOutcomes.WithLabelValues(outcome).Inc()
 }
 
-func (m *Metrics) ObserveHitchReady(ready bool) {
+func (m *Metrics) ObserveHitchReady(name string, ready bool) {
+	m.healthMu.Lock()
+	defer m.healthMu.Unlock()
+	if m.unavailable == nil {
+		m.unavailable = make(map[string]bool)
+	}
 	if ready {
+		delete(m.unavailable, name)
+	} else {
+		m.unavailable[name] = true
+	}
+	if len(m.unavailable) == 0 {
 		m.hitchReady.Set(1)
 	} else {
 		m.hitchReady.Set(0)

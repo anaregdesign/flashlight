@@ -9,6 +9,10 @@ import (
 )
 
 func (h *handler) Query(ctx context.Context, request *connect.Request[pb.QueryRequest]) (*connect.Response[pb.QueryResponse], error) {
+	service, resolveErr := h.services.resolve(request.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	query, err := fromQuery(request.Msg)
 	if err != nil {
 		return nil, rpcError(err)
@@ -18,7 +22,7 @@ func (h *handler) Query(ctx context.Context, request *connect.Request[pb.QueryRe
 		return nil, rpcError(err)
 	}
 	budget := responsePageBudget(mask, usesProtoJSON(request.Header()))
-	page, err := h.service.Query(ctx, query, budget)
+	page, err := service.Query(ctx, query, budget)
 	if err != nil {
 		return nil, rpcError(err)
 	}

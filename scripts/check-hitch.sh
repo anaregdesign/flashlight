@@ -51,7 +51,7 @@ feed='{"topic":"changes","partitions":1,"collections":["tickets","notes"]}'
 management_job() {
     docker run --rm --network "$fixture_name" --entrypoint /usr/local/bin/flashlight-manage \
         --mount "type=bind,source=$fixture_dir/operator,target=/operator,readonly" \
-        --env FLASHLIGHT_HITCH_KEYSPACE="$fixture_keyspace" --env FLASHLIGHT_HITCH_SEEDS="$fixture_seeds" \
+        --env FLASHLIGHT_DATABASE="$fixture_keyspace" --env FLASHLIGHT_HITCH_SEEDS="$fixture_seeds" \
         --env FLASHLIGHT_HITCH_CA_FILE=/operator/ca.pem --env FLASHLIGHT_HITCH_OPERATOR_CERT_FILE=/operator/cert.pem \
         --env FLASHLIGHT_HITCH_OPERATOR_KEY_FILE=/operator/key.pem --env FLASHLIGHT_CHANGES="$feed" \
         "$@" "$fixture_image"
@@ -67,9 +67,10 @@ fixture_init '[
   {"collection":"orders","name":"status_4","fields":[{"path":["status"],"type":"string"}]},
   {"collection":"tickets","name":"by_status","async":true,"count":true,"fields":[{"path":["status"],"type":"string"}]}
 ]' --env FLASHLIGHT_CHANGES="$feed" > "$fixture_dir/init.log" 2>&1
+fixture_keyspace=secondary fixture_init '[]'
 groups_json='[{"uri":"spiffe://flashlight-fixture/document","group":"external"}]'
-fixture_start_server server --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
-fixture_start_server peer --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
+fixture_start_server server --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
+fixture_start_server peer --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
 
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 export FLASHLIGHT_TEST_PEER_URL="https://$(docker port "$fixture_name-peer" 8080/tcp)"
