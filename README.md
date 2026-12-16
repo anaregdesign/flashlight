@@ -1,6 +1,6 @@
 # Flashlight
 
-Flashlight is a document database for server applications. It serves typed Protobuf documents over ConnectRPC and uses the public Hitch Go SDK as its only persistent data plane. Hitch Stores own the database files; the Flashlight Server needs no local data volume.
+Flashlight is a document database for server applications. One endpoint can serve multiple databases. Each database groups collections in a dedicated Hitch Keyspace. All Document clients share access to every registered database. It serves typed Protobuf documents over ConnectRPC and uses the public Hitch Go SDK as its only persistent data plane. Hitch Stores own the database files; the Flashlight Server needs no local data volume.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
@@ -16,9 +16,11 @@ The script builds Flashlight, creates a private three-Store Hitch cluster, initi
 
 ## Kubernetes with Helm
 
-The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Chart 0.1.0 pins Server v0.9.0 and uses its single-Keyspace contract. Use the [v0.10.0 service setup](docs/service-client-release.md) for multiple databases. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
 
 ## API
+
+Every request requires a top-level `database` field. For example, Get accepts `{"database":"blog","key":{"collection":"users","id":"001"}}`. Select one database per operation, including batches and transactions. Missing names return `INVALID_ARGUMENT` and unregistered names return `NOT_FOUND`.
 
 | RPC | Behavior |
 | --- | --- |
@@ -124,6 +126,8 @@ Projection workers [process independent keys concurrently](docs/projection-pipel
 A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
 
 ## Administration
+
+For v0.10.0 replace `FLASHLIGHT_HITCH_KEYSPACE` with `FLASHLIGHT_DATABASES` (Server JSON array) or `FLASHLIGHT_DATABASE` (one name for each initializer, manager, projection or rebuild process). Replace direct SDK client operations with calls on `connection.Database(name)`. Change every replica and client together. Never rerun the initializer on a populated Keyspace.
 
 Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
 

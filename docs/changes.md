@@ -2,6 +2,8 @@
 
 [Flashlight #87](https://github.com/anaregdesign/flashlight/issues/87) adds an optional feed for selected collections. Use it to wake an external consumer, move secondary index maintenance off the primary write path, or both. Leave `FLASHLIGHT_CHANGES` unset and omit `async` and `count` for ordinary synchronous indexes. Keep synchronous indexes when a successful write must be immediately visible to a subsequent Query.
 
+The Go examples use `client := connection.Database("flashlight")`. Use the same database handle for WatchChanges and AckChanges. Each database has its own manifest and optional feed. The endpoint shares mTLS identities and Group bindings across databases.
+
 ## Provision the feed
 
 Choose the Topic, partition count, retention limits and bootstrap Groups **before** bootstrapping Hitch. Use [flashlight-manage](managed.md) to add external Groups and assign workers. Reserve the Topic for Flashlight publications from this Keyspace. Do not enable raw CDC or add other publishers. A Group receives notices for every enrolled collection unless scoped to a single collection by a publication selector. A Group shares one durable position per partition across its consumers. Use separate Groups for independent applications.
