@@ -36,7 +36,9 @@ cleanup() {
     if (( status != 0 )) && [[ -s "$KUBECONFIG" ]]; then
         kube get pods,pvc,jobs -o wide >&2 || true
         kube get events --sort-by=.lastTimestamp | tail -30 >&2 || true
-        kube logs "job/$release-init" --all-containers --tail=30 --pod-running-timeout=2s >&2 || true
+        for i in 0 1; do
+            kube logs "job/$release-init-$i" --all-containers --tail=30 --pod-running-timeout=2s >&2 || true
+        done
         kube logs -l app.kubernetes.io/component=store --prefix --tail=10 >&2 || true
         kube logs "deployment/$release" --tail=30 >&2 || true
     fi
@@ -68,10 +70,13 @@ for role in store-1 store-2 store-3 coordinator server probe; do
     kube create secret generic "$release-$role-tls" --from-file="$work/pki/$role"
 done
 flags=(--kube-context "kind-$cluster" --namespace "$namespace" --wait --wait-for-jobs --timeout 6m
+    --set-json 'databases=[{"name":"east"},{"name":"west"}]'
     --set-string 'server.documentClientURIs[0]=spiffe://flashlight.test/document'
     --set-string server.probeClientURI=spiffe://flashlight.test/probe)
 helm install "$release" "${chart[0]}" "${flags[@]}"
-kube get "job/$release-init" -o json | jq -e '.status.succeeded == 1'
+for i in 0 1; do
+    kube get "job/$release-init-$i" -o json | jq -e '.status.succeeded == 1'
+done
 
 start_forward() {
     : >"$work/forward.log"
@@ -97,23 +102,44 @@ rpc() {
         --data "$payload" "$@" "https://127.0.0.1:$port/flashlight.v1.DocumentService/$method"
 }
 
+create_book() {
+    local payload
+    payload=$(jq -cn --arg database "$1" --arg title "$2" '{
+        database: $database,
+        batch: [{
+            key: {collection: "books", id: "one"},
+            put: {body: {fields: {title: {stringValue: $title}}}},
+            currentDocument: {exists: false}
+        }]
+    }') || return 1
+    rpc document Apply "$payload" | jq -er '.updateTime'
+}
+
+east_get='{"database":"east","key":{"collection":"books","id":"one"}}'
+west_get='{"database":"west","key":{"collection":"books","id":"one"}}'
+check_book() {
+    rpc document Get "$1" | jq -e --arg update "$2" --arg title "$3" \
+        '.document | .updateTime == $update and .fields.title.stringValue == $title'
+}
+
 read_back() {
     start_forward
-    rpc document Get "$get" |
-        jq -e --arg update "$update" '.document | .updateTime == $update and .fields.title.stringValue == "Flashlight"'
+    check_book "$east_get" "$east_update" "East Library"
+    check_book "$west_get" "$west_update" "West Library"
     stop_forward
 }
 
-get='{"key":{"collection":"books","id":"one"}}'
 start_forward
-update=$(rpc document Apply '{"batch":[{"key":{"collection":"books","id":"one"},"put":{"body":{"fields":{"title":{"stringValue":"Flashlight"}}}},"currentDocument":{"exists":false}}]}' |
-    jq -er '.updateTime')
-status=$(rpc probe Get "$get" --no-fail --output /dev/null --write-out '%{http_code}')
+# Both create-only requests target books/one on the same endpoint.
+east_update=$(create_book east "East Library")
+west_update=$(create_book west "West Library")
+status=$(rpc probe Get "$east_get" --no-fail --output /dev/null --write-out '%{http_code}')
 if [[ "$status" != 403 ]]; then
     echo "Expected Document access denial for the probe, got HTTP $status" >&2
     exit 1
 fi
 stop_forward
+read_back
 
 helm upgrade "$release" "${chart[0]}" "${flags[@]}" --set server.replicas=2
 kube get "deployment/$release" -o json | jq -e '.status.readyReplicas == 2'

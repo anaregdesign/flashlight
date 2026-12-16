@@ -25,6 +25,7 @@ On creation, the two timestamps are equal. An update preserves `create_time` and
 
 | Limit | Initial value |
 | --- | --- |
+| Database name | 1 to 64 ASCII bytes matching `^[0-9A-Za-z][0-9A-Za-z._/-]{0,63}$` |
 | Collection name | 1 to 64 bytes |
 | Document ID | 1 to 256 bytes |
 | Document fields | 256 KiB encoded as a Protobuf MapValue, with at most 32 levels of containers |

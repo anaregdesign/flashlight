@@ -1,6 +1,8 @@
 # Flashlight
 
-Flashlight is a document database for server applications. One endpoint can serve multiple databases. Each database groups collections in a dedicated Hitch Keyspace. All Document clients share access to every registered database. It serves typed Protobuf documents over ConnectRPC and uses the public Hitch Go SDK as its only persistent data plane. Hitch Stores own the database files; the Flashlight Server needs no local data volume.
+Flashlight is a document database for server applications. One endpoint serves multiple databases over ConnectRPC. Each database groups collections in a dedicated Hitch Keyspace. All authorized Document clients can access all registered databases.
+
+Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. Hitch Stores own the database files. Flashlight Servers need no local data volume.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
@@ -12,11 +14,11 @@ From a source checkout with Go, Docker, Bash, curl, and OpenSSL 1.1.1 or later, 
 scripts/check-hitch.sh
 ```
 
-The script builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces and checks database isolation, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces, checks database isolation and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
 ## Kubernetes with Helm
 
-The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Chart 0.1.0 pins Server v0.9.0 and uses its single-Keyspace contract. Use the [v0.10.0 service setup](docs/service-client-release.md) for multiple databases. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service and three persistent Hitch Stores on separate nodes. Set `databases` in Helm values. On a fresh install, each database gets its own initialization Job and index definitions. All authorized Document clients share access to the entire list. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
 
 ## API
 
@@ -127,11 +129,11 @@ A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can
 
 ## Administration
 
-For v0.10.0 replace `FLASHLIGHT_HITCH_KEYSPACE` with `FLASHLIGHT_DATABASES` (Server JSON array) or `FLASHLIGHT_DATABASE` (one name for each initializer, manager, projection or rebuild process). Replace direct SDK client operations with calls on `connection.Database(name)`. Change every replica and client together. Never rerun the initializer on a populated Keyspace.
+Set `FLASHLIGHT_DATABASES` on each Server to the same nonempty JSON array of distinct database names. Set `FLASHLIGHT_DATABASE` to one name for each initializer, manager, projection or rebuild process. All registered manifests must be valid for startup and readiness. Never rerun initialization on a populated Keyspace.
 
-Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
+Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Preserve the source when [transferring data](docs/admin.md#replace-an-older-format).
 
-`/readyz` combines the latest authenticated Hitch manifest check and drain state. It does not verify all shards or projection progress. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
+`/readyz` requires successful manifest checks for all registered databases and a Server accepting traffic. It does not verify all shards or projection progress. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
 
 ## Prometheus metrics
 

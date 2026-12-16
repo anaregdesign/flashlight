@@ -4,7 +4,7 @@
 
 ## Bootstrap and provision
 
-Reserve the Topic for explicit Flashlight publications. On every Store of a **new** cluster, use identical bootstrap settings. This example grants the `server` coordinator permission to publish and protects the `projector` coordinator's Group from offset zero. The Topic also offers replay up to one hour or 1 MiB per partition, whichever expires first.
+Run a separate manager and worker pool per database. In this example set `FLASHLIGHT_DATABASE=flashlight` on the manager, initializer and workers. Register that name in the Server’s `FLASHLIGHT_DATABASES` array. Reserve the Topic for explicit Flashlight publications. On every Store of a **new** cluster, use identical bootstrap settings. This example grants the `server` coordinator permission to publish and protects the `projector` coordinator's Group from offset zero. The Topic also offers replay up to one hour or 1 MiB per partition, whichever expires first.
 
 ```sh
 export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":4,"publishers":["server"],"groups":{"flashlight-projections":["projector"]},"protected_groups":["flashlight-projections"],"retention_bytes":1048576,"retention_millis":3600000}]'
@@ -60,14 +60,16 @@ rules:
 name: controller
 command: ["/usr/local/bin/flashlight-manage"]
 env:
+  - {name: FLASHLIGHT_DATABASE, value: flashlight}
   - {name: FLASHLIGHT_CHANGES, value: '{"topic":"changes","partitions":4,"collections":["tickets","users"]}'}
   - {name: FLASHLIGHT_PROJECTION_PRINCIPAL, value: projector}
-  - {name: FLASHLIGHT_PROJECTION_SELECTOR, value: "app=flashlight-project,cluster=primary"}
+  - {name: FLASHLIGHT_PROJECTION_SELECTOR, value: "app=flashlight-project,cluster=primary,database=flashlight"}
 ---
-# Worker container. Put both labels above on the Pod template.
+# Worker container. Put all three labels above on the Pod template.
 name: worker
 command: ["/usr/local/bin/flashlight-project"]
 env:
+  - {name: FLASHLIGHT_DATABASE, value: flashlight}
   - {name: FLASHLIGHT_PROJECTION_PRINCIPAL, value: projector}
   - name: FLASHLIGHT_PROJECTION_CONSUMER
     valueFrom:
@@ -75,7 +77,7 @@ env:
         fieldPath: metadata.uid
 ```
 
-The controller reads the projected namespace, CA and rotating token from the standard ServiceAccount volume. It lists Pods over HTTPS at `kubernetes.default.svc` and includes only Running, Ready, nonterminating Pods. Keep the selector specific to one deployment and cluster. The list must fit 256 selected Pods including terminating Pods and 8 MiB. A failed, truncated or paginated response leaves assignments untouched. A successful empty observation parks every partition. Ensure worker readiness can succeed before the first assignment.
+The controller reads the projected namespace, CA and rotating token from the standard ServiceAccount volume. It lists Pods over HTTPS at `kubernetes.default.svc` and includes only Running, Ready, nonterminating Pods. Keep the selector specific to one worker pool, database and cluster. The list must fit 256 selected Pods including terminating Pods and 8 MiB. A failed, truncated or paginated response leaves assignments untouched. A successful empty observation parks every partition. Ensure worker readiness can succeed before the first assignment.
 
 ## Recovery and verification
 

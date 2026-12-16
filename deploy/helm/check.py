@@ -33,10 +33,15 @@ def env(container):
 
 def check(chart):
     indexes = [{"collection": "books", "name": "author",
-                "fields": [{"path": ["", "$(FLASHLIGHT_HITCH_KEYSPACE)"], "type": "string"}]}]
-    items = manifests(chart, "--set-json", "indexes=" + json.dumps(indexes),
+                "fields": [{"path": ["", "$(FLASHLIGHT_DATABASE)"], "type": "string"}]}]
+    # Index limits apply per collection, so a database can have more than eight.
+    indexes.extend({"collection": "members", "name": f"field{i}",
+                    "fields": [{"path": [f"field{i}"], "type": "string"}]} for i in range(8))
+    databases = [{"name": "east", "indexes": indexes}, {"name": "west"}]
+    database_flags = ("--set-json", "databases=" + json.dumps(databases))
+    items = manifests(chart, *database_flags,
                       "--set", "store.storageClass=disks,clusterDomain=example.org")
-    assert len(items) == 8
+    assert len(items) == 9
     assert items["Service", "books"]["type"] == "ClusterIP"
     peer = items["Service", "books-peer"]
     assert peer["clusterIP"] == "None" and peer["publishNotReadyAddresses"]
@@ -59,7 +64,7 @@ def check(chart):
         assert store_env["HITCH_STORE_ID"] == str(i)
         assert store_env["HITCH_STORE_SEEDS"] == seeds
 
-    job = items["Job", "books-init"]
+    job = items["Job", "books-init-0"]
     assert job["backoffLimit"] == 0 and job["template"]["spec"]["restartPolicy"] == "Never"
     assert job["podFailurePolicy"]["rules"] == [
         {"action": "Ignore", "onExitCodes": {
@@ -67,14 +72,25 @@ def check(chart):
     assert job["template"]["spec"]["initContainers"][0]["args"][-3:] == hosts
     init = job["template"]["spec"]["containers"][0]
     # Kubelet expands environment references even inside serialized JSON.
+    assert "$$(FLASHLIGHT_DATABASE)" in env(init)["FLASHLIGHT_INDEXES"]
     assert json.loads(env(init)["FLASHLIGHT_INDEXES"].replace("$$", "$")) == indexes
     server = items["Deployment", "books"]["template"]["spec"]["containers"][0]
+    assert json.loads(env(server)["FLASHLIGHT_DATABASES"]) == ["east", "west"]
+    assert env(init)["FLASHLIGHT_DATABASE"] == "east"
+    second = items["Job", "books-init-1"]["template"]["spec"]["containers"][0]
+    assert env(second)["FLASHLIGHT_DATABASE"] == "west"
+    assert json.loads(env(second)["FLASHLIGHT_INDEXES"]) == []
+    for invalid in [[], [{"name": "x"}, {"name": "x"}], [{"name": " "}]]:
+        assert render(chart, "--set-json", "databases=" + json.dumps(invalid)).returncode != 0
     assert server["image"] == init["image"]
     assert env(init)["FLASHLIGHT_HITCH_SEEDS"] == env(server)["FLASHLIGHT_HITCH_SEEDS"] == seeds
     assert server["readinessProbe"]["exec"]["command"] == ["/usr/local/bin/flashlight-probe"]
 
     for flags in [("--is-upgrade",), ("--set", "initialize=false")]:
-        assert ("Job", "books-init") not in manifests(chart, *flags)
+        existing = manifests(chart, *database_flags, *flags)
+        assert not any(kind == "Job" for kind, _ in existing)
+        container = existing["Deployment", "books"]["template"]["spec"]["containers"][0]
+        assert json.loads(env(container)["FLASHLIGHT_DATABASES"]) == ["east", "west"]
     for invalid in ["server.replicas=0", "store.replicas=1", "store.image=store:latest",
                     "server.documentClientURIs=[]", "clusterDomain=bad..name",
                     "server.probeClientURI=spiffe://flashlight.test/document"]:

@@ -1,14 +1,15 @@
 clusterDomain: cluster.local
-keyspace: flashlight
+databases:
+  - name: flashlight
+    indexes: []
 
-# Only for a new, empty Keyspace. Set to false for an existing database.
+# Run one Job per database only on first install with all Keyspaces empty.
+# Set to false when all databases have already been initialized.
 initialize: true
-# Synchronous indexes fixed when the manifest is created.
-indexes: []
 
 server:
-  # Flashlight v0.9.0
-  image: ghcr.io/anaregdesign/flashlight@sha256:b146ec81ecbe5113cb1f2a5a52713c3d3fd773b53488aaf46e355da4c98749eb
+  # Flashlight v0.10.0
+  image: ghcr.io/anaregdesign/flashlight@sha256:36031ed0f22cf2f5dcfa116a11ce623082dc2517bf29b3be6d1b424399b5af1b
   replicas: 1
   # Replace the test identities with the URI SANs issued by your private CA.
   documentClientURIs: [spiffe://flashlight.test/document]
