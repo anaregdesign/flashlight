@@ -12,7 +12,7 @@ From a source checkout with Go, Docker, Bash, curl, and OpenSSL 1.1.1 or later, 
 scripts/check-hitch.sh
 ```
 
-The script builds Flashlight, creates a private three-Store Hitch cluster, initializes one Keyspace, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces and checks database isolation, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
 ## Kubernetes with Helm
 
@@ -113,7 +113,7 @@ Enroll collections at initialization. The fixture uses a protected Hitch Topic t
 
 Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
 
-Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
+Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of databases. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
 Use matching Flashlight v0.10.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
 

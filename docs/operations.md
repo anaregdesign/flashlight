@@ -1,12 +1,12 @@
 # Operations
 
-Flashlight serves one initialized Hitch Keyspace. It has no local database volume. Keep the Store topology, advertised origins, coordinator credential, Flashlight release, initializer index catalog, optional feed and Hitch messaging policy in deployment configuration. Reserve the Keyspace for Flashlight; share neither the namespace with raw KV writers nor the coordinator credential with application callers.
+Flashlight serves one initialized Hitch Keyspace per registered database. Use the same `FLASHLIGHT_DATABASES` list on every replica. A failed manifest check for any database affects readiness for the entire endpoint. It has no local database volume. Keep the Store topology, advertised origins, coordinator credential, Flashlight release, initializer index catalog, optional feed and Hitch messaging policy in deployment configuration. Reserve the Keyspace for Flashlight; share neither the namespace with raw KV writers nor the coordinator credential with application callers.
 
 ## Startup and supervised recovery
 
 - Provision the Hitch cluster and [configure its connection](configuration.md#hitch-connection). Run `flashlight-init` for a new, unused Keyspace only. Start the Server with mTLS and authenticate probes with a separate [probe identity](mutual-tls.md).
 - For [change delivery](changes.md), provision matching Store policy before bootstrap. Supervise a projection worker per partition for asynchronous indexes. With timed retention, start consumers before admitting writes. Use `RequireOrigin` when starting a new Group that needs offset zero. Without it a first subscription can begin at the oldest retained offset after expiry. For protection through extended outages use `retain_until_ack`.
-- The Server validates the manifest before binding. An absent, invalid, or inaccessible manifest prevents startup. Configure a supervisor with restart backoff; for repeat failures, inspect the target Keyspace, seed origins, credentials, and Store logs. Do not rerun initialization or switch to an empty database as a recovery shortcut.
+- The Server validates every manifest before binding. An absent, invalid, or inaccessible manifest prevents startup. Configure a supervisor with restart backoff; for repeat failures, inspect the target Keyspace, seed origins, credentials, and Store logs. Do not rerun initialization or switch to an empty database as a recovery shortcut.
 - `/readyz` returns 204 while the last authenticated manifest check succeeded and the Server is accepting requests, otherwise 503. The check runs about every two seconds with a two-second deadline. This check excludes consumer lag and individual shard health. It does not block Document RPCs on its own. `/livez` reports process liveness independently. Use a known point read and indexed query, routed to representative shards, when diagnosing partial availability.
 - A transient Hitch outage can make a running Server unready without terminating it. On shutdown it first reports unready and rejects new Document work, then drains admitted requests for up to `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. Keep the orchestrator's stop grace longer than that. Shut down Flashlight before removing Store access during a planned stop.
 
@@ -14,7 +14,7 @@ Bound caller concurrency and deadlines against the [HTTP settings](configuration
 
 ## Running multiple replicas
 
-Point all replicas at the same initialized Keyspace and configure readiness checks before routing traffic. Session affinity is unnecessary. Keep change Group bindings and the outbound coordinator identity consistent across replicas. Each Server reads the records for every Apply attempt from Hitch and keeps no document bodies or revisions between requests. Local key claims coordinate only in-flight operations on that Server. Hitch validates concurrent updates across replicas.
+Point all replicas at the same set of initialized Keyspaces and configure readiness checks before routing traffic. Session affinity is unnecessary. Keep change Group bindings and the outbound coordinator identity consistent across replicas. Each Server reads the records for every Apply attempt from Hitch and keeps no document bodies or revisions between requests. Local key claims coordinate only in-flight operations on that Server. Hitch validates concurrent updates across replicas.
 
 Drain terminating Pods as described above. If a response is lost during a rollout, reconcile the outcome before submitting another write. Routing to a different Pod does not settle an unknown commit.
 
