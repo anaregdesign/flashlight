@@ -11,7 +11,7 @@ import (
 
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
+	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 const queryTokenVersion byte = 1
@@ -202,8 +202,8 @@ func (s *Store) Query(ctx context.Context, request document.Query, page *documen
 	return nil
 }
 
-func (s *Store) firstScanPage(ctx context.Context, lower, upper []byte, count uint32) (*kv.ScanResponse, error) {
-	request := &kv.ScanRequest{Range: &kv.KeyRange{Start: lower, End: upper}, Limit: count}
+func (s *Store) firstScanPage(ctx context.Context, lower, upper []byte, count uint32) (*hitch.ScanResponse, error) {
+	request := &hitch.ScanRequest{Range: &hitch.KeyRange{Start: lower, End: upper}, Limit: count}
 	for {
 		response, err := s.space.Scan(ctx, request)
 		if err != nil {

@@ -8,8 +8,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -27,7 +25,7 @@ type messaging interface {
 	subscribe(context.Context, hitch.Subscription, *uint64, uint32, uint32) (deliveryStream, error)
 	Ack(context.Context, hitch.Subscription, []byte) (uint64, error)
 	AckCompleted(context.Context, hitch.Subscription, [][]byte) (uint64, error)
-	Inspect(context.Context, hitch.Subscription) (*cluster.InspectResponse, error)
+	Inspect(context.Context, hitch.Subscription) (*hitch.ClusterInspectResponse, error)
 }
 
 // Adapt the SDK's concrete stream without exposing transport types to document.
@@ -51,7 +49,7 @@ func decodePrimaryKey(key []byte) (document.Key, error) {
 
 // The notification and primary mutation share one decision. Delete writes a
 // marker with the old update time. Event identity is assigned by Hitch.
-func (s *Store) publish(req *kv.ApplyRequest, key document.Key, encoded []byte, t document.UpdateTime, deleted bool) {
+func (s *Store) publish(req *hitch.ApplyRequest, key document.Key, encoded []byte, t document.UpdateTime, deleted bool) {
 	if !s.feed.Includes(key.Collection) {
 		return
 	}
@@ -60,7 +58,7 @@ func (s *Store) publish(req *kv.ApplyRequest, key document.Key, encoded []byte, 
 		body[0] = 1
 	}
 	binary.BigEndian.PutUint64(body[1:], uint64(t))
-	req.Publications = append(req.Publications, &kv.Publication{TopicId: s.feed.Topic, Key: encoded, Payload: body})
+	req.Publications = append(req.Publications, &hitch.Publication{TopicId: s.feed.Topic, Key: encoded, Payload: body})
 }
 
 func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscription, error) {
@@ -91,7 +89,7 @@ func (s *Store) openStream(ctx context.Context, sub document.Subscription, start
 	count, credit := uint32(changeEvents), uint32(changeCredit)
 	if projection {
 		p := state.Policy
-		if !p.GetProtected() || p.MaxNacks != 0 || len(p.KeyPrefix) > 0 || p.Kind != cluster.EventKind_EVENT_KIND_UNSPECIFIED || state.DeadLetterInfo != nil {
+		if !p.GetProtected() || p.MaxNacks != 0 || len(p.KeyPrefix) > 0 || p.Kind != hitch.ClusterEventKind_EVENT_KIND_UNSPECIFIED || state.DeadLetterInfo != nil {
 			return nil, h, nil, document.ErrChangeFeedNotReady
 		}
 		if sub.ClusterIncarnation != "" {

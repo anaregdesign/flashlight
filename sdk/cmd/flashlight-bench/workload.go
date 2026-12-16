@@ -9,9 +9,7 @@ import (
 	"sync"
 	"time"
 
-	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var scenarios = map[string]func(*worker, context.Context){
@@ -176,9 +174,9 @@ func (w *worker) pointMixed(ctx context.Context) {
 		w.record("get", started, successCount(err, 1), 0, 0, err)
 	case operation < 95:
 		key := w.documentKey(w.popularDocument())
-		body := &pb.MapValue{Fields: map[string]*pb.Value{
+		body := &sdk.MapValue{Fields: map[string]*sdk.Value{
 			"views": integerValue(w.random.Int64N(100_000)),
-			"metadata": mapValue(map[string]*pb.Value{
+			"metadata": mapValue(map[string]*sdk.Value{
 				"last_seen": timestampValue(fixtureEpoch + w.random.Int64N(86_400)),
 			}),
 		}}
@@ -200,7 +198,7 @@ func (w *worker) pointMixed(ctx context.Context) {
 	}
 }
 
-func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *pb.MapValue, mask sdk.DocumentMask) {
+func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *sdk.MapValue, mask sdk.DocumentMask) {
 	started := time.Now()
 	operation, err := sdk.TypedPatchOperation(key, body, mask, nil)
 	if err == nil {
@@ -211,7 +209,7 @@ func (w *worker) patch(ctx context.Context, name string, key sdk.Key, body *pb.M
 
 func (w *worker) indexedQuery(ctx context.Context) {
 	if w.random.IntN(100) < w.queryWritePercent {
-		body := &pb.MapValue{Fields: map[string]*pb.Value{
+		body := &sdk.MapValue{Fields: map[string]*sdk.Value{
 			"updated_at": timestampValue(fixtureEpoch + int64(w.documents) + w.random.Int64N(86_400)),
 			"status":     stringValue(orderStatuses[w.random.IntN(len(orderStatuses))]),
 		}}
@@ -221,12 +219,12 @@ func (w *worker) indexedQuery(ctx context.Context) {
 	query := sdk.Query{
 		Collection: sdk.Collection(w.collection),
 		Index:      queryIndex,
-		EqualPrefix: []*pb.Scalar{
-			{Value: &pb.Scalar_StringValue{StringValue: tenant(w.random.IntN(w.tenants()))}},
+		EqualPrefix: []*sdk.Scalar{
+			{Value: &sdk.Scalar_StringValue{StringValue: tenant(w.random.IntN(w.tenants()))}},
 		},
-		NextRange: &pb.Range{
-			Lower: &pb.Scalar{Value: &pb.Scalar_TimestampValue{
-				TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch + int64(w.random.IntN(max(1, w.documents/4)))},
+		NextRange: &sdk.Range{
+			Lower: &sdk.Scalar{Value: &sdk.Scalar_TimestampValue{
+				TimestampValue: &sdk.Timestamp{Seconds: fixtureEpoch + int64(w.random.IntN(max(1, w.documents/4)))},
 			}},
 		},
 		PageSize: uint32(w.pageSize),
@@ -257,12 +255,12 @@ func (w *worker) exportQuery() (sdk.Query, int) {
 	query := sdk.Query{
 		Collection: sdk.Collection(w.collection),
 		Index:      queryIndex,
-		EqualPrefix: []*pb.Scalar{
-			{Value: &pb.Scalar_StringValue{StringValue: tenant(tenantNumber)}},
+		EqualPrefix: []*sdk.Scalar{
+			{Value: &sdk.Scalar_StringValue{StringValue: tenant(tenantNumber)}},
 		},
-		NextRange: &pb.Range{
-			Lower: &pb.Scalar{Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: lower}}},
-			Upper: &pb.Scalar{Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: upper}}},
+		NextRange: &sdk.Range{
+			Lower: &sdk.Scalar{Value: &sdk.Scalar_TimestampValue{TimestampValue: &sdk.Timestamp{Seconds: lower}}},
+			Upper: &sdk.Scalar{Value: &sdk.Scalar_TimestampValue{TimestampValue: &sdk.Timestamp{Seconds: upper}}},
 		},
 		PageSize: uint32(w.pageSize),
 	}
@@ -314,13 +312,13 @@ func (w *worker) hotTransaction(ctx context.Context) {
 			if row.Document == nil {
 				return nil, fmt.Errorf("inventory key %s is missing from fixture", row.Key.ID)
 			}
-			stock, ok := row.Document.Fields["stock"].GetKind().(*pb.Value_IntegerValue)
+			stock, ok := row.Document.Fields["stock"].GetKind().(*sdk.Value_IntegerValue)
 			if !ok {
 				return nil, fmt.Errorf("inventory key %s has no integer stock", row.Key.ID)
 			}
 			// Transfer one unit between these inventory rows in the atomic batch.
 			adjustment := int64(2*i - 1)
-			body := &pb.MapValue{Fields: map[string]*pb.Value{
+			body := &sdk.MapValue{Fields: map[string]*sdk.Value{
 				"stock": integerValue(stock.IntegerValue + adjustment),
 			}}
 			op, err := sdk.TypedPatchOperation(row.Key, body, stockMask, nil)

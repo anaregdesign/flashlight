@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -24,12 +23,12 @@ type assignments struct {
 }
 
 func (s *assignments) ProjectionFeed() (string, uint32) { return "changes", 2 }
-func (s *assignments) Inspect(_ context.Context, h hitch.Subscription) (*cluster.InspectResponse, error) {
+func (s *assignments) Inspect(_ context.Context, h hitch.Subscription) (*hitch.ClusterInspectResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := projectionState()
 	st.Generation = s.generation
-	st.Assignment = &cluster.Assignment{Revision: 5, Principal: "projector", Consumer: s.pod}
+	st.Assignment = &hitch.ClusterAssignment{Revision: 5, Principal: "projector", Consumer: s.pod}
 	if h.Partition == 1 {
 		st.Assignment.Principal = "other"
 	}

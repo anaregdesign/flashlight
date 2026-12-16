@@ -11,7 +11,6 @@ import (
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -107,18 +106,18 @@ func TestApplyChecksExpandedCountAndWireBudgetBeforeSubmitting(t *testing.T) {
 
 type hookedSpace struct {
 	Keyspace
-	read  func(context.Context, [][]byte) ([]*kv.BatchGetResult, error)
-	apply func(context.Context, *kv.ApplyRequest) (*kv.ApplyResponse, error)
+	read  func(context.Context, [][]byte) ([]*hitch.BatchGetResult, error)
+	apply func(context.Context, *hitch.ApplyRequest) (*hitch.ApplyResponse, error)
 }
 
-func (s hookedSpace) BatchGetKeys(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+func (s hookedSpace) BatchGetKeys(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 	if s.read != nil {
 		return s.read(ctx, keys)
 	}
 	return s.Keyspace.BatchGetKeys(ctx, keys)
 }
 
-func (s hookedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+func (s hookedSpace) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 	if s.apply != nil {
 		return s.apply(ctx, req)
 	}
@@ -128,7 +127,7 @@ func (s hookedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.Apply
 func TestApplyReadsHitchAfterLocalAndPeerWrites(t *testing.T) {
 	space, peer := indexedFixture(t, 1)
 	reads := 0
-	local := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+	local := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 		reads++
 		return space.BatchGetKeys(ctx, keys)
 	}})
@@ -156,7 +155,7 @@ func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 		t.Fatal(err)
 	}
 	reads := 0
-	reader := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+	reader := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 		reads++
 		if reads > 1 {
 			return space.BatchGetKeys(ctx, keys)
@@ -184,7 +183,7 @@ func TestCheckOnlyRejectsMixedReadCuts(t *testing.T) {
 
 func TestApplyDoesNotReplayUnknownCommit(t *testing.T) {
 	space, _ := indexedFixture(t, 1)
-	store := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+	store := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 		if result, err := space.Apply(ctx, req); err != nil || result.GetApplied() == nil {
 			t.Fatalf("fake commit: %v, %v", result, err)
 		}

@@ -87,8 +87,8 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 	body := activeBody(true)
 	wirePut := &pb.Put{Body: body}
-	receiptBody := &pb.MapValue{Fields: map[string]*pb.Value{
-		"issued": {Kind: &pb.Value_TimestampValue{TimestampValue: timestamppb.New(testTime(1))}},
+	receiptBody := &sdk.MapValue{Fields: map[string]*sdk.Value{
+		"issued": {Kind: &sdk.Value_TimestampValue{TimestampValue: timestamppb.New(testTime(1))}},
 	}}
 	operations := []*pb.Operation{
 		{

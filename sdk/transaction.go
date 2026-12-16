@@ -160,7 +160,7 @@ func retryTransaction(err error) bool {
 	}
 	switch status.Code() {
 	case connect.CodeAborted, connect.CodeNotFound, connect.CodeAlreadyExists:
-		unknown := string((&pb.CommitOutcomeUnknown{}).ProtoReflect().Descriptor().FullName())
+		unknown := string((&CommitOutcomeUnknown{}).ProtoReflect().Descriptor().FullName())
 		for _, detail := range status.Details() {
 			if detail.Type() == unknown {
 				return false

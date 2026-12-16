@@ -10,18 +10,18 @@ import (
 	"slices"
 	"sync"
 
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
+	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 type Space struct {
 	mu       sync.Mutex
-	records  map[string]*kv.Record
+	records  map[string]*hitch.Record
 	revision uint64
 	attempts int
 }
 
-func New() *Space { return &Space{records: make(map[string]*kv.Record)} }
+func New() *Space { return &Space{records: make(map[string]*hitch.Record)} }
 
 func (*Space) Name() string { return "test" }
 
@@ -31,23 +31,23 @@ func (s *Space) Attempts() int {
 	return s.attempts
 }
 
-func (s *Space) Get(ctx context.Context, req *kv.GetRequest) (*kv.GetResponse, error) {
+func (s *Space) Get(ctx context.Context, req *hitch.GetRequest) (*hitch.GetResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return &kv.GetResponse{Record: proto.CloneOf(s.records[string(req.Key)])}, ctx.Err()
+	return &hitch.GetResponse{Record: proto.CloneOf(s.records[string(req.Key)])}, ctx.Err()
 }
 
-func (s *Space) BatchGetKeys(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+func (s *Space) BatchGetKeys(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	results := make([]*kv.BatchGetResult, len(keys))
+	results := make([]*hitch.BatchGetResult, len(keys))
 	for i, key := range keys {
-		results[i] = &kv.BatchGetResult{Record: proto.CloneOf(s.records[string(key)])}
+		results[i] = &hitch.BatchGetResult{Record: proto.CloneOf(s.records[string(key)])}
 	}
 	return results, ctx.Err()
 }
 
-func (s *Space) Scan(ctx context.Context, req *kv.ScanRequest) (*kv.ScanResponse, error) {
+func (s *Space) Scan(ctx context.Context, req *hitch.ScanRequest) (*hitch.ScanResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var keys []string
@@ -59,7 +59,7 @@ func (s *Space) Scan(ctx context.Context, req *kv.ScanRequest) (*kv.ScanResponse
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	resp := new(kv.ScanResponse)
+	resp := new(hitch.ScanResponse)
 	for _, key := range keys {
 		if len(resp.Records) == int(req.Limit) {
 			resp.NextPageToken = resp.Records[len(resp.Records)-1].Key
@@ -71,7 +71,7 @@ func (s *Space) Scan(ctx context.Context, req *kv.ScanRequest) (*kv.ScanResponse
 	return resp, ctx.Err()
 }
 
-func (s *Space) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+func (s *Space) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -85,29 +85,29 @@ func (s *Space) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyRespo
 		rec := s.records[string(check.Key)]
 		var ok bool
 		switch condition := check.Condition.(type) {
-		case *kv.Check_Revision:
+		case *hitch.Check_Revision:
 			ok = rec != nil && bytes.Equal(rec.Revision, condition.Revision)
-		case *kv.Check_Existence:
-			ok = (rec == nil && condition.Existence == kv.Existence_EXISTENCE_ABSENT) ||
-				(rec != nil && condition.Existence == kv.Existence_EXISTENCE_PRESENT)
+		case *hitch.Check_Existence:
+			ok = (rec == nil && condition.Existence == hitch.Existence_EXISTENCE_ABSENT) ||
+				(rec != nil && condition.Existence == hitch.Existence_EXISTENCE_PRESENT)
 		}
 		if !ok {
-			return &kv.ApplyResponse{Result: &kv.ApplyResponse_ConditionFailed{
-				ConditionFailed: &kv.ConditionFailed{CheckIndex: uint32(i)}}}, nil
+			return &hitch.ApplyResponse{Result: &hitch.ApplyResponse_ConditionFailed{
+				ConditionFailed: &hitch.ConditionFailed{CheckIndex: uint32(i)}}}, nil
 		}
 	}
 	s.revision++
 	revision := binary.BigEndian.AppendUint64(nil, s.revision)
-	applied := new(kv.Applied)
+	applied := new(hitch.Applied)
 	for _, mutation := range req.Mutations {
 		key := string(mutation.Key)
 		switch operation := mutation.Operation.(type) {
-		case *kv.Mutation_PutValue:
-			s.records[key] = &kv.Record{Key: bytes.Clone(mutation.Key), Value: bytes.Clone(operation.PutValue), Revision: revision}
+		case *hitch.Mutation_PutValue:
+			s.records[key] = &hitch.Record{Key: bytes.Clone(mutation.Key), Value: bytes.Clone(operation.PutValue), Revision: revision}
 			applied.Revision = revision
-		case *kv.Mutation_Delete:
+		case *hitch.Mutation_Delete:
 			delete(s.records, key)
 		}
 	}
-	return &kv.ApplyResponse{Result: &kv.ApplyResponse_Applied{Applied: applied}}, nil
+	return &hitch.ApplyResponse{Result: &hitch.ApplyResponse_Applied{Applied: applied}}, nil
 }

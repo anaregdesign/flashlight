@@ -48,7 +48,7 @@ func parseMicrosecondTime(raw *timestamppb.Timestamp) (time.Time, error) {
 // recreation. Times on different keys can coincide or advance out of order.
 type Document struct {
 	Key        Key
-	Fields     map[string]*pb.Value
+	Fields     map[string]*Value
 	UpdateTime time.Time
 	CreateTime time.Time
 }
@@ -82,8 +82,8 @@ func fromProtoDocument(msg *pb.Document) (Document, error) {
 type Query struct {
 	Collection  Collection
 	Index       Index
-	EqualPrefix []*pb.Scalar
-	NextRange   *pb.Range
+	EqualPrefix []*Scalar
+	NextRange   *Range
 	PageSize    uint32
 	PageToken   string
 	Mask        DocumentMask
@@ -200,13 +200,13 @@ func PatchOperation(key Key, bodyJSON string, mask DocumentMask, condition *Prec
 
 // TypedPutOperation creates a full replacement or insertion with explicit
 // Protobuf types, including calendar dates and timestamps.
-func TypedPutOperation(key Key, body *pb.MapValue, condition *Precondition) Operation {
+func TypedPutOperation(key Key, body *MapValue, condition *Precondition) Operation {
 	return putOperation(key, body, nil, condition)
 }
 
 // TypedPatchOperation applies the fields selected by mask with explicit Protobuf types.
 // A malformed mask path returns INVALID_ARGUMENT.
-func TypedPatchOperation(key Key, body *pb.MapValue, mask DocumentMask, condition *Precondition) (Operation, error) {
+func TypedPatchOperation(key Key, body *MapValue, mask DocumentMask, condition *Precondition) (Operation, error) {
 	updateMask, err := mask.toProto()
 	if err != nil {
 		return Operation{}, err
@@ -222,7 +222,7 @@ func jsonWriteOperation(key Key, bodyJSON string, mask *pb.DocumentMask, conditi
 	return putOperation(key, body, mask, condition), nil
 }
 
-func putOperation(key Key, body *pb.MapValue, mask *pb.DocumentMask, condition *Precondition) Operation {
+func putOperation(key Key, body *MapValue, mask *pb.DocumentMask, condition *Precondition) Operation {
 	return Operation{message: &pb.Operation{
 		Key:             key.toProto(),
 		CurrentDocument: condition.toProto(),

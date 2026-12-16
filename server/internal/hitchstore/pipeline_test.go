@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -24,7 +22,7 @@ func TestPipelineReconnectAndPartialProgress(t *testing.T) {
 		// Pause the first Apply until two further ranges have been received.
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls int
-		s.space = hookedSpace{Keyspace: f.Space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+		s.space = hookedSpace{Keyspace: f.Space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 			calls++
 			if calls == 1 {
 				close(entered)
@@ -46,7 +44,7 @@ func TestPipelineReconnectAndPartialProgress(t *testing.T) {
 			}
 			i := seq[f.receives-1]
 			return &hitch.Delivery{NextOffset: 0, EndOffset: 3, AckToken: bytes.Repeat([]byte{byte(i + 1)}, 32),
-				Events: []*cluster.TopicEvent{{Offset: uint64(i), EventId: bytes.Repeat([]byte{byte(i + 1)}, 32), Publication: page.Events[0].Publication}}}, nil
+				Events: []*hitch.ClusterTopicEvent{{Offset: uint64(i), EventId: bytes.Repeat([]byte{byte(i + 1)}, 32), Publication: page.Events[0].Publication}}}, nil
 		}
 		var tokens []int
 		f.ackMany = func(ts [][]byte) (uint64, error) {
@@ -80,17 +78,17 @@ func TestProjectionFencesAndCredits(t *testing.T) {
 	f, s, sub := feedFixture(t)
 	state, _ := f.Inspect(t.Context(), hitch.Subscription{})
 	f.state = state
-	for _, policy := range []*cluster.SubscriptionPolicy{
-		{Protected: false}, {Protected: true, MaxNacks: 1}, {Protected: true, KeyPrefix: CollectionPrefix("orders")}, {Protected: true, Kind: cluster.EventKind_EVENT_KIND_DELETE},
+	for _, policy := range []*hitch.ClusterSubscriptionPolicy{
+		{Protected: false}, {Protected: true, MaxNacks: 1}, {Protected: true, KeyPrefix: CollectionPrefix("orders")}, {Protected: true, Kind: hitch.ClusterEventKind_EVENT_KIND_DELETE},
 	} {
 		state.Policy = policy
 		if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrChangeFeedNotReady) {
 			t.Fatal(err)
 		}
 	}
-	state.Policy = &cluster.SubscriptionPolicy{Protected: true}
+	state.Policy = &hitch.ClusterSubscriptionPolicy{Protected: true}
 	state.Generation = 3
-	state.Assignment = &cluster.Assignment{Consumer: sub.Consumer}
+	state.Assignment = &hitch.ClusterAssignment{Consumer: sub.Consumer}
 	sub.ClusterIncarnation = "cluster"
 	sub.Generation = 1
 	if _, _, _, err := s.openStream(t.Context(), sub, nil, true); !errors.Is(err, document.ErrConflict) {
@@ -129,7 +127,7 @@ func TestBatchAggregatesCountersAndGuardsZeroDelta(t *testing.T) {
 	checkProjection(t, s, "open", 2)
 	checkProjection(t, s, "closed", 1)
 	projectionWrite(t, s, putOrder("a", "closed", "new"), putOrder("c", "open", "new"))
-	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 		if len(req.Checks) != 6 {
 			t.Errorf("missing guards: %d", len(req.Checks))
 		}
@@ -160,7 +158,7 @@ func TestParallelBatchesJoinUnknownOutcomeBeforeRedelivery(t *testing.T) {
 	release := make(chan struct{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 		if inflight.Add(1) == projectionConcurrency && lost.CompareAndSwap(false, true) {
 			close(release)
 			defer inflight.Add(-1)

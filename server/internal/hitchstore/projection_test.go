@@ -11,7 +11,6 @@ import (
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -142,7 +141,7 @@ func TestProjectionRetriesConflictingPrimaryAndSharedCount(t *testing.T) {
 	a, b := putOrder("a", "open", ""), putOrder("b", "closed", "")
 	projectionWrite(t, peer, a, b)
 	attempts := 0
-	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 		if len(req.Publications) != 0 {
 			t.Fatal("projection generated a recursive change")
 		}
@@ -170,7 +169,7 @@ func TestProjectionValidatesMixedCutBeforeReportingUnderflow(t *testing.T) {
 	reconcile(t, peer, a.Key)
 	projectionWrite(t, peer, document.Operation{Key: a.Key, Kind: document.Delete})
 	interleaved := false
-	worker := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+	worker := openFixture(t, hookedSpace{Keyspace: space, read: func(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 		if !interleaved && keys[0][0] == countPrefix {
 			interleaved = true
 			reconcile(t, peer, a.Key)
@@ -189,7 +188,7 @@ func TestProjectionUnknownCommitNeedsNewDelivery(t *testing.T) {
 	a := putOrder("a", "open", "")
 	projectionWrite(t, peer, a)
 	attempts := 0
-	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+	worker := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 		attempts++
 		if got, err := space.Apply(ctx, req); err != nil || got.GetApplied() == nil {
 			t.Fatalf("lost reply fixture: %v, %v", got, err)
@@ -252,13 +251,13 @@ func TestProjectionRejectsInvalidCountWithoutPartialWrites(t *testing.T) {
 			if tc.value != nil {
 				change = hitch.PutMutation(key, tc.value)
 			}
-			if _, err := space.Apply(t.Context(), &kv.ApplyRequest{Keyspace: space.Name(), Mutations: []*kv.Mutation{change}}); err != nil {
+			if _, err := space.Apply(t.Context(), &hitch.ApplyRequest{Keyspace: space.Name(), Mutations: []*hitch.Mutation{change}}); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.Reconcile(t.Context(), a.Key); err == nil {
 				t.Fatal("invalid count accepted")
 			}
-			got, err := space.Get(t.Context(), &kv.GetRequest{Key: entry})
+			got, err := space.Get(t.Context(), &hitch.GetRequest{Key: entry})
 			if err != nil || (got.GetRecord() != nil) != tc.initial {
 				t.Fatalf("covering row changed on invalid count: %v, %v", got, err)
 			}

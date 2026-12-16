@@ -124,7 +124,7 @@ func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
 
 // Count reads an eventually consistent materialized count. Supply every
 // scalar of the asynchronous index tuple in the declared order and type.
-func (c *Database) Count(ctx context.Context, collection Collection, index Index, tuple []*pb.Scalar) (uint64, error) {
+func (c *Database) Count(ctx context.Context, collection Collection, index Index, tuple []*Scalar) (uint64, error) {
 	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{Database: c.name,
 		Collection: string(collection), Index: string(index), Tuple: tuple,
 	}))
