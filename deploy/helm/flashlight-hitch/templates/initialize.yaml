@@ -1,8 +1,11 @@
 {{- if and .Release.IsInstall .Values.initialize }}
+{{- range $i, $db := .Values.databases }}
+{{- with $ }}
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ .Release.Name }}-init
+  name: {{ .Release.Name }}-init-{{ $i }}
   labels:
     {{- include "flashlight.labels" . | nindent 4 }}
     app.kubernetes.io/component: initializer
@@ -54,8 +57,10 @@ spec:
           env:
             {{- include "flashlight.hitchEnv" . | nindent 12 }}
             - {name: FLASHLIGHT_HITCH_OPERATION_TIMEOUT, value: "45s"}
+            - name: FLASHLIGHT_DATABASE
+              value: {{ $db.name | quote }}
             - name: FLASHLIGHT_INDEXES
-              value: {{ .Values.indexes | toJson | replace "$" "$$" | quote }}
+              value: {{ $db.indexes | default list | toJson | replace "$" "$$" | quote }}
           volumeMounts:
             - {name: coordinator, mountPath: /tls/coordinator, readOnly: true}
       volumes:
@@ -63,4 +68,6 @@ spec:
           secret:
             secretName: {{ .Release.Name }}-coordinator-tls
             defaultMode: 0440
+{{- end }}
+{{- end }}
 {{- end }}

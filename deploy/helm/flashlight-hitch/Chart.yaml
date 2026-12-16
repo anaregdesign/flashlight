@@ -2,8 +2,8 @@ apiVersion: v2
 name: flashlight-hitch
 description: Flashlight document database with three persistent Hitch Store voters and mutual TLS
 type: application
-version: 0.1.0
-appVersion: "v0.9.0"
+version: 0.2.0
+appVersion: "v0.10.0"
 kubeVersion: ">=1.31.0-0"
 home: https://anaregdesign.github.io/flashlight/
 icon: https://anaregdesign.github.io/flashlight/light.svg
