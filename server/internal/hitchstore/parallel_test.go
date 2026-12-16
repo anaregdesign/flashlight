@@ -38,7 +38,7 @@ func TestDisjointApplyProgressAndCanceledOverlap(t *testing.T) {
 				return space.Apply(ctx, req)
 			},
 		})
-		svc := document.NewService(store)
+		svc := document.NewService("test", store)
 		submit := func(ctx context.Context, ops ...document.Operation) <-chan error {
 			done := make(chan error, 1)
 			go func() {
@@ -105,7 +105,7 @@ func TestReplanAfterOtherServerRecreatesDeletedKey(t *testing.T) {
 		},
 	})
 	other.now = func() time.Time { return time.UnixMicro(-10) }
-	svc := document.NewService(other)
+	svc := document.NewService("test", other)
 	stamp, err := svc.Apply(ctx, []document.Operation{putOrder("a", "new", "final")})
 	if err != nil || *stamp != *first+2 || submissions != 2 {
 		t.Fatalf("stale marker plan reused: %v, attempts=%d, err=%v", stamp, submissions, err)

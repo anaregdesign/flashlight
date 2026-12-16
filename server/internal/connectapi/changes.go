@@ -11,11 +11,15 @@ import (
 )
 
 func (h *handler) Count(ctx context.Context, req *connect.Request[pb.CountRequest]) (*connect.Response[pb.CountResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	q, err := fromQuery(&pb.QueryRequest{Collection: req.Msg.Collection, Index: req.Msg.Index, EqualPrefix: req.Msg.Tuple})
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	n, err := h.service.Count(ctx, q)
+	n, err := service.Count(ctx, q)
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -31,12 +35,16 @@ func subscription(ctx context.Context, consumer string, partition uint32) (docum
 }
 
 func (h *handler) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchChangesRequest], stream *connect.ServerStream[pb.WatchChangesResponse]) error {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return resolveErr
+	}
 	sub, err := subscription(ctx, req.Msg.Consumer, req.Msg.Partition)
 	if err != nil {
 		return err
 	}
 	var sendErr error
-	err = h.service.WatchChanges(ctx, sub, req.Msg.RequireOrigin, func(d document.Delivery) error {
+	err = service.WatchChanges(ctx, sub, req.Msg.RequireOrigin, func(d document.Delivery) error {
 		out := &pb.WatchChangesResponse{AckToken: d.Token, NextOffset: d.Next, OldestOffset: d.Oldest, EndOffset: d.End, OffsetExpired: d.Expired}
 		for _, e := range d.Changes {
 			out.Changes = append(out.Changes, &pb.DocumentChange{Key: &pb.DocumentKey{Collection: e.Key.Collection, Id: e.Key.ID}, EventId: e.EventID, Offset: e.Offset, Deleted: e.Deleted, UpdateTime: e.Updated.Proto()})
@@ -55,11 +63,15 @@ func (h *handler) WatchChanges(ctx context.Context, req *connect.Request[pb.Watc
 }
 
 func (h *handler) AckChanges(ctx context.Context, req *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	sub, err := subscription(ctx, req.Msg.Consumer, req.Msg.Partition)
 	if err != nil {
 		return nil, err
 	}
-	next, err := h.service.AckChanges(ctx, sub, req.Msg.AckToken)
+	next, err := service.AckChanges(ctx, sub, req.Msg.AckToken)
 	if err != nil {
 		return nil, rpcError(err)
 	}

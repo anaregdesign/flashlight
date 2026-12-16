@@ -13,6 +13,10 @@ import (
 )
 
 func (h *handler) BatchGet(ctx context.Context, req *connect.Request[pb.BatchGetRequest]) (*connect.Response[pb.BatchGetResponse], error) {
+	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
 	msg := req.Msg
 	input := msg.GetKeys()
 	if len(input) > document.MaxBatchGetKeys {
@@ -27,7 +31,7 @@ func (h *handler) BatchGet(ctx context.Context, req *connect.Request[pb.BatchGet
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	found, err := h.service.BatchGet(ctx, keys)
+	found, err := service.BatchGet(ctx, keys)
 	if err != nil {
 		return nil, rpcError(err)
 	}

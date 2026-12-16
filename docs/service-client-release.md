@@ -22,7 +22,8 @@ docker build --tag "$image" .
 Provision a [Hitch cluster](configuration.md#hitch-connection) with advertised origins reachable from the Docker network you will use (`hitch-network` below). Reserve a fresh, empty Keyspace. Write the following to `hitch.env`, replacing the Keyspace and seed origins with the deployment's values:
 
 ```dotenv
-FLASHLIGHT_HITCH_KEYSPACE=authrecords
+FLASHLIGHT_DATABASE=authrecords
+FLASHLIGHT_DATABASES=["authrecords"]
 FLASHLIGHT_HITCH_SEEDS=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
 FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/coordinator.pem
@@ -59,7 +60,7 @@ The Server opens the existing manifest and index. No local data volume or separa
 
 ## Write and patch with JSON
 
-Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
+Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string to `client.Put` for an insert or full replacement. Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
 
 The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed Protobuf `MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
 
@@ -73,7 +74,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func suspendAccount(ctx context.Context, client *sdk.Client, account sdk.Document) (time.Time, error) {
+func suspendAccount(ctx context.Context, client *sdk.Database, account sdk.Document) (time.Time, error) {
 	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{"active"}, sdk.UpdatedAt(account.UpdateTime))
 }
 ```
@@ -94,7 +95,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func expiringRecords(ctx context.Context, client *sdk.Client, beforeMillis int64, pageToken string) (sdk.Page, error) {
+func expiringRecords(ctx context.Context, client *sdk.Database, beforeMillis int64, pageToken string) (sdk.Page, error) {
 	return client.Query(ctx, sdk.Query{
 		Collection: "auth_records",
 		Index:      "by_expiry",
@@ -118,7 +119,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func consumeGrant(ctx context.Context, client *sdk.Client, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
+func consumeGrant(ctx context.Context, client *sdk.Database, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
 	tokenKey := sdk.Key{Collection: "auth_records", ID: tokenID}
 	put, err := sdk.PutOperation(tokenKey, tokenBodyJSON, sdk.Exists(false))
 	if err != nil {
@@ -159,7 +160,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func suspendAfterApproval(ctx context.Context, client *sdk.Client, accountKey, approvalKey sdk.Key) (*time.Time, error) {
+func suspendAfterApproval(ctx context.Context, client *sdk.Database, accountKey, approvalKey sdk.Key) (*time.Time, error) {
 	return client.RunTransaction(ctx, []sdk.Key{accountKey, approvalKey}, func(_ context.Context, results []sdk.BatchGetResult) ([]sdk.Operation, error) {
 		account, approval := results[0].Document, results[1].Document
 		if account == nil || approval == nil || !account.Fields["active"].GetBooleanValue() || !approval.Fields["approved"].GetBooleanValue() {

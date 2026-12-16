@@ -1,5 +1,7 @@
 # Flashlight with Hitch
 
+This chart version serves one Keyspace with Server v0.9.0. For the v0.10.0 multi-database API, follow the [service setup](https://github.com/anaregdesign/flashlight/blob/main/docs/service-client-release.md). Changing the image alone leaves incompatible environment settings.
+
 Install a private Document API and a dedicated three-voter Hitch cluster in one Helm release. The Server connects directly to all three Stores over mTLS. Only Stores have persistent volumes. Chart `0.1.0` pins Flashlight Server `v0.9.0` and Hitch Store `v0.16.0` by multi-platform digest. This configuration supports synchronous indexes. It does not provision change feeds, projection workers, backup automation or a public endpoint.
 
 ## Try it locally

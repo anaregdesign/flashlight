@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -10,6 +11,24 @@ import (
 
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
+
+func parseDatabases(raw string) ([]string, error) {
+	var names []string
+	if err := json.Unmarshal([]byte(raw), &names); err != nil || len(names) == 0 {
+		return nil, errors.New("expected a nonempty JSON array of database names")
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if _, err := keyspaceName(name); err != nil {
+			return nil, err
+		}
+		if seen[name] {
+			return nil, errors.New("duplicate database")
+		}
+		seen[name] = true
+	}
+	return names, nil
+}
 
 func keyspaceName(raw string) (string, error) {
 	if !hitch.ValidKeyspace(raw) {

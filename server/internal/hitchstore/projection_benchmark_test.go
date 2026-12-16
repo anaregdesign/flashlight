@@ -55,7 +55,7 @@ func TestLiveProjectionBenchmark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer := document.NewService(store)
+	writer := document.NewService("test", store)
 	wc, ws, err := command.OpenHitch(db)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestLiveProjectionBenchmark(t *testing.T) {
 type projectionWrites map[string]int
 
 func (o projectionWrites) ObserveHitchCommit(_ time.Duration, outcome string) { o[outcome]++ }
-func (projectionWrites) ObserveHitchReady(bool)                               {}
+func (projectionWrites) ObserveHitchReady(string, bool)                       {}
 func (projectionWrites) ObserveQueryWork(int, int, int)                       {}
 
 type projectionWorkload struct {

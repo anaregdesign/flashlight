@@ -38,14 +38,22 @@ func OpenAdmin(settings config.Database) (*hitch.MessagingAdmin, error) {
 	return hitch.NewMessagingAdmin(cfg)
 }
 
-func OpenHitch(settings config.Database) (*hitch.Client, *hitch.Keyspace, error) {
+func NewHitch(settings config.Database) (*hitch.Client, error) {
 	cfg, err := hitchConfig(settings)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	client, err := hitch.NewClient(cfg)
 	if err != nil {
-		return nil, nil, fmt.Errorf("configure Hitch client: %w", err)
+		return nil, fmt.Errorf("configure Hitch client: %w", err)
+	}
+	return client, nil
+}
+
+func OpenHitch(settings config.Database) (*hitch.Client, *hitch.Keyspace, error) {
+	client, err := NewHitch(settings)
+	if err != nil {
+		return nil, nil, err
 	}
 	space, err := client.Keyspace(settings.Keyspace)
 	if err != nil {

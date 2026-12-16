@@ -16,18 +16,29 @@ type Client struct {
 	documents pbconnect.DocumentServiceClient
 }
 
+// Database scopes every operation to one named database.
+type Database struct {
+	documents pbconnect.DocumentServiceClient
+	name      string
+}
+
+// Database returns a local handle sharing the client's transport.
+func (c *Client) Database(name string) *Database {
+	return &Database{documents: c.documents, name: name}
+}
+
 // NewClient connects to a Flashlight server at baseURL.
 func NewClient(httpClient connect.HTTPClient, baseURL string, options ...connect.ClientOption) *Client {
 	return &Client{documents: pbconnect.NewDocumentServiceClient(httpClient, baseURL, options...)}
 }
 
 // Get reads one document and its timestamps, optionally projecting its fields.
-func (c *Client) Get(ctx context.Context, key Key, masks ...DocumentMask) (Document, error) {
+func (c *Database) Get(ctx context.Context, key Key, masks ...DocumentMask) (Document, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return Document{}, err
 	}
-	response, err := c.documents.Get(ctx, connect.NewRequest(&pb.GetRequest{Key: key.toProto(), Mask: mask}))
+	response, err := c.documents.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: c.name, Key: key.toProto(), Mask: mask}))
 	if err != nil {
 		return Document{}, err
 	}
@@ -36,12 +47,12 @@ func (c *Client) Get(ctx context.Context, key Key, masks ...DocumentMask) (Docum
 
 // BatchGet reads documents in request order, with no common snapshot across
 // all results. Missing keys have a nil Document. A mask applies to all results.
-func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask) ([]BatchGetResult, error) {
+func (c *Database) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask) ([]BatchGetResult, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return nil, err
 	}
-	request := &pb.BatchGetRequest{Keys: make([]*pb.DocumentKey, len(keys)), Mask: mask}
+	request := &pb.BatchGetRequest{Database: c.name, Keys: make([]*pb.DocumentKey, len(keys)), Mask: mask}
 	for i, key := range keys {
 		request.Keys[i] = key.toProto()
 	}
@@ -71,12 +82,12 @@ func (c *Client) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask
 // empty pages caused by deletion markers. Each page is read independently.
 // Zero uses the default page size.
 // An optional mask applies to every document in the page.
-func (c *Client) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
+func (c *Database) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return Page{}, err
 	}
-	response, err := c.documents.List(ctx, connect.NewRequest(&pb.ListRequest{
+	response, err := c.documents.List(ctx, connect.NewRequest(&pb.ListRequest{Database: c.name,
 		Collection: string(collection), PageSize: pageSize, PageToken: pageToken, Mask: mask,
 	}))
 	if err != nil {
@@ -98,11 +109,12 @@ func readMask(masks []DocumentMask) (*pb.DocumentMask, error) {
 
 // Query reads one page of documents matching the named index predicate.
 // Follow NextPageToken even on short pages; successive pages do not share a snapshot.
-func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
+func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
 	request, err := query.toProto()
 	if err != nil {
 		return Page{}, err
 	}
+	request.Database = c.name
 	response, err := c.documents.Query(ctx, connect.NewRequest(request))
 	if err != nil {
 		return Page{}, err
@@ -112,8 +124,8 @@ func (c *Client) Query(ctx context.Context, query Query) (Page, error) {
 
 // Count reads an eventually consistent materialized count. Supply every
 // scalar of the asynchronous index tuple in the declared order and type.
-func (c *Client) Count(ctx context.Context, collection Collection, index Index, tuple []*pb.Scalar) (uint64, error) {
-	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{
+func (c *Database) Count(ctx context.Context, collection Collection, index Index, tuple []*pb.Scalar) (uint64, error) {
+	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{Database: c.name,
 		Collection: string(collection), Index: string(index), Tuple: tuple,
 	}))
 	if err != nil {
@@ -126,8 +138,8 @@ func (c *Client) Count(ctx context.Context, collection Collection, index Index, 
 // their mutations atomically. A CheckOperation guards a document's state
 // without changing it. Apply returns one shared update time for all Put
 // operations in the batch, or nil when the batch contains no Put.
-func (c *Client) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
-	request := &pb.ApplyRequest{Batch: make([]*pb.Operation, len(operations))}
+func (c *Database) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
+	request := &pb.ApplyRequest{Database: c.name, Batch: make([]*pb.Operation, len(operations))}
 	hasPut := false
 	for i, operation := range operations {
 		if operation.message == nil {
@@ -188,7 +200,7 @@ func validatePrecondition(condition *pb.Precondition) error {
 
 // Put inserts or replaces a document from a JSON object and returns its new
 // update time. A nil condition permits either an insertion or a replacement.
-func (c *Client) Put(ctx context.Context, key Key, bodyJSON string, condition *Precondition) (time.Time, error) {
+func (c *Database) Put(ctx context.Context, key Key, bodyJSON string, condition *Precondition) (time.Time, error) {
 	operation, err := PutOperation(key, bodyJSON, condition)
 	if err != nil {
 		return time.Time{}, err
@@ -201,7 +213,7 @@ func (c *Client) Put(ctx context.Context, key Key, bodyJSON string, condition *P
 // A nested assignment creates maps along the selected path, replacing any
 // scalar or array ancestors.
 // A nil or empty mask selects zero fields and still updates the timestamp.
-func (c *Client) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
+func (c *Database) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
 	operation, err := PatchOperation(key, bodyJSON, mask, condition)
 	if err != nil {
 		return time.Time{}, err
@@ -209,7 +221,7 @@ func (c *Client) Patch(ctx context.Context, key Key, bodyJSON string, mask Docum
 	return c.applyPut(ctx, operation)
 }
 
-func (c *Client) applyPut(ctx context.Context, operation Operation) (time.Time, error) {
+func (c *Database) applyPut(ctx context.Context, operation Operation) (time.Time, error) {
 	updated, err := c.Apply(ctx, operation)
 	if err != nil {
 		return time.Time{}, err
@@ -218,7 +230,7 @@ func (c *Client) applyPut(ctx context.Context, operation Operation) (time.Time, 
 }
 
 // Delete removes one document. A nil precondition permits unconditional deletion.
-func (c *Client) Delete(ctx context.Context, key Key, condition *Precondition) error {
+func (c *Database) Delete(ctx context.Context, key Key, condition *Precondition) error {
 	_, err := c.Apply(ctx, DeleteOperation(key, condition))
 	return err
 }

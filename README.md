@@ -1,6 +1,6 @@
 # Flashlight
 
-Flashlight is a document database for server applications. It serves typed Protobuf documents over ConnectRPC and uses the public Hitch Go SDK as its only persistent data plane. Hitch Stores own the database files; the Flashlight Server needs no local data volume.
+Flashlight is a document database for server applications. One endpoint can serve multiple databases. Each database groups collections in a dedicated Hitch Keyspace. All Document clients share access to every registered database. It serves typed Protobuf documents over ConnectRPC and uses the public Hitch Go SDK as its only persistent data plane. Hitch Stores own the database files; the Flashlight Server needs no local data volume.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
@@ -12,13 +12,15 @@ From a source checkout with Go, Docker, Bash, curl, and OpenSSL 1.1.1 or later, 
 scripts/check-hitch.sh
 ```
 
-The script builds Flashlight, creates a private three-Store Hitch cluster, initializes one Keyspace, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces and checks database isolation, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
 ## Kubernetes with Helm
 
-The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Chart 0.1.0 pins Server v0.9.0 and uses its single-Keyspace contract. Use the [v0.10.0 service setup](docs/service-client-release.md) for multiple databases. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
 
 ## API
+
+Every request requires a top-level `database` field. For example, Get accepts `{"database":"blog","key":{"collection":"users","id":"001"}}`. Select one database per operation, including batches and transactions. Missing names return `INVALID_ARGUMENT` and unregistered names return `NOT_FOUND`.
 
 | RPC | Behavior |
 | --- | --- |
@@ -41,6 +43,28 @@ The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a 
 
 This example uses the Server and Go SDK from the same checkout. If you use a tagged release, follow the README at its tag. [Go workspace setup](docs/service-client-release.md) · [Releases](https://github.com/anaregdesign/flashlight/releases)
 
+### Shared endpoint
+
+Initialize each fresh Keyspace separately with the Hitch connection settings in the environment.
+
+```sh
+FLASHLIGHT_DATABASE=blog flashlight-init
+FLASHLIGHT_DATABASE=sns flashlight-init
+FLASHLIGHT_DATABASES='["blog","sns"]' flashlight
+```
+
+All authorized Document clients can access every registered database. [Database routing and operational boundaries](docs/database-design.md#database-routing)
+
+```go
+connection := sdk.NewClient(httpClient, baseURL)
+blog := connection.Database("blog")
+sns := connection.Database("sns")
+key := sdk.Key{Collection: "users", ID: "001"}
+// These reads address independent documents.
+blogUser, blogErr := blog.Get(ctx, key)
+snsUser, snsErr := sns.Get(ctx, key)
+```
+
 ### Firestore-style field paths
 
 Use `sdk.DocumentMask{"id", "name"}` with `client.Get` to select the top-level `id` and `name` fields. Use `profile.country` for a nested field and `` metadata.`display.name` `` for a key named `display.name` inside `metadata`. Read the document ID from `doc.Key.ID` and the stored `id` field from `doc.Fields["id"]`. [Field path syntax](docs/database-design.md#field-masks)
@@ -56,7 +80,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
-func createAndRenameAccount(ctx context.Context, client *sdk.Client) (sdk.Document, error) {
+func createAndRenameAccount(ctx context.Context, client *sdk.Database) (sdk.Document, error) {
 	key := sdk.Key{Collection: "accounts", ID: "example"}
 	initial := `{
 		"id": "acct-123",
@@ -91,9 +115,9 @@ Enroll collections at initialization. The fixture uses a protected Hitch Topic t
 
 Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
 
-Flashlight Servers are stateless. Route successive requests to any replica that serves the same Hitch Keyspace. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
+Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of databases. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use matching Flashlight v0.9.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
+Use matching Flashlight v0.10.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
 
 Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
@@ -102,6 +126,8 @@ Projection workers [process independent keys concurrently](docs/projection-pipel
 A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
 
 ## Administration
+
+For v0.10.0 replace `FLASHLIGHT_HITCH_KEYSPACE` with `FLASHLIGHT_DATABASES` (Server JSON array) or `FLASHLIGHT_DATABASE` (one name for each initializer, manager, projection or rebuild process). Replace direct SDK client operations with calls on `connection.Database(name)`. Change every replica and client together. Never rerun the initializer on a populated Keyspace.
 
 Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Retain the old release and data when replacing a [pre-Hitch deployment](docs/operations.md#replace-a-pre-hitch-database).
 
@@ -121,7 +147,7 @@ Flashlight exposes `GET /metrics` on the same private listener as the API. In mT
 | BatchGet key slots | `flashlight_batch_get_keys_total` counts requested, duplicate, found, and missing slots on successful calls. |
 | Query work | `flashlight_query_index_entries_examined_total` counts returned covering rows, `flashlight_query_documents_read_total` counts decode attempts, and `flashlight_query_document_bytes_read_total` counts encoded bytes before projection. |
 | Hitch Apply | `flashlight_storage_commit_duration_seconds` times SDK Apply attempts, and `flashlight_storage_commit_outcomes_total` counts `committed`, `not_applied`, and `unknown` outcomes. Attempts include check-only transactions and can outnumber successful RPCs. |
-| Hitch readiness | `flashlight_hitch_keyspace_ready` reports the last authenticated manifest check, not the HTTP drain flag or health of other shards. |
+| Hitch readiness | `flashlight_hitch_keyspace_ready` reports whether all databases passed their latest authenticated manifest checks, not the HTTP drain flag or health of other shards. |
 | Runtime | Go runtime metrics and process metrics on supported platforms. |
 
 For `WatchChanges`, each RPC and HTTP observation covers the stream lifetime. A reconnect starts a new observation. Use `flashlight_rpc_in_flight{method="WatchChanges"}` to track active handlers. Measure delivery delay separately.

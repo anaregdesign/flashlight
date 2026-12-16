@@ -20,7 +20,7 @@ func TestBatchGetExactProtoJSONResponseLimit(t *testing.T) {
 	stamp := &timestamppb.Timestamp{Seconds: 123, Nanos: 123456000}
 	base := strings.Repeat("x", 246500)
 	store := &batchGetTestStore{}
-	request := &pb.BatchGetRequest{}
+	request := &pb.BatchGetRequest{Database: "test"}
 	response := &pb.BatchGetResponse{}
 	var last *pb.Value_StringValue
 	for i := range count {
@@ -83,7 +83,7 @@ func TestBatchGetStopsReadingAfterResponseLimit(t *testing.T) {
 		{name: "ProtoJSON repeated", protocol: []connect.ClientOption{connect.WithProtoJSON()}, repeated: true, reads: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &pb.BatchGetRequest{}
+			request := &pb.BatchGetRequest{Database: "test"}
 			store := &batchGetTestStore{}
 			for i := range document.MaxBatchGetKeys {
 				if tc.repeated && i > 0 && i < document.MaxBatchGetKeys-1 {
@@ -113,7 +113,7 @@ func TestBatchGetRepeatedResultsKeepOrderAndMask(t *testing.T) {
 	a := &pb.DocumentKey{Collection: "items", Id: "a"}
 	b := &pb.DocumentKey{Collection: "items", Id: "b"}
 	c := &pb.DocumentKey{Collection: "items", Id: "c"}
-	request := &pb.BatchGetRequest{Keys: []*pb.DocumentKey{a, b, a, c, b, c, a}, Mask: &pb.DocumentMask{}}
+	request := &pb.BatchGetRequest{Database: "test", Keys: []*pb.DocumentKey{a, b, a, c, b, c, a}, Mask: &pb.DocumentMask{}}
 	for _, tc := range []struct {
 		name string
 		opts []connect.ClientOption

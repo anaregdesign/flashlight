@@ -22,7 +22,7 @@ func (s *unavailableScanSpace) Scan(context.Context, *kv.ScanRequest) (*kv.ScanR
 func TestEmptyQueryRangeSkipsHitchScan(t *testing.T) {
 	space, _ := indexedFixture(t, 1)
 	noScan := &unavailableScanSpace{Keyspace: space}
-	service := document.NewService(openFixture(t, noScan))
+	service := document.NewService("test", openFixture(t, noScan))
 	bound := &document.Scalar{Type: document.StringField, String: "open"}
 	query := document.Query{Collection: "orders", Index: "status-0",
 		NextRange: &document.QueryRange{Lower: bound, Upper: bound}}

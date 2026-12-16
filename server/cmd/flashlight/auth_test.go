@@ -66,7 +66,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	appAPI := pbconnect.NewDocumentServiceClient(app, baseURL)
 	const body = `{"active":true}`
 	put := func(id string) *connect.Request[pb.ApplyRequest] {
-		return connect.NewRequest(&pb.ApplyRequest{
+		return connect.NewRequest(&pb.ApplyRequest{Database: "test",
 			Batch: []*pb.Operation{{
 				Key:             &pb.DocumentKey{Collection: "accounts", Id: id},
 				CurrentDocument: &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: false}},
@@ -75,12 +75,12 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 		})
 	}
 	get := func(id string) *connect.Request[pb.GetRequest] {
-		return connect.NewRequest(&pb.GetRequest{Key: &pb.DocumentKey{Collection: "accounts", Id: id}})
+		return connect.NewRequest(&pb.GetRequest{Database: "test", Key: &pb.DocumentKey{Collection: "accounts", Id: id}})
 	}
 	if _, err := appAPI.Apply(t.Context(), put("authorized")); err != nil {
 		t.Fatalf("authorized Apply: %v", err)
 	}
-	page, err := appAPI.List(t.Context(), connect.NewRequest(&pb.ListRequest{Collection: "accounts"}))
+	page, err := appAPI.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: "accounts"}))
 	if err != nil || len(page.Msg.GetDocuments()) != 1 {
 		t.Fatalf("authorized List: %v, %v", page, err)
 	}

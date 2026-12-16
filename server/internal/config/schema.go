@@ -14,8 +14,9 @@ import (
 // The schema declares the environment variables read by the Flashlight commands.
 // Docker mirrors the native HTTP defaults; it does not provision Hitch.
 var (
+	databaseNames = variable[[]string]{name: "FLASHLIGHT_DATABASES", meaning: "registered databases", parse: parseDatabases, required: true}
 	hitchKeyspace = variable[string]{
-		name: "FLASHLIGHT_HITCH_KEYSPACE", meaning: "dedicated Hitch keyspace", parse: keyspaceName, required: true,
+		name: "FLASHLIGHT_DATABASE", meaning: "dedicated Hitch keyspace", parse: keyspaceName, required: true,
 	}
 	hitchSeeds = variable[[]hitch.SeedStore]{
 		name: "FLASHLIGHT_HITCH_SEEDS", meaning: "three comma-separated id=https://host:port Catalog voters", parse: seedStores, required: true,
@@ -104,21 +105,27 @@ type Database struct {
 }
 
 func (env *environment) database() Database {
-	return Database{
-		Keyspace: read(env, hitchKeyspace), Seeds: read(env, hitchSeeds), CAFile: read(env, hitchCA),
+	settings := env.connection()
+	settings.Keyspace = read(env, hitchKeyspace)
+	return settings
+}
+
+func (env *environment) connection() Database {
+	return Database{Seeds: read(env, hitchSeeds), CAFile: read(env, hitchCA),
 		CertificateFile: read(env, hitchCert), KeyFile: read(env, hitchKey), OperationTimeout: read(env, hitchTimeout),
 	}
 }
 
 type Server struct {
-	Database Database
-	HTTP     httpserver.Config
+	Databases []string
+	Database  Database
+	HTTP      httpserver.Config
 }
 
 func LoadServer(lookup Lookup) (Server, error) {
 	env := environment{lookup: lookup}
 	settings := Server{
-		Database: env.database(),
+		Databases: read(&env, databaseNames), Database: env.connection(),
 		HTTP: httpserver.Config{
 			Address:            read(&env, listenAddr),
 			TLSCertFile:        read(&env, tlsCertFile),

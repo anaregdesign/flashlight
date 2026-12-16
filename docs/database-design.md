@@ -1,12 +1,12 @@
 # Flashlight Database Design
 
-Flashlight serves typed documents over ConnectRPC. Each Server uses the public Hitch Go SDK to access one dedicated Keyspace on a Hitch Store cluster. The Server does not open or own a local database.
+Flashlight serves typed documents over ConnectRPC. Each Server uses the public Hitch Go SDK to access one dedicated Keyspace per registered database on a shared Hitch Store cluster. The Server does not open or own a local database.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** The application contract, Protobuf schema, storage encoding, and recovery artifacts can change in every release.
 
 ## 1. Document model
 
-One Flashlight Keyspace is one logical database. The pair `(collection, id)` identifies a document. Both components are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
+One Flashlight Keyspace is one logical database. Every request selects exactly one [database](#database-routing). The tuple `(database, collection, id)` identifies a document. Collection and ID are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
 
 `Document` carries its key, `create_time`, `update_time`, and a map of field names to typed `Value` messages. Each value selects one Protobuf `oneof` member. The server assigns both timestamps in UTC with microsecond precision.
 
@@ -53,7 +53,7 @@ The Server [admits streams and unary requests separately](configuration.md#http-
 
 ### Pagination
 
-Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty, even on an empty page. List examines at most the requested page size in physical document rows. It consumes deletion markers without returning documents, so its token can encode the ID of a deleted key. It resumes strictly after the last consumed ID, leaving any live row that exceeded the response budget for the next call. Query resumes after the last returned tuple and ID. `List` tokens are scoped to a collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
+Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty, even on an empty page. List examines at most the requested page size in physical document rows. It consumes deletion markers without returning documents, so its token can encode the ID of a deleted key. It resumes strictly after the last consumed ID, leaving any live row that exceeded the response budget for the next call. Query resumes after the last returned tuple and ID. `List` tokens are scoped to a database and collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
 
 ### Field masks
 
@@ -148,6 +148,16 @@ Each synchronous index mutation removes the prior tuple if it changed or ceased 
 
 An enrolled mutation attaches an explicit publication using the encoded primary key. The nine-byte payload is a deletion flag (zero for Put, one for Delete) followed by the document's signed microsecond update time in big-endian order. Hitch supplies identity, partition offsets and durable Group progress. The projection worker uses each notice as a request to read current state. It validates the primary, shadow and affected counters together and updates the asynchronous covering rows, shadow and counts in a guarded decision per batch of distinct documents. All changes for each document stay together. See [projection invariants](projection-engine.md) and [the managed pipeline](projection-pipeline.md).
 
+### Database routing
+
+The Server reads `FLASHLIGHT_DATABASES` once. Names match Hitch Keyspaces exactly. An empty array, duplicate, invalid name, unavailable Keyspace or invalid manifest prevents startup before the listener opens. Each replica opens the same set using one shared Hitch SDK client. It constructs one document service per manifest. Readiness and the manifest health gauge require successful checks for every registered database.
+
+All eight DocumentService requests carry a required `database` string. An omitted or empty name returns `INVALID_ARGUMENT`. Any nonempty name outside the registry returns `NOT_FOUND`. Requests never initialize storage. There is no default, wildcard or cross-database BatchGet, Apply, transaction, query or watch. Document keys are relative to the selected database. Reuse page tokens and acknowledgements only in their original database and scope. Pagination and shard reads do not share a snapshot. A commit with unknown outcome must never be replayed.
+
+Document identities share access to all registered databases. Existing route permissions and change Group bindings still apply across the endpoint. Any shared Group name must be provisioned on each feed where it is used. Only share an endpoint among mutually trusted applications. Database names provide no access control.
+
+Initialize each empty Keyspace separately with `FLASHLIGHT_DATABASE`, its indexes and optional feed. Provision Hitch messaging before cluster bootstrap. Run workers and maintenance commands for one database at a time. To add a database, initialize it, update all replica configurations and restart them before directing traffic to it. Removing a name from the registry leaves its data intact. Preserve source data during cutover and switch matching clients and Servers together.
+
 ### Storage engine boundary
 
 | Owner | Responsibility |
@@ -155,7 +165,7 @@ An enrolled mutation attaches an explicit publication using the encoded primary 
 | Flashlight | Own document semantics, logical record encodings, index membership and covering rows, optimistic guards, request budgets, RPCs, and application verification after restore. |
 | Hitch | Own ordered byte keys, shard reads, revisions, one- or two-phase transaction coordination and recovery, replication, reclamation, and cluster backup and restore. |
 
-Flashlight v0.9.0 targets Hitch SDK `v0.12.0`, Hitch Protobuf `v0.13.0` and Hitch Store `v0.16.0` beta. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
+Flashlight v0.10.0 targets Hitch SDK `v0.12.0`, Hitch Protobuf `v0.13.0` and Hitch Store `v0.16.0` beta. Before sending an Apply it enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
 
 Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 

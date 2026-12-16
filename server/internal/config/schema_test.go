@@ -19,7 +19,7 @@ func lookup(values map[string]string) Lookup {
 
 func databaseEnv() map[string]string {
 	return map[string]string{
-		"FLASHLIGHT_HITCH_KEYSPACE":  "flashlight",
+		"FLASHLIGHT_DATABASE": "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
 		"FLASHLIGHT_HITCH_CERT_FILE": "/hitch/client.pem",
@@ -29,8 +29,8 @@ func databaseEnv() map[string]string {
 
 func testDatabase(timeout time.Duration) Database {
 	return Database{
-		Keyspace: "flashlight", OperationTimeout: timeout,
-		CAFile: "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
+		OperationTimeout: timeout,
+		CAFile:           "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
 		Seeds: []hitch.SeedStore{{StoreID: 1, Origin: "https://one:8443"}, {StoreID: 2, Origin: "https://two:8443"},
 			{StoreID: 3, Origin: "https://[::1]:8443"}},
 	}
@@ -42,7 +42,7 @@ func TestLoadServerDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Server{
-		Database: testDatabase(10 * time.Second),
+		Databases: []string{"flashlight"}, Database: testDatabase(10 * time.Second),
 		HTTP: httpserver.Config{
 			Address: "127.0.0.1:8080", ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
@@ -82,7 +82,7 @@ func TestLoadServerOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Server{
-		Database: testDatabase(8 * time.Second),
+		Databases: []string{"flashlight"}, Database: testDatabase(8 * time.Second),
 		HTTP: httpserver.Config{
 			Address: "[::1]:9876", TLSCertFile: "/tls/cert.pem", TLSKeyFile: "/tls/key.pem", ClientCAFile: "/tls/ca.pem",
 			DocumentClientURIs: []string{"spiffe://apps/api,primary", "spiffe://apps/worker"}, MetricsClientURIs: []string{},
@@ -112,6 +112,9 @@ func TestLoadInitializer(t *testing.T) {
 
 func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 	for name := range databaseEnv() {
+		if name == "FLASHLIGHT_DATABASE" {
+			continue
+		}
 		values := databaseEnv()
 		delete(values, name)
 		if _, err := LoadServer(lookup(values)); err == nil || !strings.Contains(err.Error(), name+" is required") {
@@ -119,7 +122,7 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, input string }{
-		{"FLASHLIGHT_HITCH_KEYSPACE", " "},
+		{"FLASHLIGHT_DATABASES", " "}, {"FLASHLIGHT_DATABASES", "[]"}, {"FLASHLIGHT_DATABASES", `["a","a"]`}, {"FLASHLIGHT_DATABASES", `["a"," "]`},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://two:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=http://one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,1=https://two:8443,3=https://three:8443"},

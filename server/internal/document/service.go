@@ -26,11 +26,12 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	database string
+	store    Store
 }
 
-func NewService(store Store) *Service {
-	return &Service{store: store}
+func NewService(database string, store Store) *Service {
+	return &Service{database: database, store: store}
 }
 
 func (s *Service) Get(ctx context.Context, key Key) (*Document, error) {
@@ -60,7 +61,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	if err != nil {
 		return Page{}, err
 	}
-	after, err := readPageToken(collection, pageToken)
+	after, err := readPageToken(s.database+"/"+collection, pageToken)
 	if err != nil {
 		return Page{}, err
 	}
@@ -70,7 +71,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 		return Page{}, err
 	}
 	if last != "" {
-		page.NextToken = encodePageToken(collection, last)
+		page.NextToken = encodePageToken(s.database+"/"+collection, last)
 	}
 	return page, nil
 }
@@ -129,7 +130,7 @@ func readPageToken(collection, token string) (string, error) {
 		return "", nil
 	}
 	encoding := base64.RawURLEncoding.Strict()
-	if len(token) > encoding.EncodedLen(MaxCollectionBytes+1+MaxIDBytes) {
+	if len(token) > encoding.EncodedLen(len(collection)+1+MaxIDBytes) {
 		return "", ErrInvalidArgument
 	}
 	raw, err := encoding.DecodeString(token)

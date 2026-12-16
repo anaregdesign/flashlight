@@ -11,7 +11,7 @@ An index belongs to one collection and consists of one to four ordered field des
 Supply a JSON array in `FLASHLIGHT_INDEXES` when initializing a dedicated, empty Keyspace. This example declares a compound index. Configure the [Hitch connection](configuration.md#hitch-connection) before running the initializer.
 
 ```sh
-FLASHLIGHT_INDEXES='[{"collection":"orders","name":"by_status_created","fields":[
+FLASHLIGHT_DATABASE=shop FLASHLIGHT_INDEXES='[{"collection":"orders","name":"by_status_created","fields":[
   {"path":["status"],"type":"string"},
   {"path":["created_at"],"type":"timestamp"}
 ]}]' flashlight-init
@@ -44,13 +44,13 @@ curl --fail-with-body -sS --cacert ./server-ca.pem \
   --cert ./orders.pem --key ./orders-key.pem \
   https://localhost:8080/flashlight.v1.DocumentService/Query \
   -H 'Content-Type: application/json' -H 'Connect-Protocol-Version: 1' \
-  -d '{"collection":"orders","index":"by_status_created","equalPrefix":[{"stringValue":"pending"}],"nextRange":{"lower":{"timestampValue":"2024-08-01T00:00:00Z"},"upper":{"timestampValue":"2024-08-02T00:00:00Z"}},"pageSize":25}'
+  -d '{"database":"shop","collection":"orders","index":"by_status_created","equalPrefix":[{"stringValue":"pending"}],"nextRange":{"lower":{"timestampValue":"2024-08-01T00:00:00Z"},"upper":{"timestampValue":"2024-08-02T00:00:00Z"}},"pageSize":25}'
 ```
 
-In the Go SDK, call `client.Query(ctx, sdk.Query{...})` with typed `pb.Scalar` operands. The [Go example](service-client-release.md#query-and-apply-update-time-checks) imports `github.com/anaregdesign/flashlight/pb/flashlight/v1` as `pb`. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Declare a separate single-field index when those documents must be included in a query by that field. A missing index returns `FAILED_PRECONDITION`.
+Start the Server with `FLASHLIGHT_DATABASES='["shop"]'`. In the Go SDK, select `client := connection.Database("shop")`, then call `client.Query(ctx, sdk.Query{...})` with typed `pb.Scalar` operands. The [Go example](service-client-release.md#query-and-apply-update-time-checks) imports `github.com/anaregdesign/flashlight/pb/flashlight/v1` as `pb`. Even an equality-only prefix searches the named index, so it excludes documents missing an unconstrained suffix field. Declare a separate single-field index when those documents must be included in a query by that field. A missing index returns `FAILED_PRECONDITION`.
 
 Set `sdk.Query.Mask` to a mask such as `sdk.DocumentMask{"status", "created_at"}` to return just those fields. In Connect JSON, the equivalent is `"mask":{"fieldPaths":[{"segments":["status"]},{"segments":["created_at"]}]}`. An omitted mask returns all fields. An explicit empty mask returns only the key and timestamps. A different mask can change the page boundary when the encoded response reaches its size limit. [Field masks](database-design.md#field-masks)
 
-Results sort by the complete index tuple and then the document ID. Reuse `nextPageToken` with the same collection, index, and predicate in the same Keyspace and manifest. Page size defaults to 50 and permits up to 100 documents. A shard boundary or response byte budget can end a page early. Follow nonempty tokens even if a page is short; a continuation may lead to an empty final page. Each nonempty page reads one shard at one point in time. Updates between pages can move a document across the resume position. Discard tokens on cutover or restore; they are not a snapshot or an authorization credential.
+Results sort by the complete index tuple and then the document ID. Reuse `nextPageToken` with the same database, collection, index, and predicate in the same Keyspace and manifest. Page size defaults to 50 and permits up to 100 documents. A shard boundary or response byte budget can end a page early. Follow nonempty tokens even if a page is short; a continuation may lead to an empty final page. Each nonempty page reads one shard at one point in time. Updates between pages can move a document across the resume position. Discard tokens on cutover or restore; they are not a snapshot or an authorization credential.
 
 Use `flashlight_query_index_entries_examined_total` for covering records received from Hitch and `flashlight_query_documents_read_total` for records sent through the covering document decoder. `flashlight_query_document_bytes_read_total` counts their encoded bytes before projection.
