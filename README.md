@@ -43,7 +43,13 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 ## Go SDK
 
-This example uses the Server and Go SDK from the same checkout. If you use a tagged release, follow the README at its tag. [Go workspace setup](docs/service-client-release.md) · [Releases](https://github.com/anaregdesign/flashlight/releases)
+Install the [Go SDK](sdk) in your application module.
+
+```sh
+go get github.com/anaregdesign/flashlight/sdk@v0.11.0
+```
+
+Import `github.com/anaregdesign/flashlight/sdk` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
 
 ### Shared endpoint
 
@@ -119,13 +125,13 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of databases. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Use matching Flashlight v0.10.0 Server, SDK and Protobuf modules with Hitch v0.16.0 beta on fresh Store volumes (format 12, backup format 6). The Document API remains in `flashlight.v1` and Flashlight keeps manifest version 3. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
+Flashlight v0.11.0 keeps the v0.10.0 RPC and storage contracts. The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 3 and Hitch Store v0.16.0 beta (format 12, backup format 6). Existing v0.10.0 databases on these formats require no data migration for the SDK aliases. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
 
 Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
 ## Recover from an uncertain commit
 
-A lost response, deadline, or `CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
+A lost response, deadline, or `*sdk.CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
 
 ## Administration
 
@@ -164,7 +170,16 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 ## Go module releases
 
-Go versions are tagged separately as `pb/vX.Y.Z`, `sdk/vX.Y.Z`, and `server/vX.Y.Z`. Use the same release family across client and server. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
+| Component | Version | Used by |
+| --- | --- | --- |
+| Flashlight Go SDK | `sdk/v0.11.0` | Go applications |
+| Flashlight Server | `server/v0.11.0` | `ghcr.io/anaregdesign/flashlight:v0.11.0` |
+| Flashlight Protobuf | `pb/v0.10.0` | Flashlight SDK and Server |
+| Hitch Go SDK | `sdk/v0.13.0` | Flashlight Server |
+| Hitch Protobuf | `pb/v0.13.0` | Hitch SDK |
+| Hitch Store | `v0.16.0` beta | Flashlight storage cluster |
+
+Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
@@ -176,7 +191,7 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 | [`sdk/`](sdk) | Go client for typed reads and queries, JSON writes and patches, atomic batches, optimistic transactions, change consumption and materialized counts. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Hitch SDK storage adapter. |
 
-`pb` is the shared API contract. Both client and server code can use it without depending on each other. The root workspace includes all three modules for local development.
+The SDK and Server depend independently on `pb`. The Server uses its generated ConnectRPC bindings and typed document messages for RPCs and persistence. Applications using only the SDK see `pb` as an indirect dependency. The root workspace includes all three modules for local development.
 
 ## Development
 

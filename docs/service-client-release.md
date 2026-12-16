@@ -1,18 +1,22 @@
 # Service client setup
 
-**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Use matching Flashlight Server, Protobuf, and SDK versions. For a tagged release, use the SDK install command and Server image tag from the [GitHub release notes](https://github.com/anaregdesign/flashlight/releases). Set `image` to the published tag and run `docker pull "$image"` before the Docker examples.
+**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Use the [module and image versions](../README.md#go-module-releases) for this release. See the [release notes](https://github.com/anaregdesign/flashlight/releases) for other versions.
 
-To import an unreleased SDK from a separate Go module, add its module and the Flashlight `pb` and `sdk` modules to a Go workspace. Run this from a directory without an existing `go.work` file.
+Install the SDK in your application's Go module and pull the Server image for the examples below.
 
 ```sh
-go work init /path/to/consumer /path/to/flashlight/pb /path/to/flashlight/sdk
+go get github.com/anaregdesign/flashlight/sdk@v0.11.0
+image=ghcr.io/anaregdesign/flashlight:v0.11.0
+docker pull "$image"
 ```
 
-The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format). Install or build the SDK against the matching published `pb` module outside the workspace when validating a release.
+Import `github.com/anaregdesign/flashlight/sdk` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Existing callers can switch generated field values, query operands and error details to their [SDK aliases](database-design.md#go-sdk-types) without changing how they construct or inspect them. Remove unused Protobuf imports and run `go mod tidy` after the switch. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
+
+The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format).
 
 ## Start the Server with an expiry index
 
-To test a source checkout, build and tag its image locally.
+Skip this build if you pulled the Server image above. To test a source checkout, build a local image.
 
 ```sh
 image=flashlight:local
@@ -60,9 +64,9 @@ The Server opens the existing manifest and index. No local data volume or separa
 
 ## Write and patch with JSON
 
-Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string to `client.Put` for an insert or full replacement. Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
+Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
 
-The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed Protobuf `MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
+The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed `sdk.MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
 
 ```go
 package example
@@ -79,7 +83,33 @@ func suspendAccount(ctx context.Context, client *sdk.Database, account sdk.Docum
 }
 ```
 
-The SDK converts integer literals to signed 64-bit values when they fit, then to unsigned 64-bit values when possible. Fractions, exponent notation, and integers outside those ranges become exact decimals. JSON strings remain strings, including date and timestamp text. Use `sdk.TypedPutOperation` or `sdk.TypedPatchOperation` with a Protobuf `MapValue` in `client.Apply` when the application needs an explicit `Date`, `Timestamp`, `double`, or unsigned integer type. Handle the error from `sdk.TypedPatchOperation` before passing its operation to `client.Apply`.
+The SDK converts integer literals to signed 64-bit values when they fit, then to unsigned 64-bit values when possible. Fractions, exponent notation, and integers outside those ranges become exact decimals. JSON strings remain strings, including date and timestamp text.
+
+## Write typed values
+
+Use `sdk.TypedPutOperation` or `sdk.TypedPatchOperation` with a `*sdk.MapValue` to select exact types, including `sdk.Date` and `sdk.Timestamp`. Choose a concrete `sdk.Value_*` variant for each field. This example inserts an indexed expiration time and stores an explicit null for the last use.
+
+```go
+package example
+
+import (
+	"context"
+	"time"
+
+	"github.com/anaregdesign/flashlight/sdk"
+)
+
+func createGrant(ctx context.Context, client *sdk.Database, id sdk.ID, expiry time.Time) (*time.Time, error) {
+	key := sdk.Key{Collection: "auth_records", ID: id}
+	body := &sdk.MapValue{Fields: map[string]*sdk.Value{
+		"expiry_ms": {Kind: &sdk.Value_IntegerValue{IntegerValue: expiry.UnixMilli()}},
+		"last_use":  {Kind: &sdk.Value_NullValue{NullValue: sdk.NullValue_NULL_VALUE_NULL}},
+	}}
+	return client.Apply(ctx, sdk.TypedPutOperation(key, body, sdk.Exists(false)))
+}
+```
+
+For partial updates, handle the error from `sdk.TypedPatchOperation` before passing its operation to `client.Apply`.
 
 ## Query and apply update-time checks
 
@@ -91,7 +121,6 @@ package example
 import (
 	"context"
 
-	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
 )
 
@@ -99,7 +128,7 @@ func expiringRecords(ctx context.Context, client *sdk.Database, beforeMillis int
 	return client.Query(ctx, sdk.Query{
 		Collection: "auth_records",
 		Index:      "by_expiry",
-		NextRange:  &pb.Range{Upper: &pb.Scalar{Value: &pb.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
+		NextRange:  &sdk.Range{Upper: &sdk.Scalar{Value: &sdk.Scalar_IntegerValue{IntegerValue: beforeMillis}}},
 		PageSize:   25,
 		PageToken:  pageToken,
 		Mask:       sdk.DocumentMask{"expiry_ms"},

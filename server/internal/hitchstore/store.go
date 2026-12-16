@@ -14,7 +14,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
@@ -36,10 +35,10 @@ var (
 // Keyspace is the subset of the public Hitch SDK used by Flashlight.
 type Keyspace interface {
 	Name() string
-	Get(context.Context, *kv.GetRequest) (*kv.GetResponse, error)
-	BatchGetKeys(context.Context, [][]byte) ([]*kv.BatchGetResult, error)
-	Scan(context.Context, *kv.ScanRequest) (*kv.ScanResponse, error)
-	Apply(context.Context, *kv.ApplyRequest) (*kv.ApplyResponse, error)
+	Get(context.Context, *hitch.GetRequest) (*hitch.GetResponse, error)
+	BatchGetKeys(context.Context, [][]byte) ([]*hitch.BatchGetResult, error)
+	Scan(context.Context, *hitch.ScanRequest) (*hitch.ScanResponse, error)
+	Apply(context.Context, *hitch.ApplyRequest) (*hitch.ApplyResponse, error)
 }
 
 var _ Keyspace = (*hitch.Keyspace)(nil)
@@ -81,14 +80,14 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 	if err != nil {
 		return err
 	}
-	request := &kv.ApplyRequest{Keyspace: space.Name(), Checks: []*kv.Check{checkedRecord(catalogKey, nil)},
-		Mutations: []*kv.Mutation{hitch.PutMutation(catalogKey, data)}}
+	request := &hitch.ApplyRequest{Keyspace: space.Name(), Checks: []*hitch.Check{checkedRecord(catalogKey, nil)},
+		Mutations: []*hitch.Mutation{hitch.PutMutation(catalogKey, data)}}
 	if err := validateBatch(request); err != nil {
 		return err
 	}
 	// Scan through empty shard pages. A dedicated Keyspace must not contain
 	// records from another application, even at keys Flashlight doesn't use.
-	scan := &kv.ScanRequest{Limit: 1}
+	scan := &hitch.ScanRequest{Limit: 1}
 	for {
 		page, err := space.Scan(ctx, scan)
 		if err != nil {
@@ -123,7 +122,7 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 }
 
 func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error) {
-	response, err := space.Get(ctx, &kv.GetRequest{Key: catalogKey})
+	response, err := space.Get(ctx, &hitch.GetRequest{Key: catalogKey})
 	if err != nil {
 		return nil, storageError(err)
 	}
@@ -170,7 +169,7 @@ func (s *Store) WatchHealth(parent context.Context) func() {
 			case <-ticker.C:
 			}
 			probe, stop := context.WithTimeout(ctx, 2*time.Second)
-			response, err := s.space.Get(probe, &kv.GetRequest{Key: catalogKey})
+			response, err := s.space.Get(probe, &hitch.GetRequest{Key: catalogKey})
 			stop()
 			if ctx.Err() != nil {
 				return
@@ -199,7 +198,7 @@ func (s *Store) WatchHealth(parent context.Context) func() {
 
 func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, error) {
 	encoded := storageKey(key)
-	response, err := s.space.Get(ctx, &kv.GetRequest{Key: encoded})
+	response, err := s.space.Get(ctx, &hitch.GetRequest{Key: encoded})
 	if err != nil {
 		return nil, storageError(err)
 	}
@@ -266,7 +265,7 @@ func storageError(err error) error {
 	}
 }
 
-func validateBatch(request *kv.ApplyRequest) error {
+func validateBatch(request *hitch.ApplyRequest) error {
 	if len(request.Checks)+len(request.Mutations) > maxHitchEntries || proto.Size(request) > maxHitchMessage {
 		return fmt.Errorf("Apply exceeds the Hitch transaction budget: %w", document.ErrResourceLimit)
 	}

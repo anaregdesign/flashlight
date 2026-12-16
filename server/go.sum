@@ -4,8 +4,8 @@ github.com/anaregdesign/flashlight/pb v0.10.0 h1:b/UXt916pHXemCUB8kXkoTP7c1ydElW
 github.com/anaregdesign/flashlight/pb v0.10.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
 github.com/anaregdesign/hitch/pb v0.13.0 h1:dt6jCVRqRsuhGpspa56a6XKGOLlyw+xoL8KHCzxLmoQ=
 github.com/anaregdesign/hitch/pb v0.13.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
-github.com/anaregdesign/hitch/sdk v0.12.0 h1:SJK1iUwaZTo44adl+af9IGqDfy4YKiJoe1D9EUQkBBk=
-github.com/anaregdesign/hitch/sdk v0.12.0/go.mod h1:4eWym5ypsouWmbarCBQVTAUIdYpWUeAcTJGVMME2jjM=
+github.com/anaregdesign/hitch/sdk v0.13.0 h1:3El06csjVTxRHpRfe89O9CY86SfJT67p5aWXUKQU7Ak=
+github.com/anaregdesign/hitch/sdk v0.13.0/go.mod h1:4eWym5ypsouWmbarCBQVTAUIdYpWUeAcTJGVMME2jjM=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

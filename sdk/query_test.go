@@ -57,7 +57,9 @@ func TestQueryOverConnect(t *testing.T) {
 			page, err := client.Query(t.Context(), sdk.Query{
 				AllowEventual: test.allowEventual,
 				Collection:    "orders", Index: "by_status_and_date", PageSize: 1, PageToken: "page-one",
-				EqualPrefix: request.EqualPrefix, NextRange: request.NextRange, Mask: test.mask,
+				EqualPrefix: []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: "pending"}}},
+				NextRange:   &sdk.Range{Lower: &sdk.Scalar{Value: &sdk.Scalar_IntegerValue{IntegerValue: 9007199254740993}}},
+				Mask:        test.mask,
 			})
 			if err != nil || !matchesPage(page, &pb.ListResponse{
 				Documents: want.Documents, NextPageToken: want.NextPageToken,

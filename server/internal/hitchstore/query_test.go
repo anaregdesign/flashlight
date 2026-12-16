@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
+	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 type unavailableScanSpace struct {
@@ -14,7 +14,7 @@ type unavailableScanSpace struct {
 	scans int
 }
 
-func (s *unavailableScanSpace) Scan(context.Context, *kv.ScanRequest) (*kv.ScanResponse, error) {
+func (s *unavailableScanSpace) Scan(context.Context, *hitch.ScanRequest) (*hitch.ScanResponse, error) {
 	s.scans++
 	return nil, errors.New("unexpected Hitch Scan")
 }

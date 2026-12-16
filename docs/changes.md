@@ -130,7 +130,7 @@ Use `AllowEventual: true` (Connect JSON `allowEventual`) on every asynchronous Q
 
 ```go
 func openTickets(ctx context.Context, client *sdk.Database) (sdk.Page, uint64, error) {
-	tuple := []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "open"}}}
+	tuple := []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: "open"}}}
 	page, err := client.Query(ctx, sdk.Query{
 		Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true,
 	})

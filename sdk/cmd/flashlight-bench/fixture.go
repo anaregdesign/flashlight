@@ -7,9 +7,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 
-	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdk"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -36,9 +34,9 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Database, stderr
 	if c.indexed() {
 		_, err := client.Query(ctx, sdk.Query{
 			Collection: sdk.Collection(c.collection), Index: queryIndex,
-			EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: tenant(0)}}},
-			NextRange: &pb.Range{Lower: &pb.Scalar{
-				Value: &pb.Scalar_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: fixtureEpoch}},
+			EqualPrefix: []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: tenant(0)}}},
+			NextRange: &sdk.Range{Lower: &sdk.Scalar{
+				Value: &sdk.Scalar_TimestampValue{TimestampValue: &sdk.Timestamp{Seconds: fixtureEpoch}},
 			}},
 			PageSize: 1,
 		})
@@ -55,7 +53,7 @@ func prepareFixture(ctx context.Context, c options, client *sdk.Database, stderr
 		end := offset + min(c.batchSize, c.documents-offset)
 		for i := offset; i < end; i++ {
 			payload := makePayload(rand.NewPCG(c.seed, uint64(i)), scratch)
-			var body *pb.MapValue
+			var body *sdk.MapValue
 			switch c.scenario {
 			case "hot-transaction":
 				body = inventoryBody(i, payload)
@@ -86,34 +84,34 @@ func tenant(number int) string {
 	return "tenant-" + strconv.Itoa(number)
 }
 
-func stringValue(value string) *pb.Value {
-	return &pb.Value{Kind: &pb.Value_StringValue{StringValue: value}}
+func stringValue(value string) *sdk.Value {
+	return &sdk.Value{Kind: &sdk.Value_StringValue{StringValue: value}}
 }
 
-func integerValue(value int64) *pb.Value {
-	return &pb.Value{Kind: &pb.Value_IntegerValue{IntegerValue: value}}
+func integerValue(value int64) *sdk.Value {
+	return &sdk.Value{Kind: &sdk.Value_IntegerValue{IntegerValue: value}}
 }
 
-func timestampValue(value int64) *pb.Value {
-	return &pb.Value{Kind: &pb.Value_TimestampValue{TimestampValue: &timestamppb.Timestamp{Seconds: value}}}
+func timestampValue(value int64) *sdk.Value {
+	return &sdk.Value{Kind: &sdk.Value_TimestampValue{TimestampValue: &sdk.Timestamp{Seconds: value}}}
 }
 
-func mapValue(fields map[string]*pb.Value) *pb.Value {
-	return &pb.Value{Kind: &pb.Value_MapValue{MapValue: &pb.MapValue{Fields: fields}}}
+func mapValue(fields map[string]*sdk.Value) *sdk.Value {
+	return &sdk.Value{Kind: &sdk.Value_MapValue{MapValue: &sdk.MapValue{Fields: fields}}}
 }
 
-func orderBody(c options, number int, payload string) *pb.MapValue {
-	return &pb.MapValue{Fields: map[string]*pb.Value{
+func orderBody(c options, number int, payload string) *sdk.MapValue {
+	return &sdk.MapValue{Fields: map[string]*sdk.Value{
 		"tenant":      stringValue(tenant(number % c.tenants())),
 		"updated_at":  timestampValue(fixtureEpoch + int64(number)),
 		"status":      stringValue(orderStatuses[number%len(orderStatuses)]),
 		"total_cents": integerValue(299 + int64(number%10000)),
 		"views":       integerValue(0),
-		"customer": mapValue(map[string]*pb.Value{
+		"customer": mapValue(map[string]*sdk.Value{
 			"id":      stringValue("customer-" + strconv.Itoa(number%1000)),
 			"country": stringValue("JP"),
 		}),
-		"metadata": mapValue(map[string]*pb.Value{
+		"metadata": mapValue(map[string]*sdk.Value{
 			"channel":   stringValue("web"),
 			"last_seen": timestampValue(fixtureEpoch),
 		}),
@@ -121,8 +119,8 @@ func orderBody(c options, number int, payload string) *pb.MapValue {
 	}}
 }
 
-func inventoryBody(number int, payload string) *pb.MapValue {
-	return &pb.MapValue{Fields: map[string]*pb.Value{
+func inventoryBody(number int, payload string) *sdk.MapValue {
+	return &sdk.MapValue{Fields: map[string]*sdk.Value{
 		"sku":       stringValue("product-" + strconv.Itoa(number/8)),
 		"warehouse": stringValue("warehouse-" + strconv.Itoa(number%8)),
 		"stock":     integerValue(1_000_000_000),
@@ -130,8 +128,8 @@ func inventoryBody(number int, payload string) *pb.MapValue {
 	}}
 }
 
-func eventBody(number uint64, tenantNumber int, payload string) *pb.MapValue {
-	return &pb.MapValue{Fields: map[string]*pb.Value{
+func eventBody(number uint64, tenantNumber int, payload string) *sdk.MapValue {
+	return &sdk.MapValue{Fields: map[string]*sdk.Value{
 		"kind":        stringValue(eventTypes[number%uint64(len(eventTypes))]),
 		"tenant":      stringValue(tenant(tenantNumber)),
 		"received_at": timestampValue(fixtureEpoch + int64(number%2_000_000_000)),

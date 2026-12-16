@@ -9,7 +9,7 @@ import (
 
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
+	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -62,7 +62,7 @@ func deletionMarker(last document.UpdateTime) []byte {
 	return binary.BigEndian.AppendUint64([]byte{markerPrefix}, uint64(last))
 }
 
-func decodeRow(record *kv.Record, key document.Key, encoded []byte) (documentRow, error) {
+func decodeRow(record *hitch.Record, key document.Key, encoded []byte) (documentRow, error) {
 	if record == nil {
 		return documentRow{last: initialUpdateTime}, nil
 	}
@@ -93,7 +93,7 @@ func encodeDocument(key document.Key, created, updated document.UpdateTime, body
 	})
 }
 
-func decodeRecord(record *kv.Record, key document.Key, encoded []byte) (*document.Document, error) {
+func decodeRecord(record *hitch.Record, key document.Key, encoded []byte) (*document.Document, error) {
 	data := record.GetValue()
 	if !bytes.Equal(record.GetKey(), encoded) || len(data) == 0 || len(data) > maxDocumentRecordBytes {
 		return nil, errors.New("invalid stored document record")

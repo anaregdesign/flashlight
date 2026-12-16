@@ -8,7 +8,6 @@ import (
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -88,8 +87,8 @@ func TestListResumesAfterConsumedRows(t *testing.T) {
 func TestRejectUnsupportedManifestAndCorruptMarkers(t *testing.T) {
 	ctx := t.Context()
 	space := hitchtest.New()
-	_, err := space.Apply(ctx, &kv.ApplyRequest{Keyspace: space.Name(),
-		Mutations: []*kv.Mutation{hitch.PutMutation(catalogKey, []byte(`{"version":1,"indexes":null}`))}})
+	_, err := space.Apply(ctx, &hitch.ApplyRequest{Keyspace: space.Name(),
+		Mutations: []*hitch.Mutation{hitch.PutMutation(catalogKey, []byte(`{"version":1,"indexes":null}`))}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +97,7 @@ func TestRejectUnsupportedManifestAndCorruptMarkers(t *testing.T) {
 	}
 	key := document.Key{Collection: "orders", ID: "one"}
 	encoded := storageKey(key)
-	for _, record := range []*kv.Record{
+	for _, record := range []*hitch.Record{
 		{Key: encoded, Value: []byte{0}},
 		{Key: encoded, Value: deletionMarker(document.MinUpdateTime - 1)},
 		{Key: encoded, Value: deletionMarker(document.MaxUpdateTime + 1)},
@@ -108,7 +107,7 @@ func TestRejectUnsupportedManifestAndCorruptMarkers(t *testing.T) {
 			t.Fatalf("accepted corrupt marker %v", record)
 		}
 	}
-	if _, err := decodeRecord(&kv.Record{Key: encoded, Value: deletionMarker(1)}, key, encoded); err == nil {
+	if _, err := decodeRecord(&hitch.Record{Key: encoded, Value: deletionMarker(1)}, key, encoded); err == nil {
 		t.Fatal("accepted marker as a covering document")
 	}
 }

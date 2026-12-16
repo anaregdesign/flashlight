@@ -11,41 +11,40 @@ import (
 
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 type fakeAdmin struct {
-	states    []*cluster.InspectResponse
+	states    []*hitch.ClusterInspectResponse
 	plans     []hitch.RebalancePlan
-	creates   []*cluster.ControlRequest
+	creates   []*hitch.ClusterControlRequest
 	interrupt bool
 }
 
-func projectionState() *cluster.InspectResponse {
-	return &cluster.InspectResponse{Partitions: 2, Exists: true, Incarnation: []byte("live"), Policy: &cluster.SubscriptionPolicy{Protected: true, Principals: []string{"projector"}}}
+func projectionState() *hitch.ClusterInspectResponse {
+	return &hitch.ClusterInspectResponse{Partitions: 2, Exists: true, Incarnation: []byte("live"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true, Principals: []string{"projector"}}}
 }
 
-func (a *fakeAdmin) Inspect(_ context.Context, t *cluster.TopicPartition, _ string) (*cluster.InspectResponse, error) {
+func (a *fakeAdmin) Inspect(_ context.Context, t *hitch.ClusterTopicPartition, _ string) (*hitch.ClusterInspectResponse, error) {
 	return a.states[t.Partition], nil
 }
 
-func (a *fakeAdmin) Control(_ context.Context, q *cluster.ControlRequest) (*cluster.ControlResponse, error) {
+func (a *fakeAdmin) Control(_ context.Context, q *hitch.ClusterControlRequest) (*hitch.ClusterControlResponse, error) {
 	s := a.states[q.Topic.Partition]
-	if q.Action != cluster.ControlAction_CONTROL_ACTION_CREATE || s.Exists || q.ExpectedRevision != s.Revision || !bytes.Equal(q.ExpectedIncarnation, s.Incarnation) {
+	if q.Action != hitch.ClusterControlAction_CONTROL_ACTION_CREATE || s.Exists || q.ExpectedRevision != s.Revision || !bytes.Equal(q.ExpectedIncarnation, s.Incarnation) {
 		return nil, errors.New("unexpected control")
 	}
 	a.creates = append(a.creates, q)
 	s.Exists, s.Policy, s.Revision = true, q.Policy, 1
-	return &cluster.ControlResponse{Revision: 1}, nil
+	return &hitch.ClusterControlResponse{Revision: 1}, nil
 }
 
 // The SDK owns the winner function. This fake exposes only the assignment
 // revision and the confirmed prefix from a partially successful plan.
-func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*cluster.ControlResponse, error) {
+func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*hitch.ClusterControlResponse, error) {
 	a.plans = append(a.plans, p)
-	var done []*cluster.ControlResponse
+	var done []*hitch.ClusterControlResponse
 	for i, s := range a.states {
 		if a.interrupt && i == 1 {
 			return done, errors.New("lost assignment reply")
@@ -53,13 +52,13 @@ func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*clus
 		if p.ExpectedRevisions[i] != s.Revision || p.Revision <= s.Assignment.GetRevision() || !bytes.Equal(s.Incarnation, p.ClusterIncarnation) {
 			return done, errors.New("stale plan")
 		}
-		s.Assignment = &cluster.Assignment{Revision: p.Revision}
+		s.Assignment = &hitch.ClusterAssignment{Revision: p.Revision}
 		if len(p.Workers) > 0 {
 			s.Assignment.Consumer, s.Assignment.Principal = p.Workers[0].Consumer, p.Workers[0].Principal
 		}
 		s.Revision++
-		s.Audit = &cluster.ControlAudit{Reason: p.Reason, Action: cluster.ControlAction_CONTROL_ACTION_ASSIGN, Revision: s.Revision}
-		done = append(done, &cluster.ControlResponse{Revision: s.Revision})
+		s.Audit = &hitch.ClusterControlAudit{Reason: p.Reason, Action: hitch.ClusterControlAction_CONTROL_ACTION_ASSIGN, Revision: s.Revision}
+		done = append(done, &hitch.ClusterControlResponse{Revision: s.Revision})
 	}
 	return done, nil
 }
@@ -69,7 +68,7 @@ func settings() config.Management {
 }
 
 func TestReconcileAfterPartialAssignmentAndControllerRestart(t *testing.T) {
-	a := &fakeAdmin{states: []*cluster.InspectResponse{projectionState(), projectionState()}, interrupt: true}
+	a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{projectionState(), projectionState()}, interrupt: true}
 	m := settings()
 	if Manage(t.Context(), m, a) == nil {
 		t.Fatal("partial assignment reported as complete")
@@ -92,24 +91,26 @@ func TestReconcileAfterPartialAssignmentAndControllerRestart(t *testing.T) {
 }
 
 func TestRebalanceFailsClosed(t *testing.T) {
-	for reason, mutate := range map[string]func(*cluster.InspectResponse){
-		"incarnation": func(s *cluster.InspectResponse) { s.Incarnation = []byte("restored") },
-		"count":       func(s *cluster.InspectResponse) { s.Partitions = 1 },
-		"expired":     func(s *cluster.InspectResponse) { s.OffsetExpired = true },
-		"replay":      func(s *cluster.InspectResponse) { s.Policy.Protected = false },
-		"selector":    func(s *cluster.InspectResponse) { s.Policy.KeyPrefix = []byte{1} },
-		"quarantine":  func(s *cluster.InspectResponse) { s.Policy.MaxNacks = 1 },
-		"revision":    func(s *cluster.InspectResponse) { s.Assignment = &cluster.Assignment{Revision: math.MaxUint64} },
+	for reason, mutate := range map[string]func(*hitch.ClusterInspectResponse){
+		"incarnation": func(s *hitch.ClusterInspectResponse) { s.Incarnation = []byte("restored") },
+		"count":       func(s *hitch.ClusterInspectResponse) { s.Partitions = 1 },
+		"expired":     func(s *hitch.ClusterInspectResponse) { s.OffsetExpired = true },
+		"replay":      func(s *hitch.ClusterInspectResponse) { s.Policy.Protected = false },
+		"selector":    func(s *hitch.ClusterInspectResponse) { s.Policy.KeyPrefix = []byte{1} },
+		"quarantine":  func(s *hitch.ClusterInspectResponse) { s.Policy.MaxNacks = 1 },
+		"revision": func(s *hitch.ClusterInspectResponse) {
+			s.Assignment = &hitch.ClusterAssignment{Revision: math.MaxUint64}
+		},
 	} {
 		t.Run(reason, func(t *testing.T) {
-			a := &fakeAdmin{states: []*cluster.InspectResponse{projectionState(), projectionState()}}
+			a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{projectionState(), projectionState()}}
 			mutate(a.states[1])
 			if Manage(t.Context(), settings(), a) == nil || len(a.plans) != 0 {
 				t.Fatal("invalid roster or policy accepted")
 			}
 		})
 	}
-	a := &fakeAdmin{states: []*cluster.InspectResponse{projectionState(), projectionState()}}
+	a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{projectionState(), projectionState()}}
 	c := controller{admin: a, settings: settings()}
 	if c.assign(t.Context(), func(context.Context) ([]string, error) { return nil, errors.New("list failed") }) == nil || len(a.plans) != 0 {
 		t.Fatal("failed observation parked workers")
@@ -123,7 +124,7 @@ func TestRebalanceFailsClosed(t *testing.T) {
 
 func TestExternalGroupPolicyDoesNotResetExistingProgress(t *testing.T) {
 	for _, retention := range []string{"replay", "protected"} {
-		a := &fakeAdmin{states: []*cluster.InspectResponse{{Incarnation: []byte("live"), Partitions: 2}, {Incarnation: []byte("live"), Partitions: 2}}}
+		a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{{Incarnation: []byte("live"), Partitions: 2}, {Incarnation: []byte("live"), Partitions: 2}}}
 		m := settings()
 		m.Principal, m.Workers = "", nil
 		m.Groups = []config.ExternalGroup{{Group: "external", Principal: "reader", Collection: "orders", Retention: retention, Start: "earliest"}}
@@ -136,7 +137,7 @@ func TestExternalGroupPolicyDoesNotResetExistingProgress(t *testing.T) {
 			t.Fatal("group progress reset")
 		}
 		for _, r := range a.creates {
-			expected := &cluster.SubscriptionPolicy{Protected: retention == "protected", Principals: []string{"reader"}, Kind: cluster.EventKind_EVENT_KIND_PUBLICATION, KeyPrefix: []byte("\x01\x06orders")}
+			expected := &hitch.ClusterSubscriptionPolicy{Protected: retention == "protected", Principals: []string{"reader"}, Kind: hitch.ClusterEventKind_EVENT_KIND_PUBLICATION, KeyPrefix: []byte("\x01\x06orders")}
 			if !r.GetEarliest() || !proto.Equal(expected, r.Policy) {
 				t.Fatalf("wrong policy %+v", r)
 			}

@@ -9,17 +9,16 @@ import (
 
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 const applyAttempts = 3
 
-func checkedRecord(key []byte, record *kv.Record) *kv.Check {
+func checkedRecord(key []byte, record *hitch.Record) *hitch.Check {
 	if record == nil {
-		return &kv.Check{Key: key, Condition: &kv.Check_Existence{Existence: kv.Existence_EXISTENCE_ABSENT}}
+		return &hitch.Check{Key: key, Condition: &hitch.Check_Existence{Existence: hitch.Existence_EXISTENCE_ABSENT}}
 	}
-	return &kv.Check{Key: key, Condition: &kv.Check_Revision{Revision: record.GetRevision()}}
+	return &hitch.Check{Key: key, Condition: &hitch.Check_Revision{Revision: record.GetRevision()}}
 }
 
 func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*document.UpdateTime, error) {
@@ -73,7 +72,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	return nil, fmt.Errorf("Hitch transaction could not validate its observations: %w", document.ErrConflict)
 }
 
-func (s *Store) prepare(ctx context.Context, operations []document.Operation, keys [][]byte) (*kv.ApplyRequest, *document.UpdateTime, error) {
+func (s *Store) prepare(ctx context.Context, operations []document.Operation, keys [][]byte) (*hitch.ApplyRequest, *document.UpdateTime, error) {
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
 		return nil, nil, storageError(err)
@@ -81,7 +80,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 	if len(results) != len(keys) {
 		return nil, nil, errors.New("incomplete Hitch Apply preparation")
 	}
-	request := &kv.ApplyRequest{Keyspace: s.space.Name(), Checks: make([]*kv.Check, 0, len(keys))}
+	request := &hitch.ApplyRequest{Keyspace: s.space.Name(), Checks: make([]*hitch.Check, 0, len(keys))}
 	// Decode each observation once. Only Put targets constrain the shared
 	// timestamp. Checks and Deletes can refer to exhausted keys.
 	rows := make([]documentRow, len(operations))
@@ -168,7 +167,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 	return request, stamp, nil
 }
 
-func (s *Store) updateIndexes(request *kv.ApplyRequest, key document.Key, oldBody, newBody *pb.MapValue, value []byte) error {
+func (s *Store) updateIndexes(request *hitch.ApplyRequest, key document.Key, oldBody, newBody *pb.MapValue, value []byte) error {
 	for _, idx := range s.indexes[key.Collection] {
 		if idx.definition.Async {
 			// Reject values the projection worker could never encode before committing.

@@ -4,7 +4,7 @@
 
 ## Hitch connection
 
-Provision three seed Stores using the [Hitch v0.16.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the public Hitch Go SDK `v0.12.0` over mTLS. Make every advertised Store origin reachable from all five Hitch clients, including from within their containers.
+Provision three seed Stores using the [Hitch v0.16.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the public Hitch Go SDK `v0.13.0` over mTLS. Make every advertised Store origin reachable from all five Hitch clients, including from within their containers.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

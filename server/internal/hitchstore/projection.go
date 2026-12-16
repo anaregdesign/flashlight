@@ -11,7 +11,6 @@ import (
 
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -48,7 +47,7 @@ func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		req := &kv.ApplyRequest{Keyspace: s.space.Name()}
+		req := &hitch.ApplyRequest{Keyspace: s.space.Name()}
 		images := make([][]byte, 0, 2*len(keys))
 		for _, key := range keys {
 			primary := storageKey(key)
@@ -58,7 +57,7 @@ func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 		}
 		// Bound a full page of maximal document images including framing.
 		const pageSize = maxHitchMessage / (maxDocumentRecordBytes + 1024)
-		rows := make([]*kv.BatchGetResult, 0, len(images))
+		rows := make([]*hitch.BatchGetResult, 0, len(images))
 		for page := range slices.Chunk(images, pageSize) {
 			records, err := s.observeProjection(ctx, req, page)
 			if err != nil {
@@ -122,7 +121,7 @@ func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 
 // BatchGetKeys may mix cuts. Every input, including a missing row, must be
 // checked together in the same Apply that publishes the new projection.
-func (s *Store) observeProjection(ctx context.Context, req *kv.ApplyRequest, keys [][]byte) ([]*kv.BatchGetResult, error) {
+func (s *Store) observeProjection(ctx context.Context, req *hitch.ApplyRequest, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
 		return nil, storageError(err)
@@ -142,7 +141,7 @@ func (s *Store) observeProjection(ctx context.Context, req *kv.ApplyRequest, key
 
 type countDelta struct{ removed, added uint64 }
 
-func (s *Store) projectImage(key document.Key, req *kv.ApplyRequest, primary, shadow []byte, source, saved *kv.Record, totals map[string]countDelta) error {
+func (s *Store) projectImage(key document.Key, req *hitch.ApplyRequest, primary, shadow []byte, source, saved *hitch.Record, totals map[string]countDelta) error {
 	row, err := decodeRow(source, key, primary)
 	if err != nil {
 		return err
@@ -210,7 +209,7 @@ func countKey(entry []byte, id string) []byte {
 	return key
 }
 
-func decodeCount(record *kv.Record, key []byte) (uint64, error) {
+func decodeCount(record *hitch.Record, key []byte) (uint64, error) {
 	if record == nil {
 		return 0, nil
 	}
@@ -220,7 +219,7 @@ func decodeCount(record *kv.Record, key []byte) (uint64, error) {
 	return binary.BigEndian.Uint64(record.Value), nil
 }
 
-func applyCountChanges(req *kv.ApplyRequest, keys [][]byte, totals map[string]countDelta, results []*kv.BatchGetResult) error {
+func applyCountChanges(req *hitch.ApplyRequest, keys [][]byte, totals map[string]countDelta, results []*hitch.BatchGetResult) error {
 	for i, k := range keys {
 		count, err := decodeCount(results[i].GetRecord(), k)
 		if err != nil {
@@ -264,7 +263,7 @@ func (s *Store) Count(ctx context.Context, q document.Query) (uint64, error) {
 		return 0, err
 	}
 	key[0] = countPrefix
-	result, err := s.space.Get(ctx, &kv.GetRequest{Key: key})
+	result, err := s.space.Get(ctx, &hitch.GetRequest{Key: key})
 	if err != nil {
 		return 0, storageError(err)
 	}
@@ -282,7 +281,7 @@ func (s *Store) Rebuild(ctx context.Context) error {
 			continue
 		}
 		prefix := collectionPrefix(collection)
-		scan := &kv.ScanRequest{Range: &kv.KeyRange{Start: prefix, End: prefixEnd(prefix)}, Limit: 8}
+		scan := &hitch.ScanRequest{Range: &hitch.KeyRange{Start: prefix, End: prefixEnd(prefix)}, Limit: 8}
 		for {
 			if err := ctx.Err(); err != nil {
 				return err

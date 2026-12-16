@@ -11,12 +11,11 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 type inspector interface {
-	Inspect(context.Context, hitch.Subscription) (*cluster.InspectResponse, error)
+	Inspect(context.Context, hitch.Subscription) (*hitch.ClusterInspectResponse, error)
 }
 
 type projector interface {

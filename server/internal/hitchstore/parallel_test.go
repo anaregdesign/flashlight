@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -22,11 +21,11 @@ func TestDisjointApplyProgressAndCanceledOverlap(t *testing.T) {
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var reads int
 		store := openFixture(t, hookedSpace{Keyspace: space,
-			read: func(ctx context.Context, keys [][]byte) ([]*kv.BatchGetResult, error) {
+			read: func(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 				reads++
 				return space.BatchGetKeys(ctx, keys)
 			},
-			apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+			apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 				if len(req.Checks) != 1 || len(req.Mutations) != 1 ||
 					!bytes.Equal(req.Checks[0].Key, req.Mutations[0].Key) {
 					t.Errorf("unexpected single Put footprint: %v", req)
@@ -91,7 +90,7 @@ func TestReplanAfterOtherServerRecreatesDeletedKey(t *testing.T) {
 	}
 	var submissions int
 	other := openFixture(t, hookedSpace{Keyspace: space,
-		apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+		apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 			submissions++
 			if len(req.Checks) != 1 || len(req.Checks[0].GetRevision()) == 0 {
 				t.Fatalf("expected a revision guard on the physical record: %v", req)
@@ -143,7 +142,7 @@ func TestOnlyPutTargetsConstrainTime(t *testing.T) {
 	if stamp, err := store.Apply(ctx, []document.Operation{{Key: a.Key, Kind: document.Delete}}); err != nil || stamp != nil {
 		t.Fatalf("repeated Delete: %v, %v", stamp, err)
 	}
-	row, err := space.Get(ctx, &kv.GetRequest{Key: storageKey(a.Key)})
+	row, err := space.Get(ctx, &hitch.GetRequest{Key: storageKey(a.Key)})
 	if err != nil || !bytes.Equal(row.GetRecord().GetValue(), deletionMarker(document.MaxUpdateTime)) {
 		t.Fatalf("lost deletion marker: %v, %v", row, err)
 	}
@@ -153,7 +152,7 @@ func TestDefiniteConflictBudgetReleasesClaims(t *testing.T) {
 	space, _ := indexedFixture(t, 0)
 	n := 0
 	store := openFixture(t, hookedSpace{Keyspace: space,
-		apply: func(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+		apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 			n++
 			return nil, hitch.ErrTransactionConflict
 		},

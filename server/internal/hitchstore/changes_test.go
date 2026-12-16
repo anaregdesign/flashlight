@@ -11,8 +11,6 @@ import (
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
-	kv "github.com/anaregdesign/hitch/pb/hitch/kv/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -20,7 +18,7 @@ type feedSpace struct {
 	*hitchtest.Space
 	page                    *hitch.Delivery
 	readErr, ackErr         error
-	last                    *kv.ApplyRequest
+	last                    *hitch.ApplyRequest
 	unknownAt               int
 	applied, acks           int
 	origin                  bool
@@ -29,11 +27,11 @@ type feedSpace struct {
 	onAck                   func()
 	ctx                     context.Context
 	sent                    bool
-	state                   *cluster.InspectResponse
+	state                   *hitch.ClusterInspectResponse
 	ackMany                 func([][]byte) (uint64, error)
 }
 
-func (s *feedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyResponse, error) {
+func (s *feedSpace) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
 	s.last = req
 	s.applied++
 	r, err := s.Space.Apply(ctx, req)
@@ -43,11 +41,11 @@ func (s *feedSpace) Apply(ctx context.Context, req *kv.ApplyRequest) (*kv.ApplyR
 	return r, err
 }
 
-func (s *feedSpace) Inspect(context.Context, hitch.Subscription) (*cluster.InspectResponse, error) {
+func (s *feedSpace) Inspect(context.Context, hitch.Subscription) (*hitch.ClusterInspectResponse, error) {
 	if s.state != nil {
 		return s.state, nil
 	}
-	return &cluster.InspectResponse{Exists: true, Partitions: 1, Incarnation: []byte("cluster"), Policy: &cluster.SubscriptionPolicy{Protected: true}}, nil
+	return &hitch.ClusterInspectResponse{Exists: true, Partitions: 1, Incarnation: []byte("cluster"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true}}, nil
 }
 
 func (s *feedSpace) AckCompleted(ctx context.Context, h hitch.Subscription, tokens [][]byte) (uint64, error) {
@@ -118,7 +116,7 @@ func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 		t.Fatal("publication must share the primary mutation")
 	}
 	pub := f.last.Publications[0]
-	f.page = &hitch.Delivery{EndOffset: 2, AckToken: bytes.Repeat([]byte{5}, 32), Events: []*cluster.TopicEvent{
+	f.page = &hitch.Delivery{EndOffset: 2, AckToken: bytes.Repeat([]byte{5}, 32), Events: []*hitch.ClusterTopicEvent{
 		{EventId: bytes.Repeat([]byte{1}, 32), Publication: pub},
 		{EventId: bytes.Repeat([]byte{2}, 32), Publication: pub, Offset: 1},
 	}}
@@ -130,7 +128,7 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 	// The first two events share a key. All distinct keys commit once, but the reply is lost.
 	for i, id := range []string{"b", "c"} {
 		projectionWrite(t, s, putOrder(id, "open", "payload"))
-		f.page.Events = append(f.page.Events, &cluster.TopicEvent{
+		f.page.Events = append(f.page.Events, &hitch.ClusterTopicEvent{
 			EventId: bytes.Repeat([]byte{byte(3 + i)}, 32), Publication: f.last.Publications[0], Offset: f.page.EndOffset,
 		})
 		f.page.EndOffset++
@@ -156,7 +154,7 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 func TestRejectInvalidDeliveryWithoutAck(t *testing.T) {
 	for name, corrupt := range map[string]func(*hitch.Delivery){
 		"credit": func(d *hitch.Delivery) { d.OutstandingBytes = 128<<10 + 1 },
-		"cdc":    func(d *hitch.Delivery) { d.Events[1].Change = &kv.Mutation{} },
+		"cdc":    func(d *hitch.Delivery) { d.Events[1].Change = &hitch.Mutation{} },
 		"gap":    func(d *hitch.Delivery) { d.Events[1].Offset++ },
 		"unregistered": func(d *hitch.Delivery) {
 			d.Events[0].Publication.Key = storageKey(document.Key{Collection: "secrets", ID: "a"})

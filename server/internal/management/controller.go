@@ -17,7 +17,6 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
-	cluster "github.com/anaregdesign/hitch/pb/hitch/cluster/v1"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
@@ -25,9 +24,9 @@ import (
 const observationInterval = 10 * time.Second
 
 type admin interface {
-	Inspect(context.Context, *cluster.TopicPartition, string) (*cluster.InspectResponse, error)
-	Control(context.Context, *cluster.ControlRequest) (*cluster.ControlResponse, error)
-	Rebalance(context.Context, hitch.RebalancePlan) ([]*cluster.ControlResponse, error)
+	Inspect(context.Context, *hitch.ClusterTopicPartition, string) (*hitch.ClusterInspectResponse, error)
+	Control(context.Context, *hitch.ClusterControlRequest) (*hitch.ClusterControlResponse, error)
+	Rebalance(context.Context, hitch.RebalancePlan) ([]*hitch.ClusterControlResponse, error)
 }
 
 type controller struct {
@@ -71,7 +70,7 @@ func Manage(ctx context.Context, settings config.Management, a admin) error {
 	return nil
 }
 
-func (c *controller) inspect(ctx context.Context, topic *cluster.TopicPartition, group string) (*cluster.InspectResponse, error) {
+func (c *controller) inspect(ctx context.Context, topic *hitch.ClusterTopicPartition, group string) (*hitch.ClusterInspectResponse, error) {
 	s, err := c.admin.Inspect(ctx, topic, group)
 	if err != nil {
 		return nil, err
@@ -86,12 +85,12 @@ func (c *controller) inspect(ctx context.Context, topic *cluster.TopicPartition,
 // CREATE only. A rerun must never reset a position, demote a protected Group
 // or recreate an operator tombstone, even after a partially successful run.
 func (c *controller) create(ctx context.Context, g config.ExternalGroup) error {
-	policy := &cluster.SubscriptionPolicy{Principals: []string{g.Principal}, Protected: g.Retention == "protected", Kind: cluster.EventKind_EVENT_KIND_PUBLICATION}
+	policy := &hitch.ClusterSubscriptionPolicy{Principals: []string{g.Principal}, Protected: g.Retention == "protected", Kind: hitch.ClusterEventKind_EVENT_KIND_PUBLICATION}
 	if g.Collection != "" {
 		policy.KeyPrefix = hitchstore.CollectionPrefix(g.Collection)
 	}
 	for i := range c.settings.Feed.Partitions {
-		topic := &cluster.TopicPartition{Keyspace: c.settings.Database.Keyspace, TopicId: c.settings.Feed.Topic, Partition: i}
+		topic := &hitch.ClusterTopicPartition{Keyspace: c.settings.Database.Keyspace, TopicId: c.settings.Feed.Topic, Partition: i}
 		s, err := c.inspect(ctx, topic, g.Group)
 		if err != nil {
 			return err
@@ -102,15 +101,15 @@ func (c *controller) create(ctx context.Context, g config.ExternalGroup) error {
 		if s.Exists || s.Revision != 0 {
 			return fmt.Errorf("group %s partition %d has conflicting policy, expired progress or a tombstone", g.Group, i)
 		}
-		req := &cluster.ControlRequest{Topic: topic, Group: g.Group, ExpectedIncarnation: s.Incarnation, ExpectedRevision: s.Revision,
-			Action: cluster.ControlAction_CONTROL_ACTION_CREATE, Policy: policy, Reason: "Flashlight external reader at " + g.Start}
+		req := &hitch.ClusterControlRequest{Topic: topic, Group: g.Group, ExpectedIncarnation: s.Incarnation, ExpectedRevision: s.Revision,
+			Action: hitch.ClusterControlAction_CONTROL_ACTION_CREATE, Policy: policy, Reason: "Flashlight external reader at " + g.Start}
 		switch g.Start {
 		case "origin":
-			req.Start = &cluster.ControlRequest_Offset{Offset: 0}
+			req.Start = &hitch.ClusterControlRequest_Offset{Offset: 0}
 		case "earliest":
-			req.Start = &cluster.ControlRequest_Earliest{Earliest: true}
+			req.Start = &hitch.ClusterControlRequest_Earliest{Earliest: true}
 		case "latest":
-			req.Start = &cluster.ControlRequest_Latest{Latest: true}
+			req.Start = &hitch.ClusterControlRequest_Latest{Latest: true}
 		default:
 			return errors.New("missing start position")
 		}
@@ -136,10 +135,10 @@ func validateRoster(consumers []string) error {
 	return nil
 }
 
-func checkProjection(s *cluster.InspectResponse, principal string, partitions uint32) error {
+func checkProjection(s *hitch.ClusterInspectResponse, principal string, partitions uint32) error {
 	p := s.GetPolicy()
 	if !s.GetExists() || s.Partitions != partitions || len(s.Incarnation) == 0 || !p.GetProtected() ||
-		len(p.KeyPrefix) != 0 || p.Kind != cluster.EventKind_EVENT_KIND_UNSPECIFIED || p.MaxNacks != 0 ||
+		len(p.KeyPrefix) != 0 || p.Kind != hitch.ClusterEventKind_EVENT_KIND_UNSPECIFIED || p.MaxNacks != 0 ||
 		!slices.Contains(p.Principals, principal) || s.OffsetExpired || s.DeadLetterInfo != nil {
 		return errors.New("expected an authorized protected projection group without gaps, selectors or quarantine")
 	}
@@ -157,7 +156,7 @@ func (c *controller) assign(ctx context.Context, list roster) error {
 	var reason string
 	consistent := true
 	for i := range m.Feed.Partitions {
-		topic := &cluster.TopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
+		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
 		s, err := c.inspect(ctx, topic, plan.Group)
 		if err != nil {
 			return err
@@ -170,7 +169,7 @@ func (c *controller) assign(ctx context.Context, list roster) error {
 		if i == 0 {
 			reason = s.Audit.GetReason()
 		}
-		if r == 0 || s.Audit.GetAction() != cluster.ControlAction_CONTROL_ACTION_ASSIGN || s.Audit.GetReason() != reason || i != 0 && plan.Revision != r {
+		if r == 0 || s.Audit.GetAction() != hitch.ClusterControlAction_CONTROL_ACTION_ASSIGN || s.Audit.GetReason() != reason || i != 0 && plan.Revision != r {
 			consistent = false
 		}
 		plan.Revision = max(r, plan.Revision)
