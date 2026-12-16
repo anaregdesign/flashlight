@@ -31,6 +31,9 @@ const home = {
     failure:"How does the database protect data during failures?",
     backup:"Restoring from a backup",
     backupBody:"An accidental deletion reaches every replica. Restore an earlier backup on a separate cluster and check the data before redirecting applications to it.",
+    helmTitle:"Deploy to Kubernetes with Helm",
+    helmIntro:"The flashlight-hitch chart installs a private Flashlight API and three Hitch Stores. Prepare three nodes, persistent storage and mTLS certificates. Start with an empty database.",
+    helmGuide:"Installation and cleanup guide",
     restoreGuide:"Backup and restore guide"
   },
   ja: {
@@ -64,6 +67,9 @@ const home = {
     failure:"障害からデータを守る仕組み",
     backup:"バックアップからの復元",
     backupBody:"誤ってデータを削除すると、その変更も複製されます。削除前の状態に戻すには、バックアップを別のサーバー群に復元し、内容を確認してからアプリの接続先を切り替えます。",
+    helmTitle:"Helm で Kubernetes にデプロイする",
+    helmIntro:"flashlight-hitch Chart で、クラスタ内から利用できる Flashlight API と 3 台の Hitch Store を構築できます。ノード 3 台、永続ストレージ、mTLS 証明書を用意し、空のデータベースから始めます。",
+    helmGuide:"インストールとリソースの削除手順",
     restoreGuide:"バックアップと復元の手順"
   },
   es: {
@@ -97,6 +103,9 @@ const home = {
     failure:"¿Cómo se protegen los datos ante un fallo?",
     backup:"Restauración de una copia de seguridad",
     backupBody:"Un borrado accidental también se propaga a las réplicas. Restaura una copia de seguridad anterior en otros servidores y comprueba los datos antes de cambiar la conexión.",
+    helmTitle:"Desplegar en Kubernetes con Helm",
+    helmIntro:"El chart flashlight-hitch instala una API privada de Flashlight y tres nodos de almacenamiento de Hitch. Prepara tres nodos, almacenamiento persistente y certificados mTLS. Empieza con una base de datos vacía.",
+    helmGuide:"Guía de instalación y eliminación de recursos",
     restoreGuide:"Guía de copias de seguridad y restauración"
   },
   ko: {
@@ -130,6 +139,9 @@ const home = {
     failure:"장애가 발생하면 데이터를 어떻게 보호할까요?",
     backup:"백업에서 복원하기",
     backupBody:"실수로 데이터를 지우면 복제본에서도 사라져요. 삭제 전 백업을 다른 서버에 복원하고 내용을 확인한 다음 앱의 연결 대상을 바꿔요.",
+    helmTitle:"Helm으로 Kubernetes에 배포하기",
+    helmIntro:"flashlight-hitch 차트는 클러스터 내부용 Flashlight API와 Hitch Store 3개를 설치합니다. 노드 3개, 영구 스토리지, mTLS 인증서를 준비하고 빈 데이터베이스로 시작하세요.",
+    helmGuide:"설치 및 리소스 정리 가이드",
     restoreGuide:"백업 및 복원 가이드"
   },
   "zh-Hans": {
@@ -163,6 +175,9 @@ const home = {
     failure:"发生故障时如何保护数据？",
     backup:"从备份恢复数据",
     backupBody:"误删操作也会同步到其他副本。把删除前的备份恢复到另一组服务器，核对数据后再切换应用的连接。",
+    helmTitle:"使用 Helm 部署到 Kubernetes",
+    helmIntro:"flashlight-hitch Chart 会安装集群内部使用的 Flashlight API 和三个 Hitch Store。请准备三个节点、持久化存储和 mTLS 证书，并从空数据库开始。",
+    helmGuide:"安装和资源清理指南",
     restoreGuide:"备份与恢复指南"
   },
   "zh-Hant": {
@@ -196,6 +211,9 @@ const home = {
     failure:"發生故障時如何保護資料？",
     backup:"從備份還原資料",
     backupBody:"誤刪操作也會同步到其他副本。將刪除前的備份還原到另一組伺服器，核對資料後再切換應用程式的連線。",
+    helmTitle:"使用 Helm 部署至 Kubernetes",
+    helmIntro:"flashlight-hitch Chart 會安裝叢集內部使用的 Flashlight API 和三個 Hitch Store。請準備三個節點、持久性儲存空間和 mTLS 憑證，並從空白資料庫開始。",
+    helmGuide:"安裝與資源清理指南",
     restoreGuide:"備份與還原指南"
   }
 };

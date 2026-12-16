@@ -162,7 +162,7 @@ function chapterHead(id,title,intro,exampleText) {
     ${exampleText?exampleNote(exampleText):""}</div>`;
 }
 function architecture() {
-  const ui=overview[current];
+  const ui=overview[current], copy=home[current];
   return `<section id="architecture" class="chapter" style="--tone:${colors[5]}">
     <div class="walkthrough">
       ${chapterHead("architecture",t.aTitle,t.aIntro)}
@@ -172,6 +172,10 @@ function architecture() {
         <p>${t.aNote}</p>
         <details id="communication"><summary>${ui.how}</summary>
           <p>${ui.network}</p><a class="source" href="#hitch">${t.hTitle} ↓</a>
+        </details>
+        <details id="helm"><summary>${copy.helmTitle}</summary>
+          <p>${copy.helmIntro}</p>
+          <a class="source" href="${repository}flashlight/tree/main/deploy/helm/flashlight-hitch">${copy.helmGuide} ${arrow}</a>
         </details>
       </div>
       <div id="architecture-demo" class="route-art">${routeDemo()}</div>
