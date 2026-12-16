@@ -14,6 +14,10 @@ scripts/check-hitch.sh
 
 The script builds Flashlight, creates a private three-Store Hitch cluster, initializes one Keyspace, and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
+## Kubernetes with Helm
+
+The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service, a one-time initialization Job and three persistent Hitch Stores on separate nodes. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+
 ## API
 
 | RPC | Behavior |
