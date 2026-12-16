@@ -122,7 +122,7 @@ A delivery uses up to 32 events and 128 KiB of encoded Hitch event credit. `Next
 - A caller without a Group binding gets `PERMISSION_DENIED`. An unconfigured feed or rejected Hitch coordinator identity or Group policy produces `FAILED_PRECONDITION`. Fix the configuration before opening another watch.
 - An assignment conflict (`ABORTED`) ends the watch. Ensure the previous owner has stopped and wait for its lease to expire before taking over. Reopen with the same Group binding. Switching the consumer name does not reset progress. An ACK after replay expiry may fail with `OUT_OF_RANGE` (`sdk.ErrOffsetExpired`). For a retention gap, follow [gap recovery](#recover-after-a-gap).
 
-The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before retrying transient storage errors, resource limits or conflicts with backoff from 1 to 10 seconds. A rejected Group policy, malformed delivery, expired cursor or uncertain Apply outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#streaming-delivery).
+The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before retrying transient storage errors, resource limits or conflicts with backoff from 1 to 10 seconds. A rejected Group policy, malformed delivery, expired cursor or uncertain Apply outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#external-streaming-delivery).
 
 ## Query and Count
 
