@@ -49,7 +49,7 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 | `HITCH_FIXTURE_STORE_CPUS` | `2` | CPU quota for each of the three Store containers. |
 | `BENCH_PROMETHEUS_IMAGE` | Digest-pinned `prom/prometheus:v3.5.0` | Prometheus image. |
 
-[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store and Gateway `v0.17.0` beta image digests and fixture topology. See also the [multi-key projection workload](projection.md). Set `HITCH_FIXTURE_SUBNET` and, in Gateway mode, `HITCH_FIXTURE_STORE_SUBNET` to distinct unused private subnets if Docker cannot assign them automatically. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
+[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store and Gateway `v0.18.0` beta image digests and fixture topology. See also the [multi-key projection workload](projection.md). Set `HITCH_FIXTURE_SUBNET` and, in Gateway mode, `HITCH_FIXTURE_STORE_SUBNET` to distinct unused private subnets if Docker cannot assign them automatically. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
 
 ## Paired runs
 

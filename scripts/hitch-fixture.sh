@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Shared by the live check and benchmark runner. All resources are disposable.
 
-# Hitch v0.17.0 beta, multi-platform OCI indexes.
-fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:9af1616d5a366f1915c548eb8eab54d7c9136f3f5b8c13456670278eee96f87b
-fixture_gateway_image=ghcr.io/anaregdesign/hitch-gateway@sha256:f52a775399a2bda73d5f8c6cb46657df6a7d0beb933f97a83b38cf17585a0c56
+# Hitch v0.18.0 beta, multi-platform OCI indexes.
+fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:b5c7e28621b8474c07fc6a3b83eb7316965931d77d5fef7037c778eb178956f8
+fixture_gateway_image=ghcr.io/anaregdesign/hitch-gateway@sha256:5f132b07ec50942e43c7e5ebea2f7c796763c1231cf46754486a1a3ec7c72c9e
 fixture_mode=${HITCH_FIXTURE_MODE:-direct}
 case $fixture_mode in
     direct|gateway) ;;

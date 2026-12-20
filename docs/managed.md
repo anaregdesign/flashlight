@@ -1,6 +1,6 @@
 # Managed projection workers and subscription policies
 
-[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers use coordinator credentials in Direct mode and matching client credentials in Gateway mode. [Configure principal bindings](hitch.md#authorize-the-route) on each Gateway and grant the three principals Keyspace access on each Store.
+[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers use coordinator credentials in Direct mode and matching client credentials in Gateway mode. [Configure principal bindings](hitch.md#authorize-the-route) on each Gateway and grant the three principals Keyspace access on each Store.
 
 ## Bootstrap and provision
 
