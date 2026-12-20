@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/governor"
+	"github.com/anaregdesign/flashlight/server/internal/operations"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
@@ -48,15 +50,16 @@ type Observer interface {
 }
 
 type Store struct {
-	space           Keyspace
-	catalog         []byte
-	indexes         indexCatalog
-	feed            *document.ChangeFeed
-	messages        messaging
-	projectionSlots chan struct{}
-	now             func() time.Time
-	claims          keyClaims
-	observer        Observer
+	space     Keyspace
+	catalog   []byte
+	indexes   indexCatalog
+	feed      *document.ChangeFeed
+	messages  messaging
+	gate      *governor.Gate
+	telemetry *operations.Metrics
+	now       func() time.Time
+	claims    keyClaims
+	observer  Observer
 }
 
 type manifest struct {
@@ -137,7 +140,11 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	if err != nil {
 		return nil, fmt.Errorf("invalid stored index catalog: %w", err)
 	}
-	s := &Store{projectionSlots: make(chan struct{}, projectionConcurrency), feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
+	gate, err := governor.New(ctx, governor.DefaultConfig())
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if keyspace, ok := space.(*hitch.Keyspace); ok && m.Feed != nil {
 		s.messages = hitchMessages{keyspace}

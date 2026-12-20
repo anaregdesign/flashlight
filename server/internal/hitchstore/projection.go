@@ -43,80 +43,121 @@ func (s *Store) Reconcile(ctx context.Context, key document.Key) error {
 // A batch contains distinct keys. A failed size check is local and happens
 // before dispatch. Only independent projection work can be subdivided here.
 func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
-	for range applyAttempts {
-		if err := ctx.Err(); err != nil {
+	for chunk := range slices.Chunk(keys, s.gate.BatchKeys()) {
+		if err := s.reconcileChunk(ctx, chunk); err != nil {
 			return err
 		}
-		req := &hitch.ApplyRequest{Keyspace: s.space.Name()}
-		images := make([][]byte, 0, 2*len(keys))
-		for _, key := range keys {
-			primary := storageKey(key)
-			shadow := bytes.Clone(primary)
-			shadow[0] = shadowPrefix
-			images = append(images, primary, shadow)
-		}
-		// Bound a full page of maximal document images including framing.
-		const pageSize = maxHitchMessage / (maxDocumentRecordBytes + 1024)
-		rows := make([]*hitch.BatchGetResult, 0, len(images))
-		for page := range slices.Chunk(images, pageSize) {
-			records, err := s.observeProjection(ctx, req, page)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, records...)
-		}
-		totals := make(map[string]countDelta)
-		for i, key := range keys {
-			if err := s.projectImage(key, req, images[2*i], images[2*i+1], rows[2*i].GetRecord(), rows[2*i+1].GetRecord(), totals); err != nil {
-				return err
-			}
-		}
-		var arithmeticErr error
-		if len(totals) > 0 {
-			counters := make([][]byte, 0, len(totals))
-			for k := range totals {
-				counters = append(counters, []byte(k))
-			}
-			slices.SortFunc(counters, bytes.Compare)
-			counts, err := s.observeProjection(ctx, req, counters)
-			if err != nil {
-				return err
-			}
-			if arithmeticErr = applyCountChanges(req, counters, totals, counts); arithmeticErr != nil {
-				// Validate the observed cut before reporting invalid arithmetic.
-				req.Mutations = nil
-			}
-		}
-		if err := validateBatch(req); err != nil {
-			if len(keys) == 1 {
-				return err
-			}
-			mid := len(keys) / 2
-			if err := s.reconcileBatch(ctx, keys[:mid]); err != nil {
-				return err
-			}
-			return s.reconcileBatch(ctx, keys[mid:])
-		}
-		if err := ctx.Err(); err != nil {
+	}
+	return nil
+}
+
+var errSubdivide = errors.New("oversized projection plan")
+
+func (s *Store) reconcileChunk(ctx context.Context, keys []document.Key) error {
+	for attempt := range applyAttempts {
+		if err := s.gate.Acquire(ctx); err != nil {
 			return err
 		}
-		result, err := s.space.Apply(ctx, req)
+		if attempt > 0 {
+			s.telemetry.Retry()
+		}
+		s.telemetry.Attempt()
+		err := s.reconcileAttempt(ctx, keys)
+		conflict := errors.Is(err, document.ErrConflict) && classify(err) == retry
+		s.gate.Release(conflict)
 		switch {
-		case errors.Is(err, hitch.ErrUnknownCommit):
-			return storageError(err)
-		case errors.Is(err, hitch.ErrTransactionConflict):
+		case classify(err) == uncertain:
+			s.telemetry.Unknown()
+			return err
+		case conflict:
+			s.telemetry.Conflict()
 			continue
-		case err != nil:
-			return storageError(err)
-		case result.GetConditionFailed() != nil:
-			continue
-		case result.GetApplied() != nil:
-			return arithmeticErr
+		case errors.Is(err, errSubdivide):
+			mid := len(keys) / 2
+			if err := s.reconcileChunk(ctx, keys[:mid]); err != nil {
+				return err
+			}
+			return s.reconcileChunk(ctx, keys[mid:])
 		default:
-			return document.ErrUnknownCommit
+			return err
 		}
 	}
 	return fmt.Errorf("projection changed during validation: %w", document.ErrConflict)
+}
+
+// Keep the plan and all observation buffers local to a single permit.
+func (s *Store) reconcileAttempt(ctx context.Context, keys []document.Key) error {
+	req := &hitch.ApplyRequest{Keyspace: s.space.Name()}
+	images := make([][]byte, 0, 2*len(keys))
+	for _, key := range keys {
+		primary := storageKey(key)
+		shadow := bytes.Clone(primary)
+		shadow[0] = shadowPrefix
+		images = append(images, primary, shadow)
+	}
+	// Bound a full page of maximal document images including framing.
+	const pageSize = maxHitchMessage / (maxDocumentRecordBytes + 1024)
+	rows := make([]*hitch.BatchGetResult, 0, len(images))
+	for page := range slices.Chunk(images, pageSize) {
+		records, err := s.observeProjection(ctx, req, page)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, records...)
+	}
+	totals := make(map[string]countDelta)
+	for i, key := range keys {
+		if err := s.projectImage(key, req, images[2*i], images[2*i+1], rows[2*i].GetRecord(), rows[2*i+1].GetRecord(), totals); err != nil {
+			return err
+		}
+	}
+	var arithmeticErr error
+	if len(totals) > 0 {
+		counters := make([][]byte, 0, len(totals))
+		for k := range totals {
+			counters = append(counters, []byte(k))
+		}
+		slices.SortFunc(counters, bytes.Compare)
+		counts, err := s.observeProjection(ctx, req, counters)
+		if err != nil {
+			return err
+		}
+		if arithmeticErr = applyCountChanges(req, counters, totals, counts); arithmeticErr != nil {
+			// Validate the observed cut before reporting invalid arithmetic.
+			req.Mutations = nil
+		}
+	}
+	if err := validateBatch(req); err != nil {
+		if len(keys) == 1 {
+			return err
+		}
+		return errSubdivide
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result, err := s.space.Apply(ctx, req)
+	if err != nil {
+		return projectionError(err)
+	}
+	// A malformed reply is not evidence for either an ACK or a retry.
+	// Hitch assigns a shared revision exactly when the batch includes puts.
+	if failed := result.GetConditionFailed(); failed != nil {
+		if failed.CheckIndex >= uint32(len(req.Checks)) {
+			return document.ErrUnknownCommit
+		}
+		return document.ErrConflict
+	}
+	hasPut := slices.ContainsFunc(req.Mutations, func(m *hitch.Mutation) bool {
+		_, put := m.GetOperation().(*hitch.Mutation_PutValue)
+		return put
+	})
+	applied := result.GetApplied()
+	hasRevision := len(applied.GetRevision()) != 0
+	if applied == nil || hasRevision != hasPut {
+		return document.ErrUnknownCommit
+	}
+	return arithmeticErr
 }
 
 // BatchGetKeys may mix cuts. Every input, including a missing row, must be
@@ -124,7 +165,12 @@ func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 func (s *Store) observeProjection(ctx context.Context, req *hitch.ApplyRequest, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
-		return nil, storageError(err)
+		// Gateway can lose a multi-shard read view under concurrent writes.
+		// No Apply has been sent. Re-admit the entire attempt with fresh guards.
+		if errors.Is(err, hitch.ErrReadViewChanged) && !errors.Is(err, hitch.ErrUnknownCommit) {
+			return nil, errors.Join(document.ErrConflict, err)
+		}
+		return nil, projectionError(err)
 	}
 	if len(results) != len(keys) {
 		return nil, errors.New("incomplete projection observations")
@@ -271,45 +317,4 @@ func (s *Store) Count(ctx context.Context, q document.Query) (uint64, error) {
 		return 0, errors.New("missing Hitch count response")
 	}
 	return decodeCount(result.GetRecord(), key)
-}
-
-// Rebuild sweeps the primary namespace, including deletion markers. Each
-// document is re-read under guards because scan pages can span different cuts.
-func (s *Store) Rebuild(ctx context.Context) error {
-	for collection := range s.indexes {
-		if !s.projects(collection) {
-			continue
-		}
-		prefix := collectionPrefix(collection)
-		scan := &hitch.ScanRequest{Range: &hitch.KeyRange{Start: prefix, End: prefixEnd(prefix)}, Limit: 8}
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			page, err := s.space.Scan(ctx, scan)
-			if err != nil {
-				return storageError(err)
-			}
-			if page == nil {
-				return errors.New("missing projection scan page")
-			}
-			for _, entry := range page.Records {
-				key, err := decodePrimaryKey(entry.GetKey())
-				if err != nil || key.Collection != collection {
-					return errors.New("invalid projection scan key")
-				}
-				if err := s.Reconcile(ctx, key); err != nil {
-					return err
-				}
-			}
-			if len(page.NextPageToken) == 0 {
-				break
-			}
-			if bytes.Equal(scan.PageToken, page.NextPageToken) {
-				return errors.New("projection scan did not advance")
-			}
-			scan.PageToken = page.NextPageToken
-		}
-	}
-	return nil
 }

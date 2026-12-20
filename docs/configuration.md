@@ -1,6 +1,6 @@
 # Configuration
 
-`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Flashlight needs no data volume.
+`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the database. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
 
 ## Hitch connection
 
@@ -32,7 +32,45 @@ Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistent
 | `FLASHLIGHT_PROJECTION_CONSUMER` | Required | Worker only. Unique consumer name for this worker. Use the Pod UID for Kubernetes discovery. |
 | `FLASHLIGHT_PROJECTION_PRINCIPAL` | Managed mode only | Worker principal ID, also the ID in its client certificate in Gateway mode. Required for managed workers and assignment plans. Omit the partition in this mode. |
 
-`flashlight-rebuild` needs only the Hitch connection settings. It sweeps all asynchronously indexed collections. See [gap recovery](changes.md#recover-after-a-gap).
+## Projection and rebuild limits
+
+`flashlight-project` and `flashlight-rebuild` each share one [admission gate](governor.md) across all reconciliation attempts in the process. Each retry and each subdivision needs another permit. Scan reads, subscriptions, ACKs and control operations have separate costs.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_PROJECTION_CONCURRENCY` | `4` | Maximum simultaneous attempts per process, 1–4. |
+| `FLASHLIGHT_PROJECTION_BATCH_KEYS` | `16` | Maximum distinct keys per attempt, 1–16. Each worker stream admits up to four times this many events within four ranges and 256 KiB. A rebuild scans at most eight records per page. |
+| `FLASHLIGHT_PROJECTION_WORK_MIB` | `80` | Encoded work budget in MiB, from `4 + FLASHLIGHT_PROJECTION_BATCH_KEYS` to 80. Each active attempt reserves that minimum, including partial batches. Allow additional memory for decoded objects, scans and transport buffers. |
+| `FLASHLIGHT_PROJECTION_MIN_INTERVAL` | `0s` | Minimum time between starts across the process, from zero to `1s` inclusive. |
+| `FLASHLIGHT_PROJECTION_APPLY_LATENCY_FILE` | Unset | Absolute path to a trusted foreground Apply p95 sample. Set together with the budget below. |
+| `FLASHLIGHT_PROJECTION_APPLY_BUDGET` | Unset | Foreground Apply p95 threshold in whole microseconds from `1us` to `1m`. |
+| `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE` | Unset | Server only. Absolute path to publish a private p95 sample every five seconds for nonempty windows. Each window uses up to the latest 1,024 completed Apply handlers across local databases, including errors. |
+
+For feedback from a single Server, mount a dedicated directory writable by that Server and readable by the workers under the same UID. Set `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE=/run/flashlight/apply.json` on that Server. With the [Hitch connection](#hitch-connection) and managed worker identity already configured, this example admits at most two concurrent attempts and spaces their starts by at least 5 ms.
+
+```sh
+FLASHLIGHT_PROJECTION_CONCURRENCY=2 \
+FLASHLIGHT_PROJECTION_BATCH_KEYS=8 \
+FLASHLIGHT_PROJECTION_WORK_MIB=24 \
+FLASHLIGHT_PROJECTION_MIN_INTERVAL=5ms \
+FLASHLIGHT_PROJECTION_APPLY_LATENCY_FILE=/run/flashlight/apply.json \
+FLASHLIGHT_PROJECTION_APPLY_BUDGET=20ms \
+flashlight-project
+```
+
+Use one writer per file. A trusted external publisher can aggregate across Servers. With feedback enabled, a sample above budget, older than 30 seconds, missing or invalid limits new work to one attempt at a time and at least 10 ms between starts. The same limits apply for one second after a guard conflict. A longer configured interval still applies. See [sample format, timing and failure handling](governor.md#foreground-feedback).
+
+## Rebuild checkpoints
+
+Run `flashlight-rebuild` with the [Hitch connection](#hitch-connection) settings for a one-shot sweep. For an interrupted repair to be resumable, keep writes and workers stopped for the entire maintenance window and set both the run ID and checkpoint path from the start. See [run and resume](rebuild.md#run-and-resume).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_REBUILD_RUN_ID` | Unset | New identifier per repair window, using the [consumer name syntax](#projection-worker). Keep it unchanged when resuming. |
+| `FLASHLIGHT_REBUILD_CHECKPOINT_FILE` | Unset | Absolute path in a private persistent directory. Use an unused path for a fresh run. Grant this process permission to inspect partition zero of the reserved Group to verify cluster identity. |
+| `FLASHLIGHT_REBUILD_RESUME` | `false` | Exactly `true` or `false`. Set `true` only for a matching existing checkpoint and the same uninterrupted repair window. |
+
+Use clean absolute paths for samples and checkpoints, with no trailing slash, `.` or `..` components. Keep them separate from credentials and from each other. Checkpoints contain primary keys. A rebuild leaves the Group cursor unchanged.
 
 ## Subscription manager
 
@@ -47,6 +85,14 @@ Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistent
 | `FLASHLIGHT_PROJECTION_SELECTOR` | Unset | Continuous reconciliation using a Kubernetes Pod label selector in the current namespace. |
 
 Request external Group creation, assignment or both. For assignment set `FLASHLIGHT_PROJECTION_PRINCIPAL` and exactly one of the two roster settings. Without a selector the command exits after one pass. See [managed subscriptions](managed.md) for recovery, role separation and deployment examples.
+
+## Background metrics
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASHLIGHT_BACKGROUND_METRICS_ADDR` | Unset | Optional Prometheus listener for `flashlight-project`, `flashlight-manage` and `flashlight-rebuild`. Use a numeric loopback IP and nonzero TCP port, for example `127.0.0.1:9101`. |
+
+The listener exposes only `GET /metrics` over local HTTP while the command runs. Use a trusted scraper in the same network namespace and choose distinct ports for processes sharing that namespace. Binding or serving failures stop the command. The Server's mTLS allowlists apply to its own listener. See [monitoring background work](operations.md#monitoring-background-work).
 
 ## Listener and TLS
 

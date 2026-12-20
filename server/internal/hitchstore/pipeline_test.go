@@ -91,7 +91,7 @@ func TestProjectionFencesAndCredits(t *testing.T) {
 	state.Assignment = &hitch.ClusterAssignment{Consumer: sub.Consumer}
 	sub.ClusterIncarnation = "cluster"
 	sub.Generation = 1
-	if _, _, _, err := s.openStream(t.Context(), sub, nil, true); !errors.Is(err, document.ErrConflict) {
+	if _, _, _, err := s.openStream(t.Context(), sub, nil, &sub.ClusterIncarnation); !errors.Is(err, document.ErrConflict) {
 		t.Fatal(err)
 	}
 	if f.opens != 0 {
@@ -99,7 +99,7 @@ func TestProjectionFencesAndCredits(t *testing.T) {
 	}
 	frame := projectionFrame{Delivery: document.Delivery{Token: []byte("a"), Changes: []document.Change{{Offset: 1}}}}
 	var w projectionWave
-	if err := w.add(frame, 0); !errors.Is(err, document.ErrConflict) {
+	if err := w.add(frame, 0); classify(err) != terminal {
 		t.Fatal("accepted gap")
 	}
 	frame.size = projectionBytes

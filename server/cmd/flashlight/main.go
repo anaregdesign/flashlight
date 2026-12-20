@@ -54,6 +54,11 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 		return err
 	}
 	telemetry := metrics.New()
+	sampleContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := telemetry.PublishApplyLatency(sampleContext, settings.ApplyLatencyOutput); err != nil {
+		return err
+	}
 	stores, closeStore, err := open(ctx, settings, telemetry)
 	if err != nil {
 		return fmt.Errorf("open existing database: %w", err)

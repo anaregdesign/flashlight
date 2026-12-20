@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/server/internal/governor"
+	"github.com/anaregdesign/flashlight/server/internal/operations"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -37,30 +39,61 @@ func (s *Store) ProjectionFeed() (string, uint32) {
 	return "", 0
 }
 
+// ConfigureProjection installs the process-wide gate and telemetry before
+// the first worker starts. Serving handles never start background tasks.
+func (s *Store) ConfigureProjection(gate *governor.Gate, m *operations.Metrics) {
+	s.gate, s.telemetry = gate, m
+}
+
+func (s *Store) projectionCredit() int { return projectionRanges * s.gate.BatchKeys() }
+
+// Managed processes already inspect the whole assignment vector.
+func (s *Store) sampleStatic(ctx context.Context, m messaging, h hitch.Subscription) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			state, err := m.Inspect(ctx, h)
+			if err == nil && bytes.Equal(state.GetIncarnation(), h.ClusterIncarnation) {
+				s.telemetry.InspectAt(h.Partition, state, time.Now())
+			}
+		}
+	}
+}
+
 // RunProjection owns a single partition. Only Hitch persists delivery progress.
 func (s *Store) RunProjection(ctx context.Context, sub document.Subscription) error {
 	if sub.Group != document.ProjectionGroup {
 		return document.ErrInvalidArgument
 	}
+	if sub.ClusterIncarnation == "" && s.telemetry != nil {
+		s.telemetry.Owned(sub.Partition, true)
+		defer s.telemetry.Owned(sub.Partition, false)
+	}
+	pin := sub.ClusterIncarnation
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := s.projectStream(ctx, sub, &backoff)
-		if errors.Is(err, document.ErrUnknownCommit) {
+		err := s.projectStream(ctx, sub, &pin, &backoff)
+		decision := classify(err)
+		if decision >= terminal {
 			return err
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		switch {
-		case errors.Is(err, document.ErrUnavailable), errors.Is(err, document.ErrConflict), errors.Is(err, document.ErrResourceLimit), errors.Is(err, context.DeadlineExceeded):
-			slog.Warn("projection deferred", "partition", sub.Partition, "delay", backoff, "error", err)
-		default:
+		if decision != retry {
 			return err
 		}
+		delay := jitter(backoff)
+		slog.Warn("projection deferred", "partition", sub.Partition, "delay", delay, "error", err)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(backoff):
+		case <-time.After(delay):
+			s.telemetry.Retry()
 		}
 		backoff = min(10*time.Second, backoff*2)
 	}
@@ -73,12 +106,17 @@ type projectionFrame struct {
 	err  error
 }
 
-func (s *Store) projectStream(ctx context.Context, sub document.Subscription, backoff *time.Duration) error {
+func (s *Store) projectStream(ctx context.Context, sub document.Subscription, pin *string, backoff *time.Duration) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	m, h, stream, err := s.openStream(ctx, sub, nil, true)
+	m, h, stream, err := s.openStream(ctx, sub, nil, pin)
 	if err != nil {
 		return err
+	}
+	if sub.ClusterIncarnation == "" && s.telemetry != nil {
+		var sampler sync.WaitGroup
+		sampler.Go(func() { s.sampleStatic(ctx, m, h) })
+		defer func() { cancel(); sampler.Wait() }()
 	}
 	frames := make(chan projectionFrame, projectionRanges)
 	stopped := make(chan struct{})
@@ -91,7 +129,7 @@ func (s *Store) projectStream(ctx context.Context, sub document.Subscription, ba
 			case errors.Is(err, hitch.ErrOffsetExpired):
 				f.err = fmt.Errorf("expired projection cursor: %w", err)
 			case err != nil:
-				f.err = deliveryError(err)
+				f.err = projectionDeliveryError(err)
 			default:
 				f.Delivery, f.err = s.decodeDelivery(sub, d, false, true)
 				if f.err == nil {
@@ -126,6 +164,9 @@ func (s *Store) projectStream(ctx context.Context, sub document.Subscription, ba
 			if err := wave.add(f, acked); err != nil {
 				return err
 			}
+			if wave.events > s.projectionCredit() {
+				return errors.New("projection exceeds configured event credit")
+			}
 			if len(wave.tokens) == projectionRanges {
 				break
 			}
@@ -147,11 +188,12 @@ func (s *Store) projectStream(ctx context.Context, sub document.Subscription, ba
 		}
 		next, err := m.AckCompleted(ctx, h, wave.tokens)
 		if err != nil {
-			return deliveryError(err)
+			return projectionDeliveryError(err)
 		}
 		if next != wave.end {
 			return errors.New("unexpected projection acknowledgment offset")
 		}
+		s.telemetry.Ack(sub.Partition, wave.events)
 		acked = next
 		*backoff = time.Second
 	}
@@ -194,7 +236,7 @@ func (w *projectionWave) add(f projectionFrame, acked uint64) error {
 		expected = max(f.Next, acked)
 	}
 	if start != expected {
-		return document.ErrConflict
+		return errors.New("noncontiguous projection range")
 	}
 	if len(w.tokens) >= projectionRanges || w.events+len(f.Changes) > projectionEvents || f.size > projectionBytes-w.bytes {
 		return errors.New("projection exceeds subscription credits")
@@ -222,15 +264,24 @@ func (s *Store) projectKeys(ctx context.Context, keys []document.Key) error {
 		}
 	}
 	var wg sync.WaitGroup
-	var failures [projectionConcurrency]error
+	var failures [projectionRanges]error
 	i := 0
-	for batch := range slices.Chunk(unique, projectionBatch) {
+	if len(unique) > s.projectionCredit() {
+		return errors.New("projection exceeded wave size")
+	}
+	for batch := range slices.Chunk(unique, s.gate.BatchKeys()) {
 		slot := i
 		i++
 		wg.Go(func() { failures[slot] = s.projectBatch(ctx, batch) })
 	}
 	wg.Wait()
-	return errors.Join(failures[:]...)
+	var worst error
+	for _, err := range failures {
+		if classify(err) > classify(worst) {
+			worst = err
+		}
+	}
+	return worst
 }
 
 // A guard conflict leaves the assignment and its other successful batches
@@ -240,20 +291,15 @@ func (s *Store) projectKeys(ctx context.Context, keys []document.Key) error {
 func (s *Store) projectBatch(ctx context.Context, batch []document.Key) error {
 	until := time.Now().Add(time.Second)
 	for delay := time.Millisecond; ; delay *= 2 {
-		select {
-		case s.projectionSlots <- struct{}{}:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
 		err := s.reconcileBatch(ctx, batch)
-		<-s.projectionSlots
-		if !errors.Is(err, document.ErrConflict) || errors.Is(err, document.ErrUnknownCommit) || time.Until(until) <= delay {
+		if !errors.Is(err, document.ErrConflict) || classify(err) != retry || time.Until(until) <= delay {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(delay):
+		case <-time.After(jitter(delay)):
+			s.telemetry.Retry()
 		}
 	}
 }

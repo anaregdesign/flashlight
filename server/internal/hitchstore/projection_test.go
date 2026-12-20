@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
@@ -202,6 +204,63 @@ func TestProjectionUnknownCommitNeedsNewDelivery(t *testing.T) {
 	checkProjection(t, peer, "open", 1)
 }
 
+func TestProjectionMalformedDecisionStopsWithoutRetryOrAck(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T, *Store, document.Key)
+		reply   func(*hitch.ApplyRequest) *hitch.ApplyResponse
+	}{
+		{name: "missing reply", reply: func(*hitch.ApplyRequest) *hitch.ApplyResponse { return nil }},
+		{name: "missing decision", reply: func(*hitch.ApplyRequest) *hitch.ApplyResponse { return &hitch.ApplyResponse{} }},
+		{name: "failed check outside request", reply: func(req *hitch.ApplyRequest) *hitch.ApplyResponse {
+			return &hitch.ApplyResponse{Result: &hitch.ApplyResponse_ConditionFailed{
+				ConditionFailed: &hitch.ConditionFailed{CheckIndex: uint32(len(req.Checks))}}}
+		}},
+		{name: "put without revision"},
+		{name: "check-only with revision", prepare: reconcile},
+		{name: "delete-only with revision", prepare: func(t *testing.T, s *Store, key document.Key) {
+			reconcile(t, s, key)
+			projectionWrite(t, s, document.Operation{Kind: document.Delete, Key: key})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, s, sub := feedFixture(t)
+				if tc.prepare != nil {
+					tc.prepare(t, s, document.Key{Collection: "orders", ID: "a"})
+				}
+				var attempts int
+				s.space = hookedSpace{Keyspace: f, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
+					attempts++
+					if tc.reply != nil {
+						return tc.reply(req), nil
+					}
+					// Commit the real effects but invert the revision's presence.
+					reply, err := f.Space.Apply(ctx, req)
+					applied := reply.GetApplied()
+					if err != nil || applied == nil {
+						t.Errorf("expected an applied fixture transaction: %v, %v", reply, err)
+						return reply, err
+					}
+					if len(applied.Revision) == 0 {
+						applied.Revision = []byte{1}
+					} else {
+						applied.Revision = nil
+					}
+					return reply, nil
+				}}
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				f.onAck = cancel
+				err := s.RunProjection(ctx, sub)
+				if !errors.Is(err, document.ErrUnknownCommit) || attempts != 1 || f.acks != 0 || f.opens != 1 {
+					t.Fatalf("error %v, attempts %d, ACKs %d, streams %d", err, attempts, f.acks, f.opens)
+				}
+			})
+		})
+	}
+}
+
 func TestProjectionRebuildIncludesMarkersAcrossPages(t *testing.T) {
 	space, s := projectionFixture(t)
 	var ops []document.Operation
@@ -209,13 +268,13 @@ func TestProjectionRebuildIncludesMarkersAcrossPages(t *testing.T) {
 		ops = append(ops, putOrder(fmt.Sprintf("order-%02d", i), "open", ""))
 	}
 	projectionWrite(t, s, ops...)
-	if err := s.Rebuild(t.Context()); err != nil {
+	if err := s.Rebuild(t.Context(), RebuildOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	checkProjection(t, s, "open", 12)
 	projectionWrite(t, s, document.Operation{Key: ops[11].Key, Kind: document.Delete}, putOrder("order-00", "closed", ""))
 	for range 2 {
-		if err := openFixture(t, space).Rebuild(t.Context()); err != nil {
+		if err := openFixture(t, space).Rebuild(t.Context(), RebuildOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		checkProjection(t, s, "open", 10)

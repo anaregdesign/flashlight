@@ -127,7 +127,7 @@ Flashlight Servers are stateless. Route successive requests to any replica that 
 
 The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 3, Hitch Store format 12 and logical backup format 6. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters. For incompatible formats follow the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Keep the source intact and reject incompatible backups or volumes.
 
-Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
+Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. [Monitor lag and capacity](docs/operations.md#monitoring-background-work), [limit background work](docs/governor.md) and review the [failure and ACK rules](docs/projection-operations.md). See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
 ## Recover from an uncertain commit
 
@@ -137,7 +137,7 @@ A lost response, deadline, or `*sdk.CommitOutcomeUnknown` detail on `UNAVAILABLE
 
 Set `FLASHLIGHT_DATABASES` on each Server to the same nonempty JSON array of distinct database names. Set `FLASHLIGHT_DATABASE` to one name for each initializer, manager, projection or rebuild process. All registered manifests must be valid for startup and readiness. Never rerun initialization on a populated Keyspace.
 
-Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Use `flashlight-rebuild` to reconcile existing asynchronous indexes from current documents. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Preserve the source when [transferring data](docs/admin.md#replace-an-older-format).
+Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Pause writes and projection workers before a [one-shot or resumable rebuild](docs/rebuild.md) of asynchronous indexes. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Preserve the source when [transferring data](docs/admin.md#replace-an-older-format).
 
 `/readyz` requires successful manifest checks for all registered databases and a Server accepting traffic. It does not verify all shards or projection progress. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
 
@@ -173,7 +173,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdk/v0.11.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdk/v0.11.0) | Go applications |
-| Flashlight Server | [`server/v0.12.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.12.0) | `ghcr.io/anaregdesign/flashlight:v0.12.0` |
+| Flashlight Server | [`server/v0.13.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.0) | `ghcr.io/anaregdesign/flashlight:v0.13.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.14.2`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.14.2) beta | Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |

@@ -63,15 +63,16 @@ The unit of progress is one (Keyspace, Topic, partition, Group). Inspect
 the live policy and pin the subscription to its incarnation and generation.
 The projection Group must be protected, unfiltered and free of quarantine
 or automatic dead-letter advancement. Open one stream per assigned
-partition with one reader. Each worker process shares a fixed number of
-projection transaction slots across its partitions.
+partition with one reader. Each worker process shares a [configurable admission gate](governor.md)
+across all partitions. The table lists hard maxima. A smaller batch limit
+reduces event credit to four times that limit.
 
 | Bound | Scope |
 | --- | --- |
 | 4 ranges, 64 events, 256 KiB of encoded events | Whole outstanding subscription window per partition |
 | 4 queued frames | Receive channel per stream, including possible redeliveries |
 | 16 distinct projected keys | Initial batch before any local subdivision |
-| 4 transaction slots | Concurrent reconciliations per Store handle across all partition workers |
+| 4 transaction slots | Concurrent attempts across all partitions in one process |
 
 The event credit counts encoded notifications. Primary bodies, shadow
 images, generated covering entries, transport buffers and goroutines
@@ -102,7 +103,8 @@ bound partition count to 256.
    unacknowledged suffix. Late guarded updates from a former owner can
    still execute. They satisfy the same projection invariant and cannot
    authenticate a stale ACK. A mismatched assignment requires fresh
-   inspection.
+   inspection. Keep the same cluster incarnation on every reopen. See
+   [background failure handling and telemetry](projection-operations.md).
 
 ## Assignment and retention
 

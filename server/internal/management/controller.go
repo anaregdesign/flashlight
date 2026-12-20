@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
+	"github.com/anaregdesign/flashlight/server/internal/operations"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
 )
-
-const observationInterval = 10 * time.Second
 
 type admin interface {
 	Inspect(context.Context, *hitch.ClusterTopicPartition, string) (*hitch.ClusterInspectResponse, error)
@@ -32,11 +32,12 @@ type admin interface {
 type controller struct {
 	admin       admin
 	settings    config.Management
+	metrics     *operations.Metrics
 	incarnation []byte
 }
 
-func Manage(ctx context.Context, settings config.Management, a admin) error {
-	c := controller{admin: a, settings: settings}
+func Manage(ctx context.Context, settings config.Management, a admin, m *operations.Metrics) error {
+	c := controller{admin: a, settings: settings, metrics: m}
 	if settings.Workers != nil {
 		if err := validateRoster(settings.Workers); err != nil {
 			return err
@@ -57,14 +58,25 @@ func Manage(ctx context.Context, settings config.Management, a admin) error {
 	if err != nil {
 		return err
 	}
+	return c.reconcile(ctx, list)
+}
+
+func (c *controller) reconcile(ctx context.Context, list roster) error {
 	for ctx.Err() == nil {
-		if err := c.assign(ctx, list); err != nil && ctx.Err() == nil {
-			slog.Error("assignment reconciliation failed", "error", err)
+		if err := c.assign(ctx, list); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !temporary(err) {
+				return err
+			}
+			c.metrics.Retry()
+			slog.Warn("assignment reconciliation deferred", "error", err)
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(observationInterval):
+		case <-time.After(observationDelay()):
 		}
 	}
 	return nil
@@ -139,6 +151,7 @@ func checkProjection(s *hitch.ClusterInspectResponse, principal string, partitio
 	p := s.GetPolicy()
 	if !s.GetExists() || s.Partitions != partitions || len(s.Incarnation) == 0 || !p.GetProtected() ||
 		len(p.KeyPrefix) != 0 || p.Kind != hitch.ClusterEventKind_EVENT_KIND_UNSPECIFIED || p.MaxNacks != 0 ||
+		s.NextOffset > s.EndOffset || s.OldestOffset > s.NextOffset ||
 		!slices.Contains(p.Principals, principal) || s.OffsetExpired || s.DeadLetterInfo != nil {
 		return errors.New("expected an authorized protected projection group without gaps, selectors or quarantine")
 	}
@@ -150,20 +163,23 @@ type roster func(context.Context) ([]string, error)
 // Read the CAS vector before discovering membership. A competing plan fences
 // stale writes. Re-inspection after a partial plan supplies a new revision above
 // every observed assignment. No local epoch counter is needed on restart.
-func (c *controller) assign(ctx context.Context, list roster) error {
+func (c *controller) assign(ctx context.Context, list roster) (result error) {
+	start := time.Now()
+	defer func() { c.metrics.Scan(start, result) }()
 	m := c.settings
 	plan := hitch.RebalancePlan{Keyspace: m.Database.Keyspace, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
+	inspect := func(ctx context.Context, i uint32) (*hitch.ClusterInspectResponse, error) {
+		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
+		return c.admin.Inspect(ctx, topic, plan.Group)
+	}
+	n := m.Feed.Partitions
+	states, err := scan(ctx, partitions(n), n, m.Principal, &c.incarnation, inspect, c.metrics)
+	if err != nil {
+		return err
+	}
 	var reason string
 	consistent := true
-	for i := range m.Feed.Partitions {
-		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
-		s, err := c.inspect(ctx, topic, plan.Group)
-		if err != nil {
-			return err
-		}
-		if err := checkProjection(s, m.Principal, m.Feed.Partitions); err != nil {
-			return err
-		}
+	for i, s := range states {
 		plan.ExpectedRevisions = append(plan.ExpectedRevisions, s.Revision)
 		r := s.Assignment.GetRevision()
 		if i == 0 {
@@ -196,7 +212,18 @@ func (c *controller) assign(ctx context.Context, list roster) error {
 	for _, name := range consumers {
 		plan.Workers = append(plan.Workers, hitch.Worker{Principal: m.Principal, Consumer: name})
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	confirmed, err := c.admin.Rebalance(ctx, plan)
+	if err == nil && len(confirmed) != len(states) {
+		err = errors.New("incomplete assignment confirmation")
+	}
+	c.metrics.Rebalance(err)
+	if connect.CodeOf(err) == connect.CodeAborted || errors.Is(err, hitch.ErrTransactionConflict) {
+		// The next pass will validate the pinned cluster before any write.
+		err = fmt.Errorf("%w: competing assignment: %w", errRetry, err)
+	}
 	slog.Info("projection assignment", "roster", plan.Reason, "revision", plan.Revision, "workers", len(consumers), "confirmed", len(confirmed), "partitions", m.Feed.Partitions)
 	return err
 }

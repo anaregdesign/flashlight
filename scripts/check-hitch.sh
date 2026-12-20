@@ -130,10 +130,28 @@ check_changes() {
 check_changes TestLiveChanges
 manage worker
 fixture_flashlight --detach --name "$fixture_name-worker" --entrypoint /usr/local/bin/flashlight-project \
+    --env FLASHLIGHT_PROJECTION_BATCH_KEYS=1 --env FLASHLIGHT_PROJECTION_MIN_INTERVAL=5ms \
     --env FLASHLIGHT_PROJECTION_PRINCIPAL=flashlight-fixture --env FLASHLIGHT_PROJECTION_CONSUMER=worker "$fixture_image" >/dev/null
 check_changes TestLiveProjection
 docker stop --time 10 "$fixture_name-worker" >/dev/null
 check_changes TestLiveBeforeRebuild
+# The parent is a private mktemp directory. Only its empty child is shared
+# with the non-root container, which creates a private checkpoint as UID 65532.
+mkdir "$fixture_dir/rebuild"
+chmod 0777 "$fixture_dir/rebuild"
+rebuild=(
+    --rm --entrypoint /usr/local/bin/flashlight-rebuild
+    --env FLASHLIGHT_REBUILD_RUN_ID=fixture
+    --env FLASHLIGHT_REBUILD_CHECKPOINT_FILE=/repair/checkpoint
+    --env FLASHLIGHT_PROJECTION_MIN_INTERVAL=5ms
+)
+repair_mount="type=bind,source=$fixture_dir/rebuild,target=/repair"
+fixture_flashlight "${rebuild[@]}" --mount "$repair_mount" "$fixture_image"
+[[ -s "$fixture_dir/rebuild/checkpoint" ]]
+# A completed resume must validate its scope without publishing a new file.
+fixture_flashlight "${rebuild[@]}" --mount "$repair_mount,readonly" --env FLASHLIGHT_REBUILD_RESUME=true "$fixture_image"
+check_changes TestLiveAfterRebuild
+# A separate uncheckpointed pass derives fresh work and leaves counts intact.
 fixture_flashlight --rm --entrypoint /usr/local/bin/flashlight-rebuild "$fixture_image"
 check_changes TestLiveAfterRebuild
 manage replacement

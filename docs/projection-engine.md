@@ -73,8 +73,8 @@ that point. Duplicates and out-of-order events can only reconcile the
 current image. After writes quiesce, a successful visit to every key
 therefore converges. The bounded-page rebuild reads the primary namespace
 including persistent deletion markers. It does not assume a snapshot
-across pages. With concurrent writes, continue consuming notifications
-or repeat the sweep after quiescence. A sweep repairs missed events from
+across pages. Keep writes and workers paused throughout the [repair](rebuild.md),
+including any pauses. After intervening writes start over. A sweep repairs missed events from
 a consistent projection. It cannot recover arbitrary out-of-band damage
 to derived rows. If a delete physically removed the primary and its
 event were lost, the sweep could never discover the obsolete shadow.

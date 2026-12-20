@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,14 +50,26 @@ func podDiscovery(selector string) (roster, error) {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 		resp, err := client.Do(req)
 		if err != nil {
+			var network *net.OpError
+			if errors.As(err, &network) {
+				return nil, fmt.Errorf("%w: list worker Pods: %w", errRetry, err)
+			}
 			return nil, err
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("list worker Pods: HTTP %d", resp.StatusCode)
-		}
-		return readyWorkers(resp.Body)
+		return readRoster(resp.StatusCode, resp.Body)
 	}, nil
+}
+
+func readRoster(status int, r io.Reader) ([]string, error) {
+	switch {
+	case status == http.StatusOK:
+		return readyWorkers(r)
+	case status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500:
+		return nil, fmt.Errorf("%w: list worker Pods: HTTP %d", errRetry, status)
+	default:
+		return nil, fmt.Errorf("list worker Pods: HTTP %d", status)
+	}
 }
 
 // Never treat a failed, truncated or paginated observation as a scale-down.
