@@ -20,8 +20,8 @@ Set the limits using the [command configuration](configuration.md).
 `FLASHLIGHT_PROJECTION_BATCH_KEYS` from 1 to 16 distinct keys.
 The default values are 4 and 16. The gate reserves `4 + batch size` MiB
 per active attempt, including partial batches.
-`FLASHLIGHT_PROJECTION_WORK_MIB` must fit
-one reservation and cannot exceed the default of 80 MiB. The hard slot
+`FLASHLIGHT_PROJECTION_WORK_MIB` must fit one reservation and cannot
+exceed the default of 80 MiB. The hard slot
 limit is the smaller of configured concurrency and the number of whole
 reservations that fit. For example, a 40 MiB budget with 16 keys permits
 two attempts. With eight keys it permits three, assuming concurrency four.
@@ -37,8 +37,8 @@ with representative payloads and assignment counts. A work budget alone
 cannot enforce a container memory limit.
 
 `FLASHLIGHT_PROJECTION_MIN_INTERVAL` sets the minimum interval between
-starts. It ranges from zero (default) to one
-second. Idle time accumulates no credits. For example, 20 ms permits
+starts. It ranges from zero (default) to one second. Idle time
+accumulates no credits. For example, 20 ms permits
 one immediate start from idle and at most 50 starts per second thereafter.
 One start may entail several reads and an Apply. Streams, management,
 scan pages and ACKs have separate costs. Waiting callers queue in order
@@ -63,6 +63,26 @@ example represents a measured p95 of 18.5 ms.
 ```json
 {"unix_ms":1797768000000,"p95_us":18500}
 ```
+
+For one Server, mount a dedicated local directory writable by that
+Server and readable by the worker under the same UID. Set
+`FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE=/run/flashlight/apply.json` on
+the Server. On the worker, set
+`FLASHLIGHT_PROJECTION_APPLY_LATENCY_FILE=/run/flashlight/apply.json`
+and, for example, `FLASHLIGHT_PROJECTION_APPLY_BUDGET=20ms`. Use only
+one publisher per file. The Server refuses an existing symlink, public
+file or unrecognized contents. A private file from a previous run of
+this publisher is valid. Use a dedicated path outside all credential
+and checkpoint directories.
+
+Every five seconds the Server takes the nearest-rank p95 of at most
+the latest 1,024 completed Apply handlers since the previous sample,
+including errors, across all local databases. The sample end is the
+time of capture. The Server skips empty windows and logs publication
+failures. A previous file can remain visible until the reader considers
+it stale. No handler performs file I/O. This sample covers only the
+publishing Server and excludes admission rejections and client transport
+time.
 
 Use the sample window end in positive Unix milliseconds and a positive
 integer latency in microseconds. Write exactly these two fields, once

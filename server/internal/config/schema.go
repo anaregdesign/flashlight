@@ -150,15 +150,17 @@ func (env *environment) reject(name, scope string) {
 }
 
 type Server struct {
-	Databases []string
-	Database  Database
-	HTTP      httpserver.Config
+	ApplyLatencyOutput string
+	Databases          []string
+	Database           Database
+	HTTP               httpserver.Config
 }
 
 func LoadServer(lookup Lookup) (Server, error) {
 	env := environment{lookup: lookup}
 	settings := Server{
-		Databases: read(&env, databaseNames), Database: env.connection(hitchCert, hitchKey),
+		ApplyLatencyOutput: read(&env, outputFile),
+		Databases:          read(&env, databaseNames), Database: env.connection(hitchCert, hitchKey),
 		HTTP: httpserver.Config{
 			Address:            read(&env, listenAddr),
 			TLSCertFile:        read(&env, tlsCertFile),

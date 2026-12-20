@@ -30,6 +30,7 @@ type Metrics struct {
 	transport      transportMetrics
 	batchGet       batchGetMetrics
 	applyBatch     prometheus.Histogram
+	applyLatency   *applyWindow
 	listSize       prometheus.Histogram
 	querySize      prometheus.Histogram
 	commitDuration prometheus.Histogram
@@ -127,8 +128,12 @@ func (m *Metrics) observeCall(method string) func(error) {
 	inFlight.Inc()
 	started := time.Now()
 	return func(err error) {
+		elapsed := time.Since(started)
+		if method == "Apply" && m.applyLatency != nil {
+			m.applyLatency.record(elapsed)
+		}
 		inFlight.Dec()
-		m.duration.WithLabelValues(method).Observe(time.Since(started).Seconds())
+		m.duration.WithLabelValues(method).Observe(elapsed.Seconds())
 		code := "ok"
 		if err != nil {
 			code = connect.CodeOf(err).String()

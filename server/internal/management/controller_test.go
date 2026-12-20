@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/anaregdesign/flashlight/server/internal/config"
@@ -16,6 +17,7 @@ import (
 )
 
 type fakeAdmin struct {
+	mu        sync.Mutex
 	states    []*hitch.ClusterInspectResponse
 	plans     []hitch.RebalancePlan
 	creates   []*hitch.ClusterControlRequest
@@ -43,6 +45,8 @@ func (a *fakeAdmin) Control(_ context.Context, q *hitch.ClusterControlRequest) (
 // The SDK owns the winner function. This fake exposes only the assignment
 // revision and the confirmed prefix from a partially successful plan.
 func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*hitch.ClusterControlResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.plans = append(a.plans, p)
 	var done []*hitch.ClusterControlResponse
 	for i, s := range a.states {
@@ -52,10 +56,14 @@ func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*hitc
 		if p.ExpectedRevisions[i] != s.Revision || p.Revision <= s.Assignment.GetRevision() || !bytes.Equal(s.Incarnation, p.ClusterIncarnation) {
 			return done, errors.New("stale plan")
 		}
-		s.Assignment = &hitch.ClusterAssignment{Revision: p.Revision}
+		var assigned hitch.Worker
 		if len(p.Workers) > 0 {
-			s.Assignment.Consumer, s.Assignment.Principal = p.Workers[0].Consumer, p.Workers[0].Principal
+			assigned = p.Workers[i%len(p.Workers)]
 		}
+		if s.Assignment.GetConsumer() != assigned.Consumer || s.Assignment.GetPrincipal() != assigned.Principal {
+			s.Generation++
+		}
+		s.Assignment = &hitch.ClusterAssignment{Revision: p.Revision, Consumer: assigned.Consumer, Principal: assigned.Principal}
 		s.Revision++
 		s.Audit = &hitch.ClusterControlAudit{Reason: p.Reason, Action: hitch.ClusterControlAction_CONTROL_ACTION_ASSIGN, Revision: s.Revision}
 		done = append(done, &hitch.ClusterControlResponse{Revision: s.Revision})
@@ -70,22 +78,22 @@ func settings() config.Management {
 func TestReconcileAfterPartialAssignmentAndControllerRestart(t *testing.T) {
 	a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{projectionState(), projectionState()}, interrupt: true}
 	m := settings()
-	if Manage(t.Context(), m, a) == nil {
+	if Manage(t.Context(), m, a, nil) == nil {
 		t.Fatal("partial assignment reported as complete")
 	}
 	a.interrupt = false
-	if err := Manage(t.Context(), m, a); err != nil {
+	if err := Manage(t.Context(), m, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.plans[1]; got.Revision != 2 || !slices.Equal(got.ExpectedRevisions, []uint64{1, 0}) || got.Group != document.ProjectionGroup || len(got.Workers) != 2 {
 		t.Fatalf("plan %+v", got)
 	}
 	m.Workers = []string{"pod-a", "pod-b"}
-	if err := Manage(t.Context(), m, a); err != nil || len(a.plans) != 2 {
+	if err := Manage(t.Context(), m, a, nil); err != nil || len(a.plans) != 2 {
 		t.Fatalf("stable roster rewritten: %v", err)
 	}
 	m.Workers = []string{}
-	if err := Manage(t.Context(), m, a); err != nil || len(a.plans) != 3 || len(a.plans[2].Workers) != 0 {
+	if err := Manage(t.Context(), m, a, nil); err != nil || len(a.plans) != 3 || len(a.plans[2].Workers) != 0 {
 		t.Fatalf("park empty roster: %v", err)
 	}
 }
@@ -105,7 +113,7 @@ func TestRebalanceFailsClosed(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{projectionState(), projectionState()}}
 			mutate(a.states[1])
-			if Manage(t.Context(), settings(), a) == nil || len(a.plans) != 0 {
+			if Manage(t.Context(), settings(), a, nil) == nil || len(a.plans) != 0 {
 				t.Fatal("invalid roster or policy accepted")
 			}
 		})
@@ -129,7 +137,7 @@ func TestExternalGroupPolicyDoesNotResetExistingProgress(t *testing.T) {
 		m.Principal, m.Workers = "", nil
 		m.Groups = []config.ExternalGroup{{Group: "external", Principal: "reader", Collection: "orders", Retention: retention, Start: "earliest"}}
 		for range 2 {
-			if err := Manage(t.Context(), m, a); err != nil {
+			if err := Manage(t.Context(), m, a, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -143,11 +151,11 @@ func TestExternalGroupPolicyDoesNotResetExistingProgress(t *testing.T) {
 			}
 		}
 		a.states[0].Policy.KeyPrefix = nil
-		if Manage(t.Context(), m, a) == nil {
+		if Manage(t.Context(), m, a, nil) == nil {
 			t.Fatal("conflicting policy accepted")
 		}
 		a.states[0].Exists = false
-		if Manage(t.Context(), m, a) == nil {
+		if Manage(t.Context(), m, a, nil) == nil {
 			t.Fatal("tombstone recreated")
 		}
 	}

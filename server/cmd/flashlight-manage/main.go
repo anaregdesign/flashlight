@@ -7,10 +7,11 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/management"
+	"github.com/anaregdesign/flashlight/server/internal/operations"
 )
 
 func main() {
-	command.Main(func(ctx context.Context) error {
+	command.Background(func(ctx context.Context, m *operations.Metrics) error {
 		settings, err := config.LoadManagement(os.LookupEnv)
 		if err != nil {
 			return err
@@ -20,6 +21,6 @@ func main() {
 			return err
 		}
 		defer admin.Close()
-		return management.Manage(ctx, settings, admin)
+		return management.Manage(ctx, settings, admin, m)
 	})
 }

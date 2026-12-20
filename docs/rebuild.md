@@ -13,6 +13,12 @@ records, including markers. Fresh reads and revision or absence guards on
 primary records, shadows and affected counters still apply. Keep all effects
 of one document in one transaction. A page can require multiple transactions
 when the concrete plan exceeds Hitch's transaction limits.
+The same [projection limits](configuration.md) govern each attempt.
+For example, `FLASHLIGHT_PROJECTION_BATCH_KEYS=2` and
+`FLASHLIGHT_PROJECTION_MIN_INTERVAL=5ms` divide a full page into at least
+four guarded attempts with starts spaced by at least five milliseconds.
+An attempt includes primary, shadow and counter reads and its guarded
+Apply. The preceding scan reads up to eight records separately.
 
 ## Checkpoint rules
 
@@ -110,3 +116,10 @@ request timing or the equivalence of Go and Lean. The projection invariants
 still require [guarded batch reconciliation](projection-pipeline.md). A
 partly completed page can leave extra coherent effects. A later attempt
 reconciles the page afresh, including keys already at their final image.
+
+The [Go tests](../server/internal/hitchstore/rebuild_test.go) interrupt and
+resume a sweep across collections and prefix-related IDs, inject an unknown
+decision into a split page, verify throttling, and reject corrupt files,
+mismatched histories and malformed scan pages. The [live fixture](../scripts/check-hitch.sh)
+exercises the checkpointed command, a completed resume on a read-only mount
+and a fresh one-shot sweep in both Direct and Gateway modes.
