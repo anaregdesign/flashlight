@@ -4,6 +4,16 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=scripts/hitch-fixture.sh
 source "$repo/scripts/hitch-fixture.sh"
+if (( $# == 0 )); then
+    "$repo/scripts/check-hitch.sh" direct
+    exec "$repo/scripts/check-hitch.sh" gateway
+fi
+if (( $# != 1 )) || [[ $1 != direct && $1 != gateway ]]; then
+    echo 'usage: scripts/check-hitch.sh [direct|gateway]' >&2
+    exit 2
+fi
+fixture_mode=$1
+echo "Testing Hitch SDK in $fixture_mode mode"
 fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/flashlight-hitch.XXXXXXXX")
 fixture_dir=$(cd -- "$fixture_dir" && pwd -P)
 fixture_name=${fixture_dir##*/}
@@ -45,13 +55,30 @@ done
 
 cd -- "$repo"
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
-fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true},{"keyspace":"replay","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"audit":["flashlight-fixture"]},"protected_groups":["audit"],"retention_bytes":1048576,"retention_millis":2000}]'
+fixture_start_stores --env 'HITCH_STORE_MESSAGING=[
+  {"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+   "groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},
+   "retention_bytes":1048576,"retain_until_ack":true},
+  {"keyspace":"secondary","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+   "groups":{"flashlight-projections":["flashlight-fixture"]},
+   "retention_bytes":1048576,"retain_until_ack":true},
+  {"keyspace":"replay","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+   "groups":{"audit":["flashlight-fixture"]},"protected_groups":["audit"],
+   "retention_bytes":1048576,"retention_millis":2000}
+]'
 fixture_wait_for_uninitialized
+# Probe via the normal startup path and require an explicit denial, so an
+# unavailable or uninitialized Keyspace cannot masquerade as isolation.
+if fixture_keyspace=outside fixture_flashlight --rm "$fixture_image" >"$fixture_dir/denied.log" 2>&1 ||
+    ! grep -Fq 'permission_denied' "$fixture_dir/denied.log"; then
+    echo 'Expected an explicit denial for the ungranted Keyspace.' >&2
+    exit 1
+fi
 feed='{"topic":"changes","partitions":1,"collections":["tickets","notes"]}'
 management_job() {
-    docker run --rm --network "$fixture_name" --entrypoint /usr/local/bin/flashlight-manage \
-        --mount "type=bind,source=$fixture_dir/operator,target=/operator,readonly" \
-        --env FLASHLIGHT_DATABASE="$fixture_keyspace" --env FLASHLIGHT_HITCH_SEEDS="$fixture_seeds" \
+    docker run --rm "${fixture_route[@]}" --entrypoint /usr/local/bin/flashlight-manage \
+        --mount "type=bind,source=$fixture_dir/$fixture_admin,target=/operator,readonly" \
+        --env FLASHLIGHT_DATABASE="$fixture_keyspace" \
         --env FLASHLIGHT_HITCH_CA_FILE=/operator/ca.pem --env FLASHLIGHT_HITCH_OPERATOR_CERT_FILE=/operator/cert.pem \
         --env FLASHLIGHT_HITCH_OPERATOR_KEY_FILE=/operator/key.pem --env FLASHLIGHT_CHANGES="$feed" \
         "$@" "$fixture_image"
@@ -68,9 +95,27 @@ fixture_init '[
   {"collection":"tickets","name":"by_status","async":true,"count":true,"fields":[{"path":["status"],"type":"string"}]}
 ]' --env FLASHLIGHT_CHANGES="$feed" > "$fixture_dir/init.log" 2>&1
 fixture_keyspace=secondary fixture_init '[]'
+# Both Keyspaces have a configured projection Group. The data identity can
+# initialize secondary, but the operator is only granted flashlight and replay.
+if fixture_keyspace=secondary manage forbidden >"$fixture_dir/admin-denied.log" 2>&1 ||
+    ! grep -Fq 'permission_denied' "$fixture_dir/admin-denied.log"; then
+    echo 'Expected subscription management outside the operator grant to fail.' >&2
+    exit 1
+fi
 groups_json='[{"uri":"spiffe://flashlight-fixture/document","group":"external"}]'
 fixture_start_server server --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
 fixture_start_server peer --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
+
+if [[ $fixture_mode == gateway ]]; then
+    # Only Gateway may be present on both networks. Docker's isolated
+    # bridge has no published Store ports or external routes.
+    docker network inspect "$fixture_name-stores" | jq -e --arg name "$fixture_name" '
+        .[0].Internal and
+        ([.[0].Containers[].Name] | sort == [$name+"-gateway", $name+"-store-1", $name+"-store-2", $name+"-store-3"])'
+    docker inspect "$fixture_name-server" "$fixture_name-peer" | jq -e --arg name "$fixture_name" '
+        all(.[]; (.NetworkSettings.Networks | keys) == [$name] and
+            (.Config.Env | all(startswith("FLASHLIGHT_HITCH_SEEDS=") | not)))'
+fi
 
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 export FLASHLIGHT_TEST_PEER_URL="https://$(docker port "$fixture_name-peer" 8080/tcp)"
@@ -118,13 +163,19 @@ if fixture_init '[]' > "$fixture_dir/reinit.log" 2>&1 || ! grep -Fq 'requires an
     exit 1
 fi
 
-docker stop --time 10 "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-store-3" >/dev/null
-fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 503
-fixture_wait_for_status "$FLASHLIGHT_TEST_URL/livez" 204
-docker start "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-store-3" >/dev/null
-fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
+check_outage() {
+    docker stop --time 10 "$@" >/dev/null
+    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 503
+    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/livez" 204
+    docker start "$@" >/dev/null
+    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
+}
+if [[ $fixture_mode == gateway ]]; then
+    check_outage "$fixture_name-gateway"
+fi
+check_outage "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-store-3"
 
 docker restart --time 10 "$fixture_name-server" >/dev/null
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
-go test -mod=readonly -count=1 -run '^TestLiveHitchReopen$' -v ./server/integration
+go test -mod=readonly -count=1 -run '^TestLive(Hitch|Changes)Reopen$' -v ./server/integration

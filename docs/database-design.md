@@ -54,7 +54,7 @@ The Server [admits streams and unary requests separately](configuration.md#http-
 
 ### Go SDK types
 
-Applications import `github.com/anaregdesign/flashlight/sdk`. The SDK exposes [type aliases](../sdk/protobuf.go) for typed document values, query operands, the null enum, concrete `oneof` variants, date and timestamp messages, and the `CommitOutcomeUnknown` error detail. For example, `sdk.Scalar` and the generated `pb.Scalar` are identical Go types. Existing callers can keep passing generated values. Using the SDK name adds no conversion, copy or allocation.
+Applications import `github.com/anaregdesign/flashlight/sdk`. The SDK exposes [type aliases](../sdk/protobuf.go) for typed document values, query operands, the null enum, concrete `oneof` variants, date and timestamp messages, and the `CommitOutcomeUnknown` error detail. For example, `sdk.Scalar` and the generated `pb.Scalar` are identical Go types. Using the SDK name adds no conversion, copy or allocation.
 
 Flashlight maintains the generated contract in its independent `pb` module. The SDK uses the generated client internally. The Server uses the same contract directly for RPC handling, document validation and storage encoding. Neither module needs to depend on the other. The aliases leave the RPC protocol and stored bytes unchanged.
 
@@ -118,7 +118,7 @@ Use the Go standard library for application logic and operations. Flashlight use
 | `internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
 | `internal/hitchstore` | Bootstrap the Keyspace, encode storage records, scan ranges, prepare revision-guarded transactions, and translate SDK outcomes. |
 | `internal/config` | Define the environment schema and read typed settings for each binary. |
-| `server/cmd/` | Assemble the Server, initializer, readiness probe, projection worker and rebuild command. Own signals, client lifetimes, and output. |
+| `server/cmd/` | Assemble the Server, initializer, readiness probe, projection worker, subscription manager and rebuild command. Own signals, client lifetimes, and output. |
 
 Keep dependency direction toward the application core. The document layer owns semantics and defines the storage interface. The Connect adapter supplies a projection and byte budget so the storage adapter can paginate without transport-specific logic.
 
@@ -172,17 +172,17 @@ Initialize each empty Keyspace separately with `FLASHLIGHT_DATABASE`, its indexe
 | Flashlight | Own document semantics, logical record encodings, index membership and covering rows, optimistic guards, request budgets, RPCs, and application verification after restore. |
 | Hitch | Own ordered byte keys, shard reads, revisions, one- or two-phase transaction coordination and recovery, replication, reclamation, and cluster backup and restore. |
 
-Flashlight Server v0.11.0 targets Hitch SDK `v0.13.0` and Hitch Store `v0.16.0` beta. Storage and subscription management use the SDK for both KV types (such as `hitch.ApplyRequest`) and Cluster types (such as `hitch.ClusterControlRequest`). This includes their test doubles. Hitch Protobuf `v0.13.0` is an indirect dependency through the SDK.
+The [selected Hitch SDK route](hitch.md) is resolved when constructing a client. Storage and subscription management use only the SDK for KV requests (`hitch.ApplyRequest`) and administrative requests (`hitch.ClusterControlRequest`). Hitch Protobuf is an indirect dependency through the SDK. See [module versions](../README.md#go-module-releases).
 
 Before sending an Apply, Flashlight enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
 
-Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
+Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 
 ## 4. Deployment and recovery
 
 The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
-Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and samples it to determine readiness; a transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch online backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
+Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and revalidates it on readiness probes. A transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch online backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
 
 ## 5. Formal model and verification
 

@@ -4,16 +4,18 @@
 
 ## Hitch connection
 
-Provision three seed Stores using the [Hitch v0.16.0 configuration](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md#store). `flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the public Hitch Go SDK `v0.13.0` over mTLS. Make every advertised Store origin reachable from all five Hitch clients, including from within their containers.
+`flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the same Hitch Go SDK over mTLS. [Choose the route and grant access](hitch.md) before launching each command. Direct mode must reach all advertised Store origins. Gateway mode must reach only the Gateway. Supplying both destinations or mixing data and operator credential settings in one process is an error. Unset unused settings, including empty variables.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `FLASHLIGHT_DATABASES` | Required for Server | Nonempty JSON array of distinct canonical Hitch Keyspace names, e.g. `["blog","sns"]`. All must be initialized. Restart all replicas to change membership. |
-| `FLASHLIGHT_DATABASE` | Required for init, project, manage and rebuild | Canonical Hitch Keyspace name reserved exclusively for this Flashlight database. It is not an access-control boundary. |
-| `FLASHLIGHT_HITCH_SEEDS` | Required | Exactly three comma-separated Catalog seed Stores, each `id=https://host:port` with a distinct positive decimal ID and HTTPS origin. Use no whitespace, credentials, path, query, or fragment. |
-| `FLASHLIGHT_HITCH_CA_FILE` | Required | PEM trust bundle for the Stores' server certificates. |
-| `FLASHLIGHT_HITCH_CERT_FILE` | Required | PEM chain for the outbound Hitch coordinator client certificate (`hitch://coordinator/<name>` URI SAN). |
-| `FLASHLIGHT_HITCH_KEY_FILE` | Required | PEM private key for the coordinator certificate. |
+| `FLASHLIGHT_DATABASE` | Required for init, project, manage and rebuild | Canonical Hitch Keyspace name reserved exclusively for this Flashlight database. Grant the selected Hitch principal access. Document clients share the registered databases on the endpoint. |
+| `FLASHLIGHT_HITCH_MODE` | Required | Exactly `direct` or `gateway`. |
+| `FLASHLIGHT_HITCH_ENDPOINT` | Gateway only | Required HTTPS origin such as `https://gateway:8443`. Omit credentials, path, query and fragment. Unset in Direct mode. |
+| `FLASHLIGHT_HITCH_SEEDS` | Direct only | Exactly three comma-separated Catalog seed Stores, each `id=https://host:port` with a distinct positive decimal ID and HTTPS origin. Use no whitespace, credentials, path, query, or fragment. |
+| `FLASHLIGHT_HITCH_CA_FILE` | Required | PEM trust bundle for the selected Store or Gateway servers. |
+| `FLASHLIGHT_HITCH_CERT_FILE` | Required | Data client PEM chain with URI SAN `hitch://coordinator/<name>` for Direct or `hitch://client/<name>` for Gateway. |
+| `FLASHLIGHT_HITCH_KEY_FILE` | Required | Matching data client private key. |
 | `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | `10s` | Time budget for Hitch unary operations and each subscription opening attempt. An established stream remains open while its context is live and the connection is healthy. |
 | `FLASHLIGHT_INDEXES` | `[]` | Initializer only. JSON array of index definitions with `collection`, `name`, and `fields`, whose entries have `path` (an array of field names) and `type` (a scalar type name). Optional booleans `async` and `count` default to false. Count requires an asynchronous index. |
 | `FLASHLIGHT_CHANGES` | Unset | Initializer and manager only. JSON object containing a `topic` name, `partitions` (1–256) and `collections` (1–256 distinct collection names). Enroll every asynchronously indexed collection. |
@@ -28,13 +30,13 @@ Provision the [Hitch messaging policy](changes.md#provision-the-feed) consistent
 | --- | --- | --- |
 | `FLASHLIGHT_PROJECTION_PARTITION` | Static mode only | Required zero-based partition (0–255) below the manifest partition count. |
 | `FLASHLIGHT_PROJECTION_CONSUMER` | Required | Worker only. Unique consumer name for this worker. Use the Pod UID for Kubernetes discovery. |
-| `FLASHLIGHT_PROJECTION_PRINCIPAL` | Managed mode only | Coordinator ID of the worker certificate. Required for managed workers and assignment plans. Omit the partition in this mode. |
+| `FLASHLIGHT_PROJECTION_PRINCIPAL` | Managed mode only | Worker principal ID, also the ID in its client certificate in Gateway mode. Required for managed workers and assignment plans. Omit the partition in this mode. |
 
 `flashlight-rebuild` needs only the Hitch connection settings. It sweeps all asynchronously indexed collections. See [gap recovery](changes.md#recover-after-a-gap).
 
 ## Subscription manager
 
-`flashlight-manage` uses the [Hitch connection settings](#hitch-connection) with the two operator settings below in place of the coordinator certificate and key. Supply the original `FLASHLIGHT_CHANGES` JSON. The manager checks the partition count against Hitch and trusts the operator to supply the correct Keyspace, Topic and enrolled collections. It has no Document credentials.
+`flashlight-manage` uses the [Hitch connection settings](#hitch-connection) with the two operator settings below in place of the data certificate and key. Gateway deployments must explicitly bind that operator. Supply the original `FLASHLIGHT_CHANGES` JSON. The manager checks the partition count against Hitch and trusts the operator to supply the correct Keyspace, Topic and enrolled collections. It has no Document credentials.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -87,4 +89,4 @@ Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` ins
 
 Use positive Go duration strings such as `750ms` or `15s`, and positive decimal integers for counts. HTTP settings apply only to the Server. The seven unary RPCs share one pool. `WatchChanges` uses a separate pool so long-lived streams cannot occupy the slots needed by `AckChanges`. With the defaults a Server admits up to 32 watches and 32 unary calls concurrently. A full pool returns `RESOURCE_EXHAUSTED`. Other unary traffic can still delay an ACK.
 
-Watch requests retain the normal request-body size and read limits. An idle stream has no overall Server deadline. The Server cancels the upstream subscription on disconnect, failed writes or drain. Allow proxies to flush streaming responses and pass idle heartbeats. See [the lease and retry rules](changes.md#consume-changes). The standalone projection worker and rebuild command connect directly to Hitch. See [request and storage limits](database-design.md).
+Watch requests retain the normal request-body size and read limits. An idle stream has no overall Server deadline. The Server cancels the upstream subscription on disconnect, failed writes or drain. Allow proxies to flush streaming responses and pass idle heartbeats. See [the lease and retry rules](changes.md#consume-changes). The standalone projection worker and rebuild command use the configured Hitch route. See [request and storage limits](database-design.md).

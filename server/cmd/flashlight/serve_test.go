@@ -278,6 +278,7 @@ func failOnDatabaseOpen(t *testing.T) func(context.Context, config.Server, *metr
 func testEnv(values map[string]string) config.Lookup {
 	defaults := map[string]string{
 		"FLASHLIGHT_DATABASES":       `["test"]`,
+		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://three:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/unused/ca.pem",
 		"FLASHLIGHT_HITCH_CERT_FILE": "/unused/coordinator.pem",

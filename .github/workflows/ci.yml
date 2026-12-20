@@ -83,7 +83,11 @@ jobs:
         run: python3 -B -m unittest discover -s benchmarks
 
   hitch:
-    name: Verify live Hitch integration
+    name: Verify live Hitch integration (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [direct, gateway]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -102,7 +106,7 @@ jobs:
             sdk/go.sum
 
       - name: Check the Flashlight image with three Hitch Stores
-        run: scripts/check-hitch.sh
+        run: scripts/check-hitch.sh "${{ matrix.mode }}"
 
   helm:
     name: Verify the Flashlight and Hitch Helm chart

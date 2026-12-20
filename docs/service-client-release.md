@@ -6,11 +6,11 @@ Install the SDK in your application's Go module and pull the Server image for th
 
 ```sh
 go get github.com/anaregdesign/flashlight/sdk@v0.11.0
-image=ghcr.io/anaregdesign/flashlight:v0.11.0
+image=ghcr.io/anaregdesign/flashlight:v0.12.0
 docker pull "$image"
 ```
 
-Import `github.com/anaregdesign/flashlight/sdk` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Existing callers can switch generated field values, query operands and error details to their [SDK aliases](database-design.md#go-sdk-types) without changing how they construct or inspect them. Remove unused Protobuf imports and run `go mod tidy` after the switch. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
+Import `github.com/anaregdesign/flashlight/sdk` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
 
 The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format).
 
@@ -23,18 +23,31 @@ image=flashlight:local
 docker build --tag "$image" .
 ```
 
-Provision a [Hitch cluster](configuration.md#hitch-connection) with advertised origins reachable from the Docker network you will use (`hitch-network` below). Reserve a fresh, empty Keyspace. Write the following to `hitch.env`, replacing the Keyspace and seed origins with the deployment's values:
+Provision a [Hitch cluster](configuration.md#hitch-connection) and reserve a fresh, empty Keyspace. Grant the service principal access on every Store, for example `HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=authrecords`. In Direct mode, ensure all advertised origins are reachable from the Docker network (`hitch-network` below). Write the following to `hitch.env`.
 
 ```dotenv
 FLASHLIGHT_DATABASE=authrecords
 FLASHLIGHT_DATABASES=["authrecords"]
+FLASHLIGHT_HITCH_MODE=direct
 FLASHLIGHT_HITCH_SEEDS=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
 FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/coordinator.pem
 FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/coordinator-key.pem
 ```
 
-Mount the coordinator certificate, key, and Store CA from `./hitch-tls`. Declare the expiry index when initializing. Store `expiry_ms` as an `integer_value` in Unix milliseconds. See [secondary index semantics](query.md#declare-indexes-at-initialization).
+For Gateway mode use the following complete `hitch.env` instead. Give the `server` client access to `authrecords` on each Gateway, as in the [principal mapping example](hitch.md#authorize-the-route). Only the Gateway endpoint must be reachable from `hitch-network`.
+
+```dotenv
+FLASHLIGHT_DATABASE=authrecords
+FLASHLIGHT_DATABASES=["authrecords"]
+FLASHLIGHT_HITCH_MODE=gateway
+FLASHLIGHT_HITCH_ENDPOINT=https://gateway:8443
+FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
+FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/client.pem
+FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/client-key.pem
+```
+
+Mount only the selected client certificate, its key and the corresponding server CA from `./hitch-tls`. Declare the expiry index when initializing. Store `expiry_ms` as an `integer_value` in Unix milliseconds. See [secondary index semantics](query.md#declare-indexes-at-initialization).
 
 ```sh
 docker run --rm --entrypoint /usr/local/bin/flashlight-init \

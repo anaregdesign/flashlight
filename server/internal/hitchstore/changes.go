@@ -110,17 +110,18 @@ func (s *Store) openStream(ctx context.Context, sub document.Subscription, start
 }
 
 func deliveryError(err error) error {
-	if errors.Is(err, hitch.ErrOffsetExpired) {
+	switch {
+	case errors.Is(err, hitch.ErrOffsetExpired):
 		return document.ErrOffsetExpired
+	case errors.Is(err, hitch.ErrPermissionDenied), errors.Is(err, hitch.ErrUnauthenticated):
+		// Retrying cannot repair a mismatched principal or Group policy.
+		return document.ErrChangeFeedNotReady
+	case errors.Is(err, hitch.ErrInvalidArgument):
+		return document.ErrInvalidArgument
 	}
 	switch connect.CodeOf(err) {
-	case connect.CodePermissionDenied, connect.CodeUnauthenticated:
-		// Retrying cannot repair a mismatched coordinator identity or Group policy.
-		return document.ErrChangeFeedNotReady
 	case connect.CodeAborted:
 		return document.ErrConflict
-	case connect.CodeInvalidArgument:
-		return document.ErrInvalidArgument
 	case connect.CodeInternal, connect.CodeDataLoss, connect.CodeUnknown, connect.CodeUnimplemented:
 		// Keep a terminal Hitch RPC failure terminal across both SDKs.
 		if connect.IsWireError(err) {

@@ -20,6 +20,7 @@ func lookup(values map[string]string) Lookup {
 func databaseEnv() map[string]string {
 	return map[string]string{
 		"FLASHLIGHT_DATABASE": "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
+		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
 		"FLASHLIGHT_HITCH_CERT_FILE": "/hitch/client.pem",
@@ -29,8 +30,8 @@ func databaseEnv() map[string]string {
 
 func testDatabase(timeout time.Duration) Database {
 	return Database{
-		OperationTimeout: timeout,
-		CAFile:           "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
+		Mode: Direct, OperationTimeout: timeout,
+		CAFile: "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
 		Seeds: []hitch.SeedStore{{StoreID: 1, Origin: "https://one:8443"}, {StoreID: 2, Origin: "https://two:8443"},
 			{StoreID: 3, Origin: "https://[::1]:8443"}},
 	}
@@ -127,6 +128,8 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 		{"FLASHLIGHT_HITCH_SEEDS", "1=http://one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,1=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://one:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://ONE:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://name:secret@one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_OPERATION_TIMEOUT", "0s"},
 		{"FLASHLIGHT_TLS_CLIENT_CA_FILE", ""},
@@ -175,6 +178,82 @@ func TestLoadProbe(t *testing.T) {
 		settings["FLASHLIGHT_PROBE_URL"] = value
 		if _, err := LoadProbe(lookup(settings)); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("invalid probe URL %q error = %v", value, err)
+		}
+	}
+}
+
+func TestGatewayCommandSettings(t *testing.T) {
+	env := databaseEnv()
+	delete(env, hitchSeeds.name)
+	env[hitchMode.name] = "gateway"
+	env[hitchEndpoint.name] = "https://gateway:8443"
+	env[workerConsumer.name] = "one"
+	env[workerPartition.name] = "0"
+	check := func(command string, db Database, err error) {
+		t.Helper()
+		if err != nil || db.Mode != Gateway || db.Endpoint != env[hitchEndpoint.name] || len(db.Seeds) != 0 {
+			t.Fatalf("%s: %+v, %v", command, db, err)
+		}
+	}
+	server, err := LoadServer(lookup(env))
+	check("server", server.Database, err)
+	init, _, _, err := LoadInitializer(lookup(env))
+	check("init", init, err)
+	worker, _, err := LoadWorker(lookup(env))
+	check("project", worker, err)
+	rebuild, err := LoadRebuild(lookup(env))
+	check("rebuild", rebuild, err)
+	env[changes.name] = `{"topic":"events","partitions":1,"collections":["books"]}`
+	env[workerPrincipal.name] = "projector"
+	env[workerRoster.name] = `["one"]`
+	if _, err := LoadManagement(lookup(env)); err == nil {
+		t.Fatal("accepted data credentials for Gateway administration")
+	}
+	delete(env, hitchCert.name)
+	delete(env, hitchKey.name)
+	env[operatorCert.name] = "ops.pem"
+	env[operatorKey.name] = "ops.key"
+	admin, err := LoadManagement(lookup(env))
+	check("manage", admin.Database, err)
+	env[hitchCert.name] = "client.pem"
+	env[hitchKey.name] = "client.key"
+	if _, err := LoadManagement(lookup(env)); err == nil {
+		t.Fatal("accepted data and operator credentials together for management")
+	}
+	if _, err := LoadServer(lookup(env)); err == nil {
+		t.Fatal("accepted operator credentials on the data server")
+	}
+	if admin.Database.CertificateFile != "ops.pem" || admin.Database.KeyFile != "ops.key" {
+		t.Fatal("wrong admin credentials")
+	}
+}
+
+func TestHitchConnectionRejectsAmbiguity(t *testing.T) {
+	check := func(env map[string]string, setting string) {
+		t.Helper()
+		if _, err := LoadServer(lookup(env)); err == nil || !strings.Contains(err.Error(), setting) || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("want rejection naming %s without secrets, got %v", setting, err)
+		}
+	}
+	env := databaseEnv()
+	env[hitchMode.name] = "auto"
+	check(env, hitchMode.name)
+	env[hitchMode.name] = "direct"
+	env[hitchEndpoint.name] = "https://gateway"
+	check(env, hitchEndpoint.name)
+	env[hitchMode.name] = "gateway"
+	check(env, hitchSeeds.name)
+	delete(env, hitchSeeds.name)
+	delete(env, hitchEndpoint.name)
+	check(env, hitchEndpoint.name)
+	for _, invalid := range []string{"", "http://gateway", "https://user:secret@host", "https://:8443", "https://gateway:", "https://gateway:0", "https://gateway,other", "https://::1:443", "https://gateway:65536", "https://gateway/path", "https://gateway?key=secret", "https://gateway#secret"} {
+		env[hitchEndpoint.name] = invalid
+		check(env, hitchEndpoint.name)
+	}
+	for _, valid := range []string{"https://gateway", "https://[::1]:8443"} {
+		env[hitchEndpoint.name] = valid
+		if _, err := LoadServer(lookup(env)); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

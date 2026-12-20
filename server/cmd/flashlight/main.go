@@ -21,13 +21,7 @@ func main() {
 	})
 }
 
-type database interface {
-	document.Store
-	WatchHealth(context.Context) func()
-	Unready() bool
-}
-
-type databases map[string]database
+type databases map[string]*hitchstore.Store
 
 func openDatabases(ctx context.Context, settings config.Server, observer *metrics.Metrics) (databases, func(), error) {
 	client, err := command.NewHitch(settings.Database)
@@ -71,10 +65,6 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 		return err
 	}
 	defer listener.Close()
-	for _, store := range stores {
-		stopHealthWatch := store.WatchHealth(ctx)
-		defer stopHealthWatch()
-	}
 	return server.Serve(ctx, listener, serverRoutes(stores, telemetry))
 }
 
@@ -85,17 +75,10 @@ func serverRoutes(stores databases, telemetry *metrics.Metrics) httpserver.Route
 	}
 	path, handler := connectapi.NewHandler(services, telemetry.Interceptor())
 	return httpserver.Routes{
-		DocumentPath:    path,
-		DocumentHandler: telemetry.ObserveDocumentHTTP(handler),
-		MetricsHandler:  telemetry.Handler(),
-		Unready: func() bool {
-			for _, store := range stores {
-				if store.Unready() {
-					return true
-				}
-			}
-			return false
-		},
+		DocumentPath:     path,
+		DocumentHandler:  telemetry.ObserveDocumentHTTP(handler),
+		MetricsHandler:   telemetry.Handler(),
+		Ready:            hitchstore.Readiness(stores),
 		ObserveRejection: telemetry.ObserveAdmissionRejection,
 	}
 }

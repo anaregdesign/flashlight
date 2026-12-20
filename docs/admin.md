@@ -1,6 +1,6 @@
 # Administration
 
-Flashlight ships six commands in the Server image. All read their settings from the [environment](configuration.md); there is no Flashlight Admin RPC.
+Flashlight ships six commands in the Server image. [Choose Direct or Gateway](hitch.md) for every command except the HTTPS probe. All read their settings from the [environment](configuration.md); there is no Flashlight Admin RPC.
 
 | Command | Responsibility |
 | --- | --- |
@@ -23,6 +23,4 @@ Stop source writes and keep the matching source binary, data and verified backup
 
 ## Maintain and recover storage
 
-Manage capacity, replication, reclamation, and online backup and restore through Hitch. Use separate privileged Hitch operator credentials, not the Flashlight coordinator identity. Flashlight supplies the application-level checks after recovery. See [Hitch maintenance](operations.md#online-backup) and [restore and cutover](operations.md#restore-drill-and-cutover).
-
-An embedded Tarp release's Admin RPCs, commands, data directories, and archives belong to that release. Retain the old binaries and verified backups for any source you still need; never mount or modify them as part of Hitch initialization.
+Manage capacity, replication, reclamation, and online backup and restore through Hitch. Use separate privileged Hitch operator credentials. Keep administrative keys out of data processes. Flashlight supplies the application-level checks after recovery. See [Hitch maintenance](operations.md#online-backup) and [restore and cutover](operations.md#restore-drill-and-cutover).

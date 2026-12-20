@@ -13,7 +13,7 @@ class CaptureProvenanceTest(unittest.TestCase):
         self.path = Path(scratch.name)
         self.case = {"arguments": ["point-mixed", "-workers", "16"], "image": "sha256:image",
                      "revision": "a" * 40, "profile": "point-mixed", "repeat": 1, "variant": "baseline"}
-        self.settings = {"metadata_version": "2", "backend": "hitch-sdk", "runner_tree": "clean", "client_modified": "false",
+        self.settings = {"metadata_version": "3", "hitch_mode": "direct", "backend": "hitch-sdk", "runner_tree": "clean", "client_modified": "false",
                          "client_revision": "b" * 40, "server_image": self.case["image"],
                          "server_revision": self.case["revision"],
                          "workload_arguments": json.dumps(self.case["arguments"])}
@@ -55,14 +55,16 @@ class CaptureProvenanceTest(unittest.TestCase):
         self.assertEqual(list(paired_rows([base, match])), [("point-mixed", 1, "get", "0.00", "0.00")])
         for key, value in (("docker_environment", "other engine"), ("volume_driver", ""),
                            ("client_sha256", "other binary"), ("hitch_splits", "other topology"),
-                           ("hitch_images", "another Store image"), ("indexes", "another catalog")):
+                           ("hitch_mode", "gateway"), ("hitch_gateway_image_ref", "another digest"),
+                           ("hitch_gateway_image", "another Gateway image"),
+                           ("hitch_gateway_cpus", "3"), ("hitch_images", "another Store image"), ("indexes", "another catalog")):
             with self.subTest(key=key):
                 mismatch = (candidate, match[1], dict(settings, **{key: value}))
                 with self.assertRaisesRegex(ValueError, key):
                     list(paired_rows([base, mismatch]))
 
-    def test_legacy_capture_uses_its_own_runner(self):
-        self.settings["metadata_version"] = "1"
+    def test_rejects_incompatible_capture(self):
+        self.settings["metadata_version"] = "2"
         self.write_settings()
         with self.assertRaisesRegex(ValueError, "different capture format"):
             read_settings(self.path, None)

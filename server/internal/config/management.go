@@ -42,13 +42,11 @@ type Management struct {
 func LoadManagement(lookup Lookup) (Management, error) {
 	env := environment{lookup: lookup}
 	m := Management{
-		Database: Database{
-			Keyspace: read(&env, hitchKeyspace), Seeds: read(&env, hitchSeeds), CAFile: read(&env, hitchCA),
-			CertificateFile: read(&env, operatorCert), KeyFile: read(&env, operatorKey), OperationTimeout: read(&env, hitchTimeout),
-		},
-		Feed: read(&env, changes), Principal: read(&env, workerPrincipal),
+		Database: env.connection(operatorCert, operatorKey),
+		Feed:     read(&env, changes), Principal: read(&env, workerPrincipal),
 		Workers: read(&env, workerRoster), Selector: read(&env, workerSelector), Groups: read(&env, externalGroups),
 	}
+	m.Database.Keyspace = read(&env, hitchKeyspace)
 	if env.err != nil {
 		return Management{}, env.err
 	}

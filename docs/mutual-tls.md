@@ -5,11 +5,13 @@ Flashlight participates in two distinct TLS connections. Use separate certificat
 | Connection | Server verification | Client identity |
 | --- | --- | --- |
 | Application or probe to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The disjoint Document, metrics, and probe allowlists grant access to their own routes; all three roles can use health routes. |
-| Flashlight to Hitch | The Hitch SDK verifies the Store certificates against `FLASHLIGHT_HITCH_CA_FILE` and the advertised HTTPS origins. | Use a separate Hitch coordinator identity, `hitch://coordinator/<name>`, authorized by the Store PKI. Never provide this private key to a Document client. |
+| Flashlight to Stores (Direct) | The Hitch SDK verifies Store certificates against `FLASHLIGHT_HITCH_CA_FILE` and the advertised HTTPS origins. | Use a coordinator certificate with URI `hitch://coordinator/<name>` and explicit Store Keyspace grants. |
+| Flashlight to Gateway | The Hitch SDK verifies the configured HTTPS endpoint and Gateway role. | Use `hitch://client/<name>`. Each Gateway maps the verified identity to its matching Store coordinator. [Grant configuration](hitch.md#authorize-the-route) |
+| Subscription manager to Hitch | Verify the selected endpoint as above. | Use a separate `hitch://operator/<name>` certificate and authorize only the manager. |
 
-Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/configuration.md#store).
+Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/configuration.md#store).
 
-`WatchChanges` and `AckChanges` also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Use distinct outbound Hitch coordinator credentials and authorize the matching coordinator ID for the Topic's required roles. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
+`WatchChanges` and `AckChanges` also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Authorize the outbound principal for the required Topic and Group roles on each Store. Give each process the credential for its route and keep coordinator keys inside the Store network in Gateway mode. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
 
 ## Local development
 
@@ -107,9 +109,9 @@ Set the startup budget from observed store-open latency and the Pod termination 
 
 1. Publish matching inbound server certificate and key together. Flashlight checks the inbound PEM files every five seconds, rejects invalid material without discarding the active configuration, and applies a valid update to new handshakes. Existing connections retain their original authentication; TLS session resumption is disabled.
 2. Update and reconnect inbound clients with renewed keys and certificates. For a CA change, publish both CAs to the verifiers first, confirm they loaded, then switch leaf issuers. Retire the old CA only after verified connections use the new chain. Restart Flashlight for URI allowlist changes.
-3. Rotate outbound Hitch credentials separately. Roll the Flashlight processes to load new coordinator credentials or server trust; inbound reload does not update the existing Hitch SDK client. Verify authenticated readiness plus representative Document calls before proceeding to the next process.
+3. Rotate outbound Hitch credentials separately. Roll the Flashlight processes to load new client credentials or server trust. Inbound reload leaves the existing Hitch SDK client unchanged. In Gateway mode rotate the separate Store-facing identities on Gateway replicas and preserve the shared signing key. Verify authenticated readiness plus representative Document calls before proceeding to the next process.
 
-Monitor the served certificate and issuance/delivery failures. The inbound listener logs `TLS credentials reloaded` or `TLS credential reload rejected`. If a client private key is compromised, reissuing the same URI from the same trusted CA does not revoke the previous leaf. Remove the URI or affected trust as appropriate and disconnect existing sessions. For the Hitch credential, use the Store PKI and network controls as well.
+Monitor the served certificate and issuance/delivery failures. The inbound listener logs `TLS credentials reloaded` or `TLS credential reload rejected`. If a client private key is compromised, reissuing the same URI from the same trusted CA does not revoke the previous leaf. Remove the URI or affected trust as appropriate and disconnect existing sessions. For the Hitch credential, use the Store and Gateway PKI and network controls as well.
 
 ## Go SDK
 

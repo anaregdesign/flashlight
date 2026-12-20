@@ -1,12 +1,13 @@
 # Managed projection workers and subscription policies
 
-[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers apply projections with coordinator credentials.
+[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers use coordinator credentials in Direct mode and matching client credentials in Gateway mode. [Configure principal bindings](hitch.md#authorize-the-route) on each Gateway and grant the three principals Keyspace access on each Store.
 
 ## Bootstrap and provision
 
 Run a separate manager and worker pool per database. In this example set `FLASHLIGHT_DATABASE=flashlight` on the manager, initializer and workers. Register that name in the Server’s `FLASHLIGHT_DATABASES` array. Reserve the Topic for explicit Flashlight publications. On every Store of a **new** cluster, use identical bootstrap settings. This example grants the `server` coordinator permission to publish and protects the `projector` coordinator's Group from offset zero. The Topic also offers replay up to one hour or 1 MiB per partition, whichever expires first.
 
 ```sh
+export HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=flashlight,coordinator/projector=flashlight,operator/ops=flashlight
 export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":4,"publishers":["server"],"groups":{"flashlight-projections":["projector"]},"protected_groups":["flashlight-projections"],"retention_bytes":1048576,"retention_millis":3600000}]'
 ```
 
@@ -19,7 +20,7 @@ FLASHLIGHT_SUBSCRIPTIONS='[
 ]' flashlight-manage
 ```
 
-- `principal` names the outbound coordinator connecting to Hitch. Map each external caller's verified URI to the correct Group in `FLASHLIGHT_TLS_CHANGE_GROUPS` on every Server. The selector restricts deliveries to explicit publications and optionally the complete encoded Collection prefix. It grants no access and cannot restrict Document reads. Filtered readers can see offset gaps **between** deliveries.
+- `principal` names the Store coordinator. In Gateway mode its ID matches the authorized client certificate. Map each external caller's verified URI to the correct Group in `FLASHLIGHT_TLS_CHANGE_GROUPS` on every Server. The selector restricts deliveries to explicit publications and optionally the complete encoded Collection prefix. It grants no access and cannot restrict Document reads. Filtered readers can see offset gaps **between** deliveries.
 - `origin` requires offset zero, `earliest` selects the readable floor, and `latest` selects the exclusive tail at creation of each partition. A replay reader that later falls below its floor must reconcile explicitly. Its progress does not pin log storage. A pure `retain_until_ack` queue cannot admit replay readers.
 - Each protected Group can fill the partition and eventually block publishing. Filters still require an active reader to advance past excluded events. Size for skew, the largest event, outage duration and catch-up. Use replay only for consumers able to resynchronize.
 - The command only creates absent Groups. It skips identical active policies, refuses expired, conflicting or deleted Groups, and never seeks. A rerun cannot change a starting position. Creation and assignment operate partition by partition. After partial failure, inspect the affected Group and rerun the same configuration. Keep writers stopped until all required positions exist. Never reuse old cursors on a fresh cluster.
@@ -34,7 +35,7 @@ FLASHLIGHT_PROJECTION_PRINCIPAL=projector \
 FLASHLIGHT_PROJECTION_WORKERS='["worker-a","worker-b"]' flashlight-manage
 ```
 
-On separate workers using coordinator credentials, start one process per consumer name. Omit `FLASHLIGHT_PROJECTION_PARTITION`.
+On separate workers using the projector credentials, start one process per consumer name. Omit `FLASHLIGHT_PROJECTION_PARTITION`.
 
 ```sh
 FLASHLIGHT_PROJECTION_PRINCIPAL=projector \
@@ -45,7 +46,7 @@ Repeat the manager command with the new complete roster when a process leaves. A
 
 ## Kubernetes discovery
 
-Run a single `flashlight-manage` controller in the worker namespace using a dedicated ServiceAccount. Grant only the namespaced Pod `list` permission. Restrict who can create or label Pods in this namespace. Mount the operator key only into the controller. Use a separate ServiceAccount with token automount disabled for workers. Give all worker Pods the same authorized Hitch coordinator principal and a unique UID.
+Run a single `flashlight-manage` controller in the worker namespace using a dedicated ServiceAccount. Grant only the namespaced Pod `list` permission. Restrict who can create or label Pods in this namespace. Mount the operator key only into the controller. Use a separate ServiceAccount with token automount disabled for workers. Give all worker Pods the same authorized Hitch principal and a unique UID.
 
 The following fragments assume preconfigured Hitch connection variables and read-only credential mounts. Use the same Flashlight Server image as the serving Pods.
 

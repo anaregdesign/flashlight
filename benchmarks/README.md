@@ -1,6 +1,6 @@
 # Flashlight workload benchmarks
 
-Run `benchmarks/workloads.sh` with a local Docker engine, Bash, Git, a [supported Go toolchain](../README.md#development), Python 3.9 or later, curl, and OpenSSL 1.1.1 or later. It builds Flashlight from the checkout and the SDK workload for the Docker engine's architecture. It runs both with three pinned Hitch Stores and Prometheus on a private bridge. The initializer installs the scenario's index catalog in a new Keyspace. Stores use fresh volumes; Flashlight has no data volume. Published endpoints bind to host loopback and use mTLS. Resources and temporary credentials are removed when the runner exits.
+Run `benchmarks/workloads.sh` with a local Docker engine, Bash, Git, a [supported Go toolchain](../README.md#development), Python 3.9 or later, curl, and OpenSSL 1.1.1 or later. It builds Flashlight from the checkout and the SDK workload for the Docker engine's architecture. Direct mode puts both on a private bridge with three pinned Hitch Stores and Prometheus. Set `HITCH_FIXTURE_MODE=gateway` to isolate the Stores on a separate internal bridge. Only the Gateway joins both bridges. The initializer installs the scenario's index catalog in a new Keyspace. Stores use fresh volumes; Flashlight has no data volume. Published endpoints bind to host loopback and use mTLS. Resources and temporary credentials are removed when the runner exits.
 
 ```sh
 BENCH_OUTPUT_DIR=/tmp/flashlight-point-16 \
@@ -44,16 +44,18 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 | `BENCH_SERVER_CPUS` | `4` | Server container CPU quota. |
 | `BENCH_CLIENT_CPUS` | `2` | Workload container CPU quota. |
 | `BENCH_MAX_IN_FLIGHT` | `32` | Flashlight HTTP admission limit. |
+| `HITCH_FIXTURE_MODE` | `direct` | Choose `direct` or `gateway` for Flashlight and the initializer. |
+| `HITCH_FIXTURE_GATEWAY_CPUS` | `2` | CPU quota for the Gateway container, when running. |
 | `HITCH_FIXTURE_STORE_CPUS` | `2` | CPU quota for each of the three Store containers. |
 | `BENCH_PROMETHEUS_IMAGE` | Digest-pinned `prom/prometheus:v3.5.0` | Prometheus image. |
 
-[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store `v0.16.0` beta image digest and fixture topology. See also the [multi-key projection workload](projection.md). Set `HITCH_FIXTURE_SUBNET` only if the Docker engine needs an explicit unused private subnet. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
+[`scripts/hitch-fixture.sh`](../scripts/hitch-fixture.sh) pins the Hitch Store and Gateway `v0.17.0` beta image digests and fixture topology. See also the [multi-key projection workload](projection.md). Set `HITCH_FIXTURE_SUBNET` and, in Gateway mode, `HITCH_FIXTURE_STORE_SUBNET` to distinct unused private subnets if Docker cannot assign them automatically. The benchmark catalog and 10-second operation timeout are fixed by the runner. The fixture topology is a controlled comparison, not a production capacity model.
 
 ## Paired runs
 
 Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially and initializes a fresh database for every run. SDK builds use the same runner checkout and Go build cache; pair validation checks that the resulting executable hashes agree. It pins Server images by ID and records the run order in `matrix.json`.
 
-Build images from clean Hitch-backed checkouts and label each with the full source SHA. The Dockerfile supplies `io.github.anaregdesign.flashlight.backend=hitch-sdk`; the label alone does not make an older image comparable. Run the matrix from a clean checkout, using explicit paths to the intended baseline and candidate checkouts. This example compares both images on repeated and unique BatchGet references.
+Build images from clean Hitch-backed checkouts and label each with the full source SHA. The Dockerfile supplies `io.github.anaregdesign.flashlight.backend=hitch-sdk`; the label alone does not make an older image comparable. Use the same connection mode for every run in a matrix. Pairing checks the mode, Gateway image digest, image ID and CPU quota. Run the matrix from a clean checkout, using explicit paths to the intended baseline and candidate checkouts. This example compares both images on repeated and unique BatchGet references.
 
 ```sh
 baseline_checkout=/path/to/baseline-checkout
@@ -92,7 +94,7 @@ The Markdown analyzer shows client goodput and errors, SDK-to-Server RPC counts,
 
 The runner rejects missed scrapes, decreases between successive observations of the same captured `_total` counter series, and changes in `process_start_time_seconds` for the same Flashlight target. Validation spans both boundary scrapes and the samples in between. A decrease invalidates the run even if a later sample recovers past the starting value. The first observation of a new series establishes its baseline; it is not itself a reset. Events that leave no evidence in the sampled metrics may go undetected. The runner retains the samples and detected discontinuities in `prometheus.json` for diagnosis but does not mark the capture complete, so it cannot be used in a comparison.
 
-Client percentiles include failed attempts: compare latency with successful throughput, error counts, and Hitch outcomes. One SDK transaction can issue multiple RPCs, and client delivery and Server completion can diverge around timeouts. Peak RSS is sampled at one-second intervals. Report individual paired deltas and their variation, then summarize only representative measured results. Do not compare legacy Tarp results with Hitch runs as a code regression.
+Client percentiles include failed attempts: compare latency with successful throughput, error counts, and Hitch outcomes. One SDK transaction can issue multiple RPCs, and client delivery and Server completion can diverge around timeouts. Peak RSS is sampled at one-second intervals. The readiness gauge reflects the latest on-demand manifest check. The benchmark checks readiness before the workload and does not schedule additional health traffic during measurement. Report individual paired deltas and their variation, then summarize only representative measured results.
 
 The manual [Benchmarks workflow](../.github/workflows/benchmarks.yml) takes a full baseline SHA and a profile; its selected ref is the candidate. It alternates three pairs and uploads the matrix, measurements, and diagnostics for **30 days**. Keep significant raw captures and their `matrix.json` together in an approved artifact store if they must outlive workflow retention. Publish a concise measured report or Issue with both SHAs, profile, topology, run count, variation, and a link to the raw artifacts. Do not commit transient outputs or executables.
 
