@@ -173,11 +173,11 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | `sdk/v0.11.0` | Go applications |
-| Flashlight Server | `server/v0.11.0` | `ghcr.io/anaregdesign/flashlight:v0.11.0` |
+| Flashlight Server | `server/v0.12.0` | `ghcr.io/anaregdesign/flashlight:v0.12.0` |
 | Flashlight Protobuf | `pb/v0.10.0` | Flashlight SDK and Server |
-| Hitch Go SDK | `sdk/v0.13.0` | Flashlight Server |
-| Hitch Protobuf | `pb/v0.13.0` | Hitch SDK |
-| Hitch Store | `v0.16.0` beta | Flashlight storage cluster |
+| Hitch Go SDK | `sdk/v0.14.0` | Flashlight Server |
+| Hitch Protobuf | `pb/v0.14.0` | Hitch SDK |
+| Hitch Store and Gateway | `v0.17.0` beta | Flashlight storage cluster and optional Gateway endpoint |
 
 Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 

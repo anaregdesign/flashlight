@@ -149,8 +149,8 @@ finite key sets, traces and assignments.
 | `new_roster`, `stale_inspect`, `assignment_trace`, `winning_twice`, `return_after_takeover` | [Controller](../server/internal/management/controller.go) decisions preserve progress independently, including partial updates. A returning worker cannot revive an old ticket. |
 | `prefix_exact`, `no_filter_loss`, `retry_after_filter`, `protected_retained`, `replay_can_expire` | A collection prefix selects exactly that collection under the valid encoding. Skipping nonmatches preserves selected order. The trim limit respects all protected pins. Replay has a different guarantee. |
 
-The model assumes the [Hitch messaging contract](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/messaging.md)
-and [subscription contract](https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/subscriptions.md).
+The model assumes the [Hitch messaging contract](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/messaging.md)
+and [subscription contract](https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/subscriptions.md).
 An issued range is a consecutive segment of one immutable partition log.
 A ticket represents an exact authenticated token vector under the active
 fence. Scope, credit accounting and replay identity are supplied by Hitch.
