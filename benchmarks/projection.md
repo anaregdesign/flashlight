@@ -5,15 +5,15 @@
 ```sh
 set -e
 results=$(mktemp -d)
-benchmarks/projection.sh 83558805bbc19d98b607e688f0c9ce84cbd71868 \
-    >"$results/baseline.csv" 2>"$results/baseline.log"
-benchmarks/projection.sh \
-    >"$results/candidate.csv" 2>"$results/candidate.log"
+for mode in direct gateway; do
+    HITCH_FIXTURE_MODE=$mode benchmarks/projection.sh \
+        >"$results/$mode.csv" 2>"$results/$mode.log"
+done
 ```
 
-Repeat with the opposite order to check variability. Include failed runs and any worker warnings. Compare the same row across builds. Discard warmup from performance summaries. A valid run must exit successfully, finish every case and verify all expected keys. The script mounts only disposable credentials and a static Linux test binary. It starts three mTLS Store voters with separate volumes on one private bridge. By default each has two CPUs. A four-CPU container runs the document Service and the real projection loop with separate Hitch clients. The two processes of a network deployment are represented by Go routines within that container. This isolates projection work from external Document RPC costs. One host does not establish independent-host capacity or failover behavior.
+Repeat with the opposite order to check variability. Include failed runs and any worker warnings. Compare the same row across routes or builds. Discard warmup from performance summaries. A valid run must exit successfully, finish every case and verify all expected keys. The script mounts only disposable credentials and a static Linux test binary. It starts three mTLS Store voters with separate volumes on a private bridge. In Gateway mode only the Gateway shares this bridge with the Stores. The worker and writer use a separate bridge and the client certificate. Each Store and the optional Gateway have two CPUs by default. A four-CPU container runs the document Service and the real projection loop with separate Hitch clients. The two processes of a network deployment are represented by Go routines within that container. This isolates projection work from external Document RPC costs. One host does not establish independent-host capacity or failover behavior.
 
-With an argument the script extracts that revision's server sources and overlays the checkout's benchmark, `server/go.mod` and `server/go.sum`. With no argument it copies the working server tree. Both use the checkout's fixture and pinned Store image. This isolates application changes including projection batching, subscription and ACK behavior. It does not compare the complete published release stacks. The log records the ref, overlaid server tree digest, Go build information and Docker limits.
+To compare application revisions within a mode, use revisions that support the current Hitch SDK and configuration. With an argument the script extracts that revision's server sources and overlays the checkout's benchmark, `server/go.mod` and `server/go.sum`. With no argument it copies the working server tree. Both use the checkout's fixture and pinned Store image. This isolates application changes including projection batching, subscription and ACK behavior. It does not compare the complete published release stacks. The log records the ref, overlaid server tree digest, Go build information and Docker limits.
 
 ## Cases and interpretation
 

@@ -78,7 +78,7 @@ jobs:
 
           if [[ "$selected" == server ]]; then
             GOBIN="$consumer/bin" go -C "$consumer" install "$package@$version"
-            for command in flashlight flashlight-init flashlight-probe; do
+            for command in flashlight flashlight-init flashlight-probe flashlight-project flashlight-manage flashlight-rebuild; do
               if output=$("$consumer/bin/$command" unexpected 2>&1) || [[ "$output" != *'accepts no command-line arguments'* ]]; then
                 printf '%s did not reject an unexpected argument: %s\n' "$command" "$output" >&2
                 exit 1
@@ -194,6 +194,7 @@ jobs:
             if [[ "$TAG" == server/* ]]; then
               docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
               printf '\nMatching Server image for Linux amd64 and arm64.\n\n```sh\ndocker pull %s\n```\n' "$IMAGE"
+              printf '\nSelect Direct or Gateway for all Hitch-backed commands with `FLASHLIGHT_HITCH_MODE`. Use one destination and matching mTLS credentials. Store grants are required for every Keyspace. Keep operator credentials separate. [Connection and authorization guide](%s/docs/hitch.md) · [Matching dependencies](%s/README.md#go-module-releases)\n' "$docs" "$docs"
               printf '\n[Docker setup](%s/README.md#try-it-with-docker) · [mTLS setup](%s/docs/mutual-tls.md) · [Index setup](%s/docs/query.md#declare-indexes-at-initialization)\n' "$docs" "$docs" "$docs"
             fi
           } | gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \

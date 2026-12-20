@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Shared by the live check and benchmark runner. All resources are disposable.
 
-# Hitch Store v0.16.0 beta, multi-platform OCI index.
-fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:d3cb3b51d1c17b857cdba26c062d15dbbcd80b4121ca3661240a10cedfb24306
+# Hitch v0.17.0 beta, multi-platform OCI indexes.
+fixture_hitch_image=ghcr.io/anaregdesign/hitch-store@sha256:9af1616d5a366f1915c548eb8eab54d7c9136f3f5b8c13456670278eee96f87b
+fixture_gateway_image=ghcr.io/anaregdesign/hitch-gateway@sha256:f52a775399a2bda73d5f8c6cb46657df6a7d0beb933f97a83b38cf17585a0c56
+fixture_mode=${HITCH_FIXTURE_MODE:-direct}
+case $fixture_mode in
+    direct|gateway) ;;
+    *) echo 'HITCH_FIXTURE_MODE must be direct or gateway.' >&2; exit 2 ;;
+esac
 fixture_seeds=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 fixture_keyspace=flashlight
 # Split orders IDs at m, separate document and index records, then split by_status at m.
 fixture_splits=flashlight:01066f72646572736d,flashlight:03,flashlight:03066f72646572730962795f7374617475736d
 fixture_store_cpus=${HITCH_FIXTURE_STORE_CPUS:-2}
+fixture_gateway_cpus=${HITCH_FIXTURE_GATEWAY_CPUS:-2}
 
 fixture_credentials() {
     local role usage subject directory serial=1
@@ -34,11 +41,16 @@ store-1 serverAuth,clientAuth DNS:store-1,URI:hitch://store/1
 store-2 serverAuth,clientAuth DNS:store-2,URI:hitch://store/2
 store-3 serverAuth,clientAuth DNS:store-3,URI:hitch://store/3
 coordinator clientAuth URI:hitch://coordinator/flashlight-fixture
-operator clientAuth URI:hitch://operator/flashlight-fixture
+operator clientAuth URI:hitch://operator/ops
+gateway serverAuth DNS:gateway,URI:hitch://gateway/edge
+client clientAuth URI:hitch://client/flashlight-fixture
+manager clientAuth URI:hitch://operator/ops
 application serverAuth DNS:flashlight,IP:127.0.0.1
 document clientAuth URI:spiffe://flashlight-fixture/document
 prometheus clientAuth URI:spiffe://flashlight-fixture/metrics
 EOF
+    openssl rand -out "$fixture_dir/gateway/signing-key" 32
+    chmod 644 "$fixture_dir/gateway/signing-key"
 }
 
 fixture_start_stores() {
@@ -49,24 +61,56 @@ fixture_start_stores() {
     else
         docker network create "$fixture_name" >/dev/null
     fi
+    local store_network=$fixture_name
+    fixture_route=(--network "$fixture_name" --env FLASHLIGHT_HITCH_MODE="$fixture_mode")
+    fixture_identity=coordinator
+    fixture_admin=operator
+    if [[ $fixture_mode == gateway ]]; then
+        store_network=$fixture_name-stores
+        if [[ -n ${HITCH_FIXTURE_STORE_SUBNET:-} ]]; then
+            docker network create --internal --subnet "$HITCH_FIXTURE_STORE_SUBNET" "$store_network" >/dev/null
+        else
+            docker network create --internal "$store_network" >/dev/null
+        fi
+        fixture_route+=(--env FLASHLIGHT_HITCH_ENDPOINT=https://gateway:8443)
+        fixture_identity=client
+        fixture_admin=manager
+    else
+        fixture_route+=(--env FLASHLIGHT_HITCH_SEEDS="$fixture_seeds")
+    fi
     for id in 1 2 3; do
         docker volume create "$fixture_name-store-$id" >/dev/null
-        docker run --detach --name "$fixture_name-store-$id" --network "$fixture_name" --network-alias "store-$id" \
+        docker run --detach --name "$fixture_name-store-$id" --network "$store_network" --network-alias "store-$id" \
             --cpus "$fixture_store_cpus" \
             --mount "type=volume,source=$fixture_name-store-$id,target=/var/lib/hitch" \
             --mount "type=bind,source=$fixture_dir/store-$id,target=/tls,readonly" \
             --env HITCH_STORE_ID="$id" --env HITCH_STORE_DATA_DIR=/var/lib/hitch \
+            --env HITCH_STORE_KEYSPACE_GRANTS=coordinator/flashlight-fixture=flashlight,coordinator/flashlight-fixture=secondary,coordinator/flashlight-fixture=replay,operator/ops=flashlight,operator/ops=replay \
             --env HITCH_STORE_SEEDS="$fixture_seeds" --env HITCH_STORE_BOOTSTRAP=true \
             --env HITCH_CLUSTER_INCARNATION="$incarnation" --env HITCH_STORE_SPLITS="$fixture_splits" \
             --env HITCH_TLS_CA_FILE=/tls/ca.pem --env HITCH_TLS_CERT_FILE=/tls/cert.pem \
             --env HITCH_TLS_KEY_FILE=/tls/key.pem "$@" "$fixture_hitch_image" >/dev/null
     done
+    if [[ $fixture_mode == gateway ]]; then
+        # Only Gateway joins both networks. Flashlight receives no Store
+        # locations, network membership or coordinator private key.
+        docker run --detach --name "$fixture_name-gateway" --network "$store_network" --cpus "$fixture_gateway_cpus" \
+            --mount "type=bind,source=$fixture_dir/gateway,target=/tls,readonly" \
+            --mount "type=bind,source=$fixture_dir/coordinator,target=/data-client,readonly" \
+            --mount "type=bind,source=$fixture_dir/operator,target=/admin,readonly" \
+            --env HITCH_GATEWAY_ID=edge --env HITCH_STORE_SEEDS="$fixture_seeds" \
+            --env HITCH_TLS_CA_FILE=/tls/ca.pem --env HITCH_TLS_CERT_FILE=/tls/cert.pem \
+            --env HITCH_TLS_KEY_FILE=/tls/key.pem --env HITCH_GATEWAY_SIGNING_KEY_FILE=/tls/signing-key \
+            --env 'HITCH_GATEWAY_PRINCIPALS=[{"role":"client","id":"flashlight-fixture","keyspaces":["flashlight","secondary","replay"],"cert_file":"/data-client/cert.pem","key_file":"/data-client/key.pem"},{"role":"operator","id":"ops","keyspaces":["flashlight","replay"],"cert_file":"/admin/cert.pem","key_file":"/admin/key.pem"}]' \
+            "$fixture_gateway_image" >/dev/null
+        docker network connect --alias gateway "$fixture_name" "$fixture_name-gateway"
+    fi
 }
 
 fixture_flashlight() {
-    docker run --network "$fixture_name" \
-        --mount "type=bind,source=$fixture_dir/coordinator,target=/hitch-tls,readonly" \
-        --env FLASHLIGHT_DATABASES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_DATABASE="$fixture_keyspace" --env FLASHLIGHT_HITCH_SEEDS="$fixture_seeds" \
+    docker run "${fixture_route[@]}" \
+        --mount "type=bind,source=$fixture_dir/$fixture_identity,target=/hitch-tls,readonly" \
+        --env FLASHLIGHT_DATABASES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_DATABASE="$fixture_keyspace" \
         --env "FLASHLIGHT_HITCH_OPERATION_TIMEOUT=${fixture_timeout:-10s}" \
         --env FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem --env FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/cert.pem \
         --env FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/key.pem "$@"
@@ -109,7 +153,7 @@ fixture_start_server() {
 }
 
 fixture_status() {
-    curl --silent --noproxy '*' --max-time 1 --output /dev/null --write-out '%{http_code}' \
+    curl --silent --noproxy '*' --max-time 2 --output /dev/null --write-out '%{http_code}' \
         --cacert "$fixture_dir/ca.pem" --cert "$fixture_dir/document/cert.pem" \
         --key "$fixture_dir/document/key.pem" "$1"
 }
@@ -128,6 +172,9 @@ fixture_wait_for_status() {
 
 fixture_collect_logs() {
     local destination=$1 role
+    if [[ $fixture_mode == gateway ]]; then
+        docker logs "$fixture_name-gateway" > "$destination/gateway.log" 2>&1 || true
+    fi
     for role in server store-1 store-2 store-3; do
         docker logs "$fixture_name-$role" > "$destination/$role.log" 2>&1 || true
     done
@@ -138,5 +185,9 @@ fixture_cleanup() {
         >/dev/null 2>&1 || true
     docker volume rm "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-store-3" \
         >/dev/null 2>&1 || true
+    if [[ $fixture_mode == gateway ]]; then
+        docker rm -f "$fixture_name-gateway" >/dev/null 2>&1 || true
+        docker network rm "$fixture_name-stores" >/dev/null 2>&1 || true
+    fi
     docker network rm "$fixture_name" >/dev/null 2>&1 || true
 }

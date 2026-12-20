@@ -105,7 +105,7 @@ server_image=$(docker image inspect "$server_image" --format '{{.Id}}')
 server_revision=$(docker image inspect "$server_image" --format '{{with .Config.Labels}}{{index . "org.opencontainers.image.revision"}}{{end}}')
 backend=$(docker image inspect "$server_image" --format '{{with .Config.Labels}}{{index . "io.github.anaregdesign.flashlight.backend"}}{{end}}')
 if [[ $backend != hitch-sdk ]]; then
-    echo 'Benchmark requires a Hitch-backed Flashlight image; use the original runner for a Tarp release.' >&2
+    echo 'Benchmark requires a Hitch-backed Flashlight image.' >&2
     exit 2
 fi
 fixture_image=$server_image
@@ -113,7 +113,7 @@ fixture_image=$server_image
 mkdir -m 755 "$work/bin" "$work/gate"
 (
     cd -- "$repo"
-    printf 'metadata_version=2\nbackend=%s\nrunner_revision=%s\nrunner_tree=%s\n' "$backend" "$revision" "$tree"
+    printf 'metadata_version=3\nbackend=%s\nrunner_revision=%s\nrunner_tree=%s\n' "$backend" "$revision" "$tree"
     printf 'host_platform=%s\n' "$(uname -smr)"
     cpu=
     case $(uname -s) in
@@ -177,6 +177,16 @@ fixture_start_stores
 {
     driver=$(docker volume inspect "$run-store-1" "$run-store-2" "$run-store-3" --format '{{.Driver}}' | paste -sd ',' -)
     images=$(docker inspect --type container "$run-store-1" "$run-store-2" "$run-store-3" --format '{{.Image}}' | paste -sd ',' -)
+    gateway_ref=none
+    gateway_image=none
+    gateway_cpus=none
+    if [[ $fixture_mode == gateway ]]; then
+        gateway_ref=$fixture_gateway_image
+        gateway_image=$(docker inspect --type container "$run-gateway" --format '{{.Image}}')
+        gateway_cpus=$fixture_gateway_cpus
+    fi
+    printf 'hitch_mode=%s\nhitch_gateway_image_ref=%s\nhitch_gateway_image=%s\nhitch_gateway_cpus=%s\n' \
+        "$fixture_mode" "$gateway_ref" "$gateway_image" "$gateway_cpus"
     printf 'volume_driver=%s\nhitch_images=%s\n' "$driver" "$images"
 } >> "$output/environment.txt"
 fixture_wait_for_uninitialized

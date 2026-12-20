@@ -36,7 +36,10 @@ else
     echo 'usage: benchmarks/projection.sh [baseline-ref]' >&2
     exit 2
 fi
-printf 'source=%s store=%s cpus/store=%s client_cpus=4\n' "$revision" "$fixture_hitch_image" "$fixture_store_cpus" >&2
+if [[ $fixture_mode == gateway ]]; then
+    printf 'gateway=%s gateway_cpus=%s\n' "$fixture_gateway_image" "$fixture_gateway_cpus" >&2
+fi
+printf 'mode=%s source=%s store=%s cpus/store=%s client_cpus=4\n' "$fixture_mode" "$revision" "$fixture_hitch_image" "$fixture_store_cpus" >&2
 arch=$(docker version --format '{{.Server.Arch}}')
 docker info --format 'docker={{.ServerVersion}} {{.OSType}}/{{.Architecture}} kernel={{.KernelVersion}} cpus={{.NCPU}} memory_bytes={{.MemTotal}}' >&2
 python3 - "$fixture_dir/server" <<'PYTHON' >&2

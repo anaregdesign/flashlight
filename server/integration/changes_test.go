@@ -308,11 +308,13 @@ func TestLiveAfterRebuild(t *testing.T) {
 // The external Group left five changes outstanding, including the stopped
 // worker interval. A sweep must neither acknowledge them nor advance the
 // worker cursor. After both Groups finish, the common prefix is reclaimable.
+// Five initial events, move + delete, patch, then move + delete during repair.
+const caughtUp = 5 + 2 + 1 + 2
+
 func TestLiveCatchUp(t *testing.T) {
 	ctx, client := liveClient(t)
 	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
-	// Five initial events, move + delete, patch, and move + delete during repair.
-	const end = 5 + 2 + 1 + 2
+	const end = caughtUp
 	next := uint64(5)
 	watch := watchTickets(t, ctx, client, false)
 	defer func() { watch.close() }()
@@ -420,5 +422,46 @@ func TestLiveReplayExpiry(t *testing.T) {
 	gap := again.stream.Msg()
 	if !gap.OffsetExpired || gap.NextOffset != 0 || gap.OldestOffset != 1 || len(gap.AckToken) != 0 || len(gap.Changes) != 0 {
 		t.Fatalf("unexpected gap: %v", gap)
+	}
+}
+
+// TestLiveFiltered left the external Group's first delivery unacknowledged
+// and advanced the filtered Group independently. The fixture now restarts
+// the upstream services and one Flashlight replica before opening this watch.
+func TestLiveChangesReopen(t *testing.T) {
+	ctx, client := liveClient(t)
+	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
+	want := []*pb.DocumentKey{{Collection: "notes", Id: "outside"}, {Collection: "tickets", Id: "after"}}
+	watch := watchTickets(t, ctx, client, false)
+	defer func() { watch.close() }()
+	next := uint64(caughtUp)
+	for len(want) > 0 {
+		page := watch.receive(t)
+		if page.NextOffset != next || len(page.Changes) == 0 || len(page.Changes) > len(want) {
+			t.Fatalf("unexpected pending range after restart: %v", page)
+		}
+		for _, change := range page.Changes {
+			if change.Offset != next || !proto.Equal(change.Key, want[0]) || change.Deleted {
+				t.Fatalf("unexpected redelivery at offset %d: %v", next, change)
+			}
+			want = want[1:]
+			next++
+		}
+		ack, err := peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{
+			Database: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken,
+		}))
+		if err != nil || ack.Msg.NextOffset != next {
+			t.Fatalf("cross-replica ACK after restart: %v %v", ack, err)
+		}
+	}
+
+	// Open and cancel more streams than the 32 slots available on this
+	// replica. Every fresh watch must resume from the durable ACK position.
+	for range 40 {
+		watch.close()
+		watch = watchTickets(t, ctx, peer, false)
+		if page := watch.receive(t); page.NextOffset != next || page.EndOffset != next {
+			t.Fatalf("unexpected cursor after restart and ACK: %v", page)
+		}
 	}
 }

@@ -25,6 +25,7 @@ RPC_METHODS = {
 PAIR_SETTINGS = (
     "backend", "runner_revision", "host_platform", "host_cpu", "docker_environment", "volume_driver",
     "client_revision", "client_sha256", "workload_arguments", "server_cpus", "client_cpus", "max_in_flight",
+    "hitch_mode", "hitch_gateway_image_ref", "hitch_gateway_image", "hitch_gateway_cpus",
     "hitch_image_ref", "hitch_images", "hitch_seeds", "hitch_splits", "hitch_keyspace",
     "hitch_store_cpus", "hitch_operation_timeout", "indexes", "prometheus_image",
 )
@@ -90,7 +91,8 @@ def read_settings(path, case):
     if missing:
         raise ValueError(f"{path.name} did not complete (missing {', '.join(missing)})")
     settings = dict(line.split("=", 1) for line in (path / "environment.txt").read_text().splitlines())
-    if settings.get("metadata_version") != "2" or settings.get("backend") != "hitch-sdk":
+    if (settings.get("metadata_version") != "3" or settings.get("backend") != "hitch-sdk"
+            or settings.get("hitch_mode") not in ("direct", "gateway")):
         raise ValueError(f"{path.name} uses a different capture format; use its benchmark runner revision")
     if case is None:
         return settings
@@ -112,7 +114,7 @@ def add_run(path, case, tables):
     prom = read(path / "prometheus.json")
     if case and workload["scenario"] != case["arguments"][0]:
         raise ValueError(f"{name} reported a different scenario from its matrix plan")
-    tables["provenance"].append((name, settings["runner_revision"], settings.get("server_revision") or "unlabeled",
+    tables["provenance"].append((name, settings["hitch_mode"], settings["runner_revision"], settings.get("server_revision") or "unlabeled",
                                  settings["client_revision"]))
     elapsed = workload["elapsed_seconds"]
     operations = workload["operations"]
@@ -246,9 +248,9 @@ def main():
                 paired.append(metadata)
         table(["Profile", "Round", "Operation", "Candidate goodput change %", "Candidate p95 change %"], list(paired_rows(paired)))
 
-    table(["Run", "Runner revision", "Server revision", "SDK benchmark revision"], tables["provenance"])
+    table(["Run", "Hitch route", "Runner revision", "Server revision", "SDK benchmark revision"], tables["provenance"])
     table(["Run", "Operation", "Success/s", "p95 ms", "p99 ms", "Docs read/s", "Docs written/s", "Client errors"], tables["operations"])
-    table(["Run", "Good scrapes", "Failed scrapes", "Max scrape gap s", "Server CPU cores", "Client CPU cores", "Peak RSS MiB", "Alloc MiB/s", "Alloc B/direct RPC", "Minimum Hitch readiness", "Overload"], tables["resources"])
+    table(["Run", "Good scrapes", "Failed scrapes", "Max scrape gap s", "Server CPU cores", "Client CPU cores", "Peak RSS MiB", "Alloc MiB/s", "Alloc B/Document RPC", "Min recorded Hitch readiness", "Overload"], tables["resources"])
     table(["Run", "Method", "SDK direct successes", "Server OK", "Counts", "Server errors"], tables["rpc"])
     table(["Run", "Transaction attempts", "Successful", "Callbacks/attempt", "BatchGet RPCs/attempt", "Apply RPCs/attempt"], tables["transactions"])
     table(["Run", "Committed Hitch attempts", "Not applied", "Unknown", "Mean Hitch Apply ms"], tables["writes"])
