@@ -10,10 +10,20 @@ Flashlight can introduce breaking changes in every `v0.*.*` release, including p
 
 ## Install
 
+For the first release, check [#115](https://github.com/anaregdesign/flashlight/issues/115) for confirmation of npm publication before installing by name.
+
 ```sh
 npm install --save-exact flashlight-sdk@0.1.0
 # or
 bun add --exact flashlight-sdk@0.1.0
+```
+
+To install directly from a Flashlight checkout, run `npm ci && npm pack` in `sdk-js/`. The generated bindings are committed. From your application directory, use the path to the tarball.
+
+```sh
+npm install /path/to/flashlight/sdk-js/flashlight-sdk-0.1.0.tgz
+# or
+bun add /path/to/flashlight/sdk-js/flashlight-sdk-0.1.0.tgz
 ```
 
 ## Create, patch and read a document

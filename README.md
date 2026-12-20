@@ -43,12 +43,10 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 ## Node.js and Bun SDK
 
-The [TypeScript SDK](sdk-js) provides an ES module with type declarations for Node.js 22+ and Bun. Use `flashlight-sdk@0.1.0` with Flashlight Server `v0.13.0`.
+The [TypeScript SDK](sdk-js) provides an ES module with type declarations for Node.js 22+ and Bun. Version `0.1.0` targets Flashlight Server `v0.13.0`. See [#115](https://github.com/anaregdesign/flashlight/issues/115) for the first npm release. To use this checkout, build the package at the repository root and install the resulting tarball in your application.
 
 ```sh
-npm install --save-exact flashlight-sdk@0.1.0
-# or
-bun add --exact flashlight-sdk@0.1.0
+(cd sdk-js && npm ci && npm pack)
 ```
 
 Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdk-js/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
