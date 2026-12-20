@@ -2,19 +2,19 @@
 
 Flashlight is a document database for server applications. One endpoint serves multiple databases over ConnectRPC. Each database groups collections in a dedicated Hitch Keyspace. All authorized Document clients can access all registered databases.
 
-Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. Hitch Stores own the database files. Flashlight Servers need no local data volume.
+Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. Choose [Direct or Gateway](docs/hitch.md) with `FLASHLIGHT_HITCH_MODE` when launching Flashlight. Direct reaches the Store cluster. Gateway needs one HTTPS endpoint. Hitch Stores own the database files. Flashlight Servers need no local data volume.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
 ## Try it with Docker
 
-From a source checkout with Go, Docker, Bash, curl, and OpenSSL 1.1.1 or later, run a disposable database:
+From a source checkout with Go, Docker, Bash, jq, curl, and OpenSSL 1.1.1 or later, run a disposable database:
 
 ```sh
 scripts/check-hitch.sh
 ```
 
-The script builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces, checks database isolation and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script runs the same suite in Direct and Gateway modes. Only Gateway can reach both Docker networks in the second run. Each run builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces, checks database isolation and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
 ## Kubernetes with Helm
 
@@ -53,7 +53,7 @@ Import `github.com/anaregdesign/flashlight/sdk` for document fields, [typed writ
 
 ### Shared endpoint
 
-Initialize each fresh Keyspace separately with the Hitch connection settings in the environment.
+Initialize each fresh Keyspace separately with [Direct or Gateway connection settings](docs/service-client-release.md#start-the-server-with-an-expiry-index) in the environment.
 
 ```sh
 FLASHLIGHT_DATABASE=blog flashlight-init
@@ -125,7 +125,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of databases. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-Flashlight v0.11.0 keeps the v0.10.0 RPC and storage contracts. The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 3 and Hitch Store v0.16.0 beta (format 12, backup format 6). Existing v0.10.0 databases on these formats require no data migration for the SDK aliases. For older Store formats use the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Old volumes and prior backup formats are incompatible.
+The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 3, Hitch Store format 12 and logical backup format 6. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters. For incompatible formats follow the [controlled transfer](docs/operations.md#restore-drill-and-cutover) into a fresh cluster. Keep the source intact and reject incompatible backups or volumes.
 
 Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
@@ -206,7 +206,7 @@ go build ./pb/... ./sdk/... ./server/...
 
 [CI](.github/workflows/ci.yml) verifies the Go modules and generated bindings, runs the live Hitch integration, and builds the [Lean model](docs/database-design.md#5-formal-model-and-verification) with the pinned [`lean-toolchain`](formal/lean-toolchain). Install that toolchain (for example via Elan) before running `lake build`.
 
-Run the [end-to-end benchmarks](benchmarks/README.md) against a disposable Flashlight instance and three pinned Hitch Stores. Preserve the raw measurements and provenance when making performance claims.
+Run the [end-to-end benchmarks](benchmarks/README.md) with `HITCH_FIXTURE_MODE=direct` or `HITCH_FIXTURE_MODE=gateway` against a disposable Flashlight instance and three pinned Hitch Stores. Preserve the raw measurements and provenance when making performance claims.
 
 ## Design and roadmap
 
