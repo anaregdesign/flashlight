@@ -5,40 +5,58 @@ const overview = {
     caption:"保存と検索", save:"保存する", open:"読み出す",
     how:"サーバー同士はどうやって通信する？",
     network:"アプリから保存（Put）や読み出し（Get）の依頼を伝える仕組みが ConnectRPC です。Flashlight は接続用のライブラリ（Hitch SDK）を使います。保存用サーバー同士が変更の順序に合意する仕組みが Raft です。",
+    connection:"接続方式", settings:"接続設定と権限",
+    direct:"図の Direct では Flashlight の Hitch SDK が各 Store と直接通信します。",
+    gateway:"Gateway では SDK の接続先が 1 つに絞られます。Gateway が mTLS で接続元を確認し、各 Store と通信します。データと配信の進捗は Store に残ります。",
     stack:"3層の役割", notes:"技術解説", browse:"技術解説を読む", more:"関連する解説", next:"次の解説"
   },
   en: {
     caption:"Save and search", save:"Save", open:"Read",
     how:"How do the servers communicate?",
     network:"The app calls Put to save a record and Get to read it. The requests travel over ConnectRPC. Flashlight uses a library called the Hitch SDK to contact the storage servers. Those servers use a protocol called Raft to agree on the order of changes.",
+    connection:"Connection", settings:"Connections and permissions",
+    direct:"In Direct mode, the Hitch SDK in Flashlight contacts each Store itself.",
+    gateway:"In Gateway mode, the SDK needs one address. Gateway verifies the client over mTLS and contacts the Stores. Records and delivery progress stay in the Stores.",
     stack:"Three layers", notes:"Guides", browse:"Explore the technology", more:"Related reading", next:"Next article"
   },
   es: {
     caption:"Guardar y buscar", save:"Guardar", open:"Leer",
     how:"¿Cómo se comunican los servidores?",
     network:"La aplicación usa Put para guardar un registro y Get para leerlo. Envía estas peticiones mediante ConnectRPC. Flashlight se conecta a los servidores de almacenamiento con una biblioteca llamada SDK de Hitch. Los servidores usan el protocolo Raft para acordar el orden de los cambios.",
+    connection:"Conexión", settings:"Conexiones y permisos",
+    direct:"En modo Direct, el SDK de Hitch en Flashlight se comunica con cada Store.",
+    gateway:"En modo Gateway, el SDK solo necesita una dirección. Gateway verifica al cliente mediante mTLS y se comunica con los Stores. Los datos y el progreso de las entregas se conservan en los Stores.",
     stack:"Tres capas", notes:"Guías", browse:"Explorar las tecnologías", more:"Para saber más", next:"Siguiente artículo"
   },
   ko: {
     caption:"저장과 검색", save:"저장", open:"읽기",
     how:"서버끼리는 어떻게 통신할까요?",
     network:"앱은 데이터를 저장할 때 Put을, 읽을 때 Get을 사용해요. 이 요청은 ConnectRPC를 통해 전달돼요. Flashlight는 연결용 라이브러리인 Hitch SDK를 이용해 저장 서버에 연결해요. 저장 서버끼리 변경 순서에 합의하는 방식이 Raft예요.",
+    connection:"연결 방식", settings:"연결 설정 및 권한",
+    direct:"Direct 모드에서는 Flashlight의 Hitch SDK가 각 Store에 직접 연결해요.",
+    gateway:"Gateway 모드에서는 SDK에 주소 하나만 필요해요. Gateway가 mTLS로 클라이언트를 확인한 뒤 Store와 통신해요. 데이터와 메시지 전달 진행 상황은 Store에 남아요.",
     stack:"세 계층", notes:"기술 해설", browse:"기술 해설 읽기", more:"관련 글", next:"다음 글"
   },
   "zh-Hans": {
     caption:"保存与查询", save:"保存", open:"读取",
     how:"服务器之间如何通信？",
     network:"应用通过 Put 保存数据，通过 Get 读取记录。请求通过 ConnectRPC 发送。Flashlight 通过名为 Hitch SDK 的程序库连接到存储服务器。存储服务器借助 Raft 协议就修改顺序达成一致。",
+    connection:"连接方式", settings:"连接设置与权限",
+    direct:"在 Direct 模式下，Flashlight 中的 Hitch SDK 直接连接各个 Store。",
+    gateway:"在 Gateway 模式下，SDK 只需要一个地址。Gateway 通过 mTLS 验证客户端身份，然后连接各个 Store。数据和消息投递进度都保存在 Store 中。",
     stack:"三个层次", notes:"技术解读", browse:"深入了解技术", more:"相关阅读", next:"下一篇"
   },
   "zh-Hant": {
     caption:"儲存與查詢", save:"儲存", open:"讀取",
     how:"伺服器之間如何通訊？",
     network:"應用程式用 Put 儲存資料，用 Get 讀取紀錄。請求透過 ConnectRPC 傳送。Flashlight 透過名為 Hitch SDK 的函式庫連線到儲存伺服器。儲存伺服器透過 Raft 協定就變更順序達成共識。",
+    connection:"連線方式", settings:"連線設定與權限",
+    direct:"在 Direct 模式下，Flashlight 的 Hitch SDK 會直接連線至各個 Store。",
+    gateway:"在 Gateway 模式下，SDK 只需要一個位址。Gateway 透過 mTLS 驗證用戶端身分，再連線至各個 Store。資料與訊息傳遞進度都保存在 Store 中。",
     stack:"三個層次", notes:"技術解說", browse:"深入了解技術", more:"延伸閱讀", next:"下一篇"
   }
 };
-function topology(t,read) {
+function topology(t,read,gateway) {
   const [blue,violet,pink]=tones;
   const wire=(d,c,on=true)=>`<path d="${d}" stroke="${c}" opacity="${on?.67:.4}" stroke-width="2" fill="none"/>
     ${on?`<path class="packet" d="${d}" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="7 93"/>`:""}`;
@@ -68,7 +86,7 @@ function topology(t,read) {
     </a>
     <a href="#tarp" aria-label="Tarp ${i+1}">${database(x)}</a>
   </g>`).join("");
-  return `<svg class="network${read?" read":""}" viewBox="0 0 640 643" xmlns="http://www.w3.org/2000/svg" text-anchor="middle" role="group" aria-label="${(read?t.readSteps:t.writeSteps).join(" ")}">
+  return `<svg class="network${read?" read":""}" viewBox="0 0 640 643" xmlns="http://www.w3.org/2000/svg" text-anchor="middle" role="group" aria-label="${(read?t.readSteps:t.writeSteps).join(" ")} ${gateway?overview[current].gateway:overview[current].direct}">
     <defs>
       ${tones.slice(0,2).map((c,i)=>`<linearGradient id="case${i}" x1="0" x2=".48" y1="0" y2="1">
       <stop stop-color="${i?"#482483":"#104572"}"/><stop offset=".62" stop-color="${i?"#1a1236":"#0d1931"}"/><stop offset="1" stop-color="${i?"#28134a":"#112e4b"}"/></linearGradient>`).join("")}
@@ -85,8 +103,14 @@ function topology(t,read) {
       ${front}
     </g>
     <g class="hop hop1">
-      ${wire("M164 261V277Q164 296 146 296H129Q112 296 112 313V357",violet,!read)}
-      ${wire("M476 261V279Q476 296 459 296H129Q112 296 112 313V357",violet,read)}
+      ${gateway?`
+        ${wire("M164 261V286Q164 298 176 298H210",violet,!read)}
+        ${wire("M476 261V286Q476 298 464 298H430",violet,read)}
+        ${wire("M320 324V329Q320 339 308 339H124Q112 339 112 351V357",violet)}
+        <rect x="210" y="274" width="220" height="50" rx="18" fill="#231442" stroke="#9b72ee" stroke-width="2"/>
+        <text x="320" y="307" font-size="24" font-weight="650" fill="#e6d4ff">Hitch Gateway</text>`:`
+        ${wire("M164 261V277Q164 296 146 296H129Q112 296 112 313V357",violet,!read)}
+        ${wire("M476 261V279Q476 296 459 296H129Q112 296 112 313V357",violet,read)}`}
       <path d="${read?"M105 358l7-10 7 10":"M105 350l7 10 7-10"}" fill="none" stroke="#dbb9ff" stroke-width="3"/>
       ${wire("M112 557V578Q112 598 132 598H300Q320 598 320 578V557",violet,!read)}
       ${wire("M112 557V578Q112 598 132 598H508Q528 598 528 578V557",violet,!read)}

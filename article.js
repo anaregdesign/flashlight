@@ -33,7 +33,7 @@ const manual = query || stored("language");
 let choice = Object.hasOwn(labels,manual) ? manual : "auto";
 let paused = stored("motion")===null ? media.matches : stored("motion")==="off";
 let current, t, stopPlayback;
-const state = {layers:false, stopped:0, record:0, lost:0, restored:false,
+const state = {gateway:false, layers:false, stopped:0, record:0, lost:0, restored:false,
   sent:false, ack:[false,false], read:false, step:-1};
 const arrow = '<span aria-hidden="true">↗</span>';
 const play = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5 17 10 5 17.5Z" fill="currentColor"/></svg>';
@@ -121,7 +121,7 @@ function routeControls() {
   return `<div class="buttons modes" role="group" aria-label="${t.route}">${buttons}</div>`;
 }
 function routeDemo() {
-  return state.layers?drawStack(t):topology(t,state.read);
+  return state.layers?drawStack(t):topology(t,state.read,state.gateway);
 }
 function bookExample() {
   const [book]=sampleDocuments();
@@ -169,9 +169,15 @@ function architecture() {
       <div class="prose">
         ${routeControls()}
         <div id="steps" aria-live="polite">${routeText()}</div>
+        <div id="connection" class="buttons modes" role="group" aria-label="${ui.connection}">
+          <button data-act="direct" aria-pressed="${!state.gateway}">Direct</button>
+          <button data-act="gateway" aria-pressed="${state.gateway}">Gateway</button>
+        </div>
+        <p class="hint" id="connection-note" aria-live="polite">${state.gateway?ui.gateway:ui.direct}</p>
         <p>${t.aNote}</p>
         <details id="communication"><summary>${ui.how}</summary>
-          <p>${ui.network}</p><a class="source" href="#hitch">${t.hTitle} ↓</a>
+          <p>${ui.network}</p>
+          <a class="source" href="${repository}flashlight/blob/main/docs/hitch.md">${ui.settings} ${arrow}</a>
         </details>
         <details id="helm"><summary>${copy.helmTitle}</summary>
           <p>${copy.helmIntro}</p>
@@ -353,7 +359,7 @@ function render() {
 function showRoute(mode) {
   state.read=mode===1;
   state.layers=mode===2;
-  document.querySelectorAll("#architecture .modes button").forEach((b,i)=>b.setAttribute("aria-pressed",String(i===mode)));
+  document.querySelectorAll("#architecture [data-act^=route]").forEach((b,i)=>b.setAttribute("aria-pressed",String(i===mode)));
   document.querySelectorAll("#steps ol").forEach((list,i)=>list.setAttribute("aria-hidden",String(i!==mode)));
   $("#architecture-demo").innerHTML=routeDemo();
 }
@@ -385,6 +391,12 @@ document.addEventListener("click",event=>{
   const btn=event.target.closest("[data-act]");
   if(!btn||btn.disabled) return;
   const key=btn.dataset.act;
+  if(key==="direct" || key==="gateway") {
+    state.gateway=key==="gateway";
+    document.querySelectorAll("#connection button").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));
+    $("#connection-note").textContent=overview[current][key];
+    return showRoute(Number(state.read));
+  }
   if(key.startsWith("route")) return showRoute(Number(key.at(-1)));
   const panel=updateDemo(key);
   const next=panel.querySelector(`[data-act="${key}"]:enabled`)||panel.querySelector("button:enabled");
