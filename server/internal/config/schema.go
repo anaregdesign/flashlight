@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -18,17 +19,23 @@ var (
 	hitchKeyspace = variable[string]{
 		name: "FLASHLIGHT_DATABASE", meaning: "dedicated Hitch keyspace", parse: keyspaceName, required: true,
 	}
+	hitchMode = variable[HitchMode]{
+		name: "FLASHLIGHT_HITCH_MODE", meaning: "direct or gateway", parse: parseHitchMode, required: true,
+	}
+	hitchEndpoint = variable[string]{
+		name: "FLASHLIGHT_HITCH_ENDPOINT", meaning: "Hitch Gateway HTTPS origin", parse: gatewayOrigin, required: true,
+	}
 	hitchSeeds = variable[[]hitch.SeedStore]{
 		name: "FLASHLIGHT_HITCH_SEEDS", meaning: "three comma-separated id=https://host:port Catalog voters", parse: seedStores, required: true,
 	}
 	hitchCA = variable[string]{
-		name: "FLASHLIGHT_HITCH_CA_FILE", meaning: "Hitch Store CA bundle PEM path", parse: nonempty, required: true,
+		name: "FLASHLIGHT_HITCH_CA_FILE", meaning: "Hitch server CA bundle PEM path", parse: nonempty, required: true,
 	}
 	hitchCert = variable[string]{
-		name: "FLASHLIGHT_HITCH_CERT_FILE", meaning: "Hitch coordinator certificate chain PEM path", parse: nonempty, required: true,
+		name: "FLASHLIGHT_HITCH_CERT_FILE", meaning: "Hitch data client certificate chain PEM path", parse: nonempty, required: true,
 	}
 	hitchKey = variable[string]{
-		name: "FLASHLIGHT_HITCH_KEY_FILE", meaning: "Hitch coordinator private key PEM path", parse: nonempty, required: true,
+		name: "FLASHLIGHT_HITCH_KEY_FILE", meaning: "Hitch data client private key PEM path", parse: nonempty, required: true,
 	}
 	hitchTimeout = variable[time.Duration]{
 		name: "FLASHLIGHT_HITCH_OPERATION_TIMEOUT", meaning: "timeout of each Hitch SDK operation", parse: duration, fallback: 10 * time.Second,
@@ -96,6 +103,8 @@ var (
 )
 
 type Database struct {
+	Mode             HitchMode
+	Endpoint         string
 	Keyspace         string
 	Seeds            []hitch.SeedStore
 	CAFile           string
@@ -105,14 +114,31 @@ type Database struct {
 }
 
 func (env *environment) database() Database {
-	settings := env.connection()
+	settings := env.connection(hitchCert, hitchKey)
 	settings.Keyspace = read(env, hitchKeyspace)
 	return settings
 }
 
-func (env *environment) connection() Database {
-	return Database{Seeds: read(env, hitchSeeds), CAFile: read(env, hitchCA),
-		CertificateFile: read(env, hitchCert), KeyFile: read(env, hitchKey), OperationTimeout: read(env, hitchTimeout),
+func (env *environment) connection(cert, key variable[string]) Database {
+	settings := Database{Mode: read(env, hitchMode)}
+	switch settings.Mode {
+	case Direct:
+		settings.Seeds = read(env, hitchSeeds)
+		env.reject(hitchEndpoint.name, Direct)
+	case Gateway:
+		settings.Endpoint = read(env, hitchEndpoint)
+		env.reject(hitchSeeds.name, Gateway)
+	}
+	settings.CAFile = read(env, hitchCA)
+	settings.CertificateFile = read(env, cert)
+	settings.KeyFile = read(env, key)
+	settings.OperationTimeout = read(env, hitchTimeout)
+	return settings
+}
+
+func (env *environment) reject(name string, mode HitchMode) {
+	if _, set := env.lookup(name); set && env.err == nil {
+		env.err = fmt.Errorf("%s must be unset in %s mode", name, mode)
 	}
 }
 
@@ -125,7 +151,7 @@ type Server struct {
 func LoadServer(lookup Lookup) (Server, error) {
 	env := environment{lookup: lookup}
 	settings := Server{
-		Databases: read(&env, databaseNames), Database: env.connection(),
+		Databases: read(&env, databaseNames), Database: env.connection(hitchCert, hitchKey),
 		HTTP: httpserver.Config{
 			Address:            read(&env, listenAddr),
 			TLSCertFile:        read(&env, tlsCertFile),

@@ -172,7 +172,7 @@ func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 	entered, release, shuttingDown := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	ready := readiness(storageUnready.Load, &draining)
+	ready := readiness(func(context.Context) bool { return !storageUnready.Load() }, &draining)
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", ready)
 	mux.HandleFunc("POST /apply", func(w http.ResponseWriter, request *http.Request) {

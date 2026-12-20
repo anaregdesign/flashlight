@@ -185,9 +185,9 @@ func TestProjectionStopsOnDeniedFeed(t *testing.T) {
 			f, s, sub := feedFixture(t)
 			wantAcks := 0
 			if step == "subscribe" {
-				f.readErr = connect.NewError(connect.CodePermissionDenied, errors.New("group denied"))
+				f.readErr = hitch.ErrPermissionDenied
 			} else {
-				f.ackErr = connect.NewError(connect.CodeUnauthenticated, errors.New("identity rejected"))
+				f.ackErr = hitch.ErrUnauthenticated
 				wantAcks = 1
 			}
 			f.receive = func() (*hitch.Delivery, error) {

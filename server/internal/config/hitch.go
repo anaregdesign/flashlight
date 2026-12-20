@@ -37,6 +37,36 @@ func keyspaceName(raw string) (string, error) {
 	return raw, nil
 }
 
+type HitchMode string
+
+const (
+	Direct  HitchMode = "direct"
+	Gateway HitchMode = "gateway"
+)
+
+func parseHitchMode(raw string) (HitchMode, error) {
+	mode := HitchMode(raw)
+	if mode != Direct && mode != Gateway {
+		return "", errors.New("unknown Hitch connection mode")
+	}
+	return mode, nil
+}
+
+func gatewayOrigin(raw string) (string, error) {
+	endpoint, err := url.Parse(raw)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil ||
+		endpoint.Path != "" || endpoint.String() != raw || strings.ContainsAny(raw, "?#") ||
+		strings.HasSuffix(endpoint.Host, ":") {
+		return "", errors.New("expected an HTTPS origin without user info, path, query or fragment")
+	}
+	if port := endpoint.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return "", errors.New("invalid Gateway port")
+		}
+	}
+	return raw, nil
+}
+
 func seedStores(raw string) ([]hitch.SeedStore, error) {
 	items := strings.Split(raw, ",")
 	if len(items) != 3 {

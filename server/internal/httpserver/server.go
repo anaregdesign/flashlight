@@ -39,7 +39,7 @@ type Routes struct {
 	DocumentPath     string
 	DocumentHandler  http.Handler
 	MetricsHandler   http.Handler
-	Unready          func() bool
+	Ready            func(context.Context) bool
 	ObserveRejection func(string)
 }
 
@@ -103,7 +103,7 @@ func (s *Server) handler(lifetime context.Context, routes Routes) http.Handler {
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
 	}
-	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Unready, &s.draining)))
+	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Ready, &s.draining)))
 	mux.Handle("GET /livez", s.auth.protectHealth(http.HandlerFunc(liveness)))
 	return mux
 }

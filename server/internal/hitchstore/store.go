@@ -8,11 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"log/slog"
-	"sync/atomic"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	hitch "github.com/anaregdesign/hitch/sdk"
 	"google.golang.org/protobuf/proto"
@@ -59,7 +56,6 @@ type Store struct {
 	projectionSlots chan struct{}
 	now             func() time.Time
 	claims          keyClaims
-	unready         atomic.Bool
 	observer        Observer
 }
 
@@ -152,50 +148,6 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	return s, nil
 }
 
-func (s *Store) Unready() bool { return s.unready.Load() }
-
-// WatchHealth samples the actual Keyspace, not just Catalog routing.
-func (s *Store) WatchHealth(parent context.Context) func() {
-	ctx, cancel := context.WithCancel(parent)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-			probe, stop := context.WithTimeout(ctx, 2*time.Second)
-			response, err := s.space.Get(probe, &hitch.GetRequest{Key: catalogKey})
-			stop()
-			if ctx.Err() != nil {
-				return
-			}
-			if err == nil && !bytes.Equal(response.GetRecord().GetValue(), s.catalog) {
-				err = errors.New("Flashlight keyspace manifest changed or disappeared")
-			}
-			bad := err != nil
-			if s.unready.Swap(bad) != bad {
-				if s.observer != nil {
-					s.observer.ObserveHitchReady(s.space.Name(), !bad)
-				}
-				if bad {
-					slog.Warn("Hitch keyspace is unavailable", "error", err)
-				} else {
-					slog.Info("Hitch keyspace is ready")
-				}
-			}
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
 func (s *Store) Get(ctx context.Context, key document.Key) (*document.Document, error) {
 	encoded := storageKey(key)
 	response, err := s.space.Get(ctx, &hitch.GetRequest{Key: encoded})
@@ -254,12 +206,8 @@ func storageError(err error) error {
 		return errors.Join(document.ErrInvalidArgument, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
-	case connect.CodeOf(err) == connect.CodeResourceExhausted:
+	case errors.Is(err, hitch.ErrResourceExhausted):
 		return errors.Join(document.ErrResourceLimit, err)
-	case connect.CodeOf(err) == connect.CodeDeadlineExceeded:
-		return errors.Join(context.DeadlineExceeded, err)
-	case connect.CodeOf(err) == connect.CodeCanceled:
-		return errors.Join(context.Canceled, err)
 	default:
 		return errors.Join(document.ErrUnavailable, err)
 	}
