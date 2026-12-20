@@ -156,4 +156,49 @@ theorem shared_lease_counterexample :
     let batches := 4
     (partitions * batches - 1) * 1000 > 30000 := by decide
 
+-- A transient stream abort may precede a restore. Validating only each
+-- individual reply would accept two different histories.
+structure Frame where
+  history : Nat
+  expected : Nat
+  start : Nat
+
+def accept (p : Nat) (f : Frame) : Bool :=
+  f.history == p && f.start == f.expected
+
+theorem repin_counterexample :
+    accept 1 ⟨1, 0, 0⟩ ∧ accept 2 ⟨2, 0, 0⟩ ∧ ¬accept 1 ⟨2, 0, 0⟩ := by decide
+
+theorem fixed_history (p : Nat) (frames : List Frame)
+    (h : frames.all (accept p)) :
+    ∀ f ∈ frames, f.history = p ∧ f.start = f.expected := by
+  simpa [accept, List.all_eq_true] using h
+
+-- Check the shape of a reply against the original, immutable request.
+inductive Reply where
+  | applied (revision : Bool)
+  | rejected (index : Nat)
+  | absent
+
+def decision (puts : Bool) (checks : Nat) : Reply → Verdict
+  | .applied revision => if revision = puts then success else unknown
+  | .rejected index => if index < checks then retry else unknown
+  | .absent => unknown
+
+theorem decision_exact (puts : Bool) (checks : Nat) (r : Reply) :
+    (decision puts checks r = success ↔ r = .applied puts) ∧
+    (decision puts checks r = retry ↔ ∃ i < checks, r = .rejected i) := by
+  cases r <;> simp [decision] <;> split <;> simp_all
+
+theorem malformed_not_actionable (checks : Nat) :
+    decision true checks (.applied false) = unknown ∧
+    decision false checks (.rejected checks) = unknown := by simp [decision]
+
+-- Waiting for the other lanes can make an already expired sample look new.
+theorem stamp_at_receipt (receipt publish scrape ttl : Nat)
+    (ordered : receipt ≤ publish) (stale : receipt + ttl < scrape) :
+    scrape - publish ≤ scrape - receipt ∧ ttl < scrape - receipt := by omega
+
+theorem late_publish : 0 + 30 < 40 ∧ ¬ (39 + 30 < 40) := by decide
+
 end Flashlight.Projection.Operations

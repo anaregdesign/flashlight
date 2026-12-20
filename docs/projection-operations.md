@@ -74,3 +74,19 @@ assume correct SDK outcomes, complete key coverage, valid ordered log positions
 and the existing [storage assumptions](database-design.md). Go tests cover
 mapping, cancellation, scheduling and transport. No proof assumes a latency
 guarantee or bounds the Go heap by the encoded planning budget.
+
+## Refinement after fault injection
+
+A further pass checks three boundary cases in Operations.lean.
+
+- A stream abort can precede a restore. Pin the first validated incarnation
+  through every static worker reopen. Managed workers enter with a pin.
+  An aborted Inspect, a changed incarnation or a gap in a protected range
+  stops that run. A stream abort can still trigger a fresh pinned Inspect.
+  This fence does not authorize live restores. Stop all clients for cutover.
+- A reply with a missing revision for a Put or an out-of-range failed check
+  is not a reliable decision. Accept a revision exactly when the request
+  contains a Put. Retry a failed guard only for a valid check index.
+- Publishing after all scan lanes join could make an expired sample appear
+  fresh. Timestamp each observation on receipt and publish the scalar fields
+  together. ACK observations remain independent.
