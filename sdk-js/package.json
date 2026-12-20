@@ -1,0 +1,53 @@
+{
+  "name": "flashlight-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript client for the Flashlight document database on Node.js and Bun",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "LICENSE",
+    "LICENSE-APACHE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anaregdesign/flashlight.git",
+    "directory": "sdk-js"
+  },
+  "homepage": "https://github.com/anaregdesign/flashlight/tree/main/sdk-js",
+  "bugs": "https://github.com/anaregdesign/flashlight/issues",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "scripts": {
+    "generate": "cd ../pb && buf generate --template ../sdk-js/buf.gen.yaml",
+    "build": "tsc",
+    "test": "node --test test/*.test.mjs",
+    "test:bun": "bun test ./test",
+    "prepack": "rm -rf dist && npm run build && cp ../LICENSE .",
+    "test:package": "bash test/package.sh"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "2.4.1",
+    "@connectrpc/connect-node": "2.4.1",
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "^22.20.8",
+    "typescript": "6.0.3"
+  }
+}
