@@ -201,4 +201,23 @@ theorem stamp_at_receipt (receipt publish scrape ttl : Nat)
 
 theorem late_publish : 0 + 30 < 40 ∧ ¬ (39 + 30 < 40) := by decide
 
+-- Gateway validates a multi-shard BatchGet. The view can change while
+-- a writer is active. ABORTED alone does not identify a read conflict.
+inductive Abort where
+  | changedRead | staleHistory | unspecified
+  deriving DecidableEq
+
+def abortVerdict (preDispatch : Bool) (reason : Abort) : Verdict :=
+  if preDispatch && reason == .changedRead then retry else terminal
+
+theorem retry_read_only (pre : Bool) (reason : Abort) :
+    abortVerdict pre reason = retry ↔ pre = true ∧ reason = .changedRead := by
+  cases reason <;> cases pre <;> decide
+
+theorem retry_does_not_certify_read :
+    abortVerdict true .changedRead ≠ success ∧
+    combine [abortVerdict true .changedRead, unknown] = unknown ∧
+    combine [abortVerdict true .changedRead, terminal] = terminal ∧
+    abortVerdict true .staleHistory ≠ retry := by decide
+
 end Flashlight.Projection.Operations

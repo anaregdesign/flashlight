@@ -90,3 +90,14 @@ A further pass checks three boundary cases in Operations.lean.
 - Publishing after all scan lanes join could make an expired sample appear
   fresh. Timestamp each observation on receipt and publish the scalar fields
   together. ACK observations remain independent.
+
+## Read contention during validation
+
+A Gateway workload repeatedly updating one key exposed another distinction.
+A multi-shard BatchGet can return Hitch `ErrReadViewChanged` before the
+worker calls Apply. Discard every observation in that attempt. Treat this
+specific read error as a conflict, including cooldown and fresh admission.
+A generic aborted data request cannot establish that the read view changed.
+Do not apply this exception to an Apply response or an incarnation fence.
+The Lean results `retry_read_only` and `retry_does_not_certify_read`
+separate these cases and preserve the stronger verdict of a failed sibling.
