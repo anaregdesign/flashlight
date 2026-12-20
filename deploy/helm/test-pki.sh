@@ -54,6 +54,9 @@ for id in 1 2 3; do
     issue_leaf "store-$id" serverAuth,clientAuth "DNS:$release-store-$id-0.$peer,URI:hitch://store/$id"
 done
 issue_leaf coordinator clientAuth URI:hitch://coordinator/flashlight
+issue_leaf client clientAuth URI:hitch://client/flashlight
+issue_leaf gateway serverAuth "DNS:$release-gateway.$service,URI:hitch://gateway/$release"
+openssl rand -out signing-key 32
 
 create_ca Flashlight
 issue_leaf server serverAuth "DNS:$release.$service,IP:127.0.0.1"

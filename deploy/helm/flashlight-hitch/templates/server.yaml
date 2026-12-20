@@ -34,6 +34,7 @@ spec:
       labels:
         {{- include "flashlight.labels" . | nindent 8 }}
         app.kubernetes.io/component: server
+        hitch-route: {{ .Values.hitch.mode | quote }}
     spec:
       {{- include "flashlight.podSecurity" . | nindent 6 }}
       terminationGracePeriodSeconds: 30
@@ -77,15 +78,15 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 1
           volumeMounts:
-            {{- range $role := list "server" "probe" "coordinator" }}
+            {{- range $role := list "server" "probe" "hitch" }}
             - name: {{ $role }}
               mountPath: /tls/{{ $role }}
               readOnly: true
             {{- end }}
       volumes:
-        {{- range $role := list "server" "probe" "coordinator" }}
+        {{- range $role := list "server" "probe" "hitch" }}
         - name: {{ $role }}
           secret:
-            secretName: {{ $.Release.Name }}-{{ $role }}-tls
+            secretName: {{ $.Release.Name }}-{{ ternary (include "flashlight.identity" $) $role (eq $role "hitch") }}-tls
             defaultMode: 0440
         {{- end }}

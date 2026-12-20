@@ -18,7 +18,7 @@ The script runs the same suite in Direct and Gateway modes. Only Gateway can rea
 
 ## Kubernetes with Helm
 
-The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service and three persistent Hitch Stores on separate nodes. Set `databases` in Helm values. On a fresh install, each database gets its own initialization Job and index definitions. All authorized Document clients share access to the entire list. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service and three persistent Hitch Stores on separate nodes. Chart `0.3.0` pins Flashlight Server `v0.12.0` and Hitch `v0.17.0`. Choose `hitch.mode=direct` or set `hitch.mode=gateway` to run two stateless Gateways behind an internal Service. In Gateway mode the Server and initialization Jobs use client certificates and an egress policy limited to DNS and Gateway. Use a CNI that enforces NetworkPolicy. Set `databases` in Helm values. On a fresh install, each database gets its own initialization Job and index definitions. All authorized Document clients share access to the entire list. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
 
 ## API
 
