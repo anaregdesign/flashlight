@@ -165,6 +165,11 @@ func (s *Store) reconcileAttempt(ctx context.Context, keys []document.Key) error
 func (s *Store) observeProjection(ctx context.Context, req *hitch.ApplyRequest, keys [][]byte) ([]*hitch.BatchGetResult, error) {
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
+		// Gateway can lose a multi-shard read view under concurrent writes.
+		// No Apply has been sent. Re-admit the entire attempt with fresh guards.
+		if errors.Is(err, hitch.ErrReadViewChanged) && !errors.Is(err, hitch.ErrUnknownCommit) {
+			return nil, errors.Join(document.ErrConflict, err)
+		}
 		return nil, projectionError(err)
 	}
 	if len(results) != len(keys) {

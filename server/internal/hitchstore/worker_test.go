@@ -172,3 +172,45 @@ func TestProjectionStopsBeforeSubscribingToExpiredHistory(t *testing.T) {
 		t.Fatalf("subscribed to expired history: %v", err)
 	}
 }
+
+func TestChangedReadViewDiscardsAllObservations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, s, sub := feedFixture(t)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		f.onAck = cancel
+		reads, writes := 0, 0
+		var first time.Time
+		s.space = hookedSpace{Keyspace: f, read: func(ctx context.Context, keys [][]byte) ([]*hitch.BatchGetResult, error) {
+			reads++
+			switch reads {
+			case 1:
+				first = time.Now()
+			case 2:
+				// The primary and shadow were read, but counter validation lost
+				// the read view. The next attempt must start at the primary.
+				return nil, hitch.ErrReadViewChanged
+			case 3:
+				if keys[0][0] != documentPrefix || time.Since(first) < 10*time.Millisecond {
+					t.Error("did not restart the guarded read under cooldown")
+				}
+			}
+			return f.Space.BatchGetKeys(ctx, keys)
+		}, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
+			writes++
+			return f.Space.Apply(ctx, req)
+		}}
+		if err := s.RunProjection(ctx, sub); err != nil || reads != 4 || writes != 1 || f.acks != 1 || f.opens != 1 {
+			t.Fatalf("reads %d, writes %d, ACKs %d, streams %d, error %v", reads, writes, f.acks, f.opens, err)
+		}
+		checkProjection(t, s, "open", 1)
+	})
+}
+
+func TestOnlyTypedReadConflictRetries(t *testing.T) {
+	for _, err := range []error{hitch.ErrReadViewChanged, connect.NewError(connect.CodeAborted, errors.New("aborted"))} {
+		if classify(projectionError(err)) != terminal {
+			t.Fatalf("retryable outside BatchGetKeys: %v", err)
+		}
+	}
+}

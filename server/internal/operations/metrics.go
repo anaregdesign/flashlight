@@ -55,7 +55,7 @@ func New() *Metrics {
 		plans:        outcomes("rebalances_total", "Rebalance submissions, including partial failures."),
 		duration:     f.NewHistogram(prometheus.HistogramOpts{Name: prefix + "scan_duration_seconds", Help: "Time to finish a full control pass.", Buckets: prometheus.ExponentialBuckets(0.01, 2, 17)}),
 		attempts:     counter("attempts_total", "Admitted reconciliation attempts, including checks and subdivisions."),
-		conflicts:    counter("conflicts_total", "Definite transaction or guard conflicts."),
+		conflicts:    counter("conflicts_total", "Read-view, transaction or guard conflicts."),
 		retries:      counter("retries_total", "Retries after a failed attempt, stream or control pass."),
 		unknown:      counter("unknown_commits_total", "Reconciliation attempts with an uncertain decision."),
 		invalid:      counter("invalid_observations_total", "Inconsistent reserved Group samples discarded."),

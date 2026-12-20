@@ -45,7 +45,7 @@ scan pages and ACKs have separate costs. Waiting callers queue in order
 and can cancel without spending a permit. Only the first waiter needs a
 timer. A tighter limit drains in-flight work before admitting new work.
 
-A definite guard conflict triggers a one-second cooldown from the latest
+A failed guard or an invalidated BatchGet read view triggers a one-second cooldown from the latest
 conflict. During cooldown, allow one concurrent attempt with a minimum
 interval of at least 10 ms. This reduces repeated collisions on popular
 count tuples. Unrelated partitions in the same process also slow down.
