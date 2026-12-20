@@ -17,7 +17,7 @@ spec:
     rules:
       - action: Ignore
         onExitCodes:
-          containerName: wait-for-stores
+          containerName: wait-for-hitch
           operator: In
           values: [137, 143]
   activeDeadlineSeconds: 600
@@ -26,11 +26,12 @@ spec:
       labels:
         {{- include "flashlight.labels" . | nindent 8 }}
         app.kubernetes.io/component: initializer
+        hitch-route: {{ .Values.hitch.mode | quote }}
     spec:
       {{- include "flashlight.podSecurity" . | nindent 6 }}
       restartPolicy: Never
       initContainers:
-        - name: wait-for-stores
+        - name: wait-for-hitch
           image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
           {{- include "flashlight.containerSecurity" . | nindent 10 }}
           resources:
@@ -43,9 +44,13 @@ spec:
               done
               # TCP availability precedes the first catalog leader election.
               sleep 5
-            - wait-for-stores
+            - wait-for-hitch
+            {{- if eq .Values.hitch.mode "gateway" }}
+            - {{ include "flashlight.gatewayHost" . | quote }}
+            {{- else }}
             {{- range $id := list 1 2 3 }}
             - {{ include "flashlight.storeHost" (dict "root" $ "id" $id) | quote }}
+            {{- end }}
             {{- end }}
       containers:
         - name: initialize
@@ -62,11 +67,11 @@ spec:
             - name: FLASHLIGHT_INDEXES
               value: {{ $db.indexes | default list | toJson | replace "$" "$$" | quote }}
           volumeMounts:
-            - {name: coordinator, mountPath: /tls/coordinator, readOnly: true}
+            - {name: hitch, mountPath: /tls/hitch, readOnly: true}
       volumes:
-        - name: coordinator
+        - name: hitch
           secret:
-            secretName: {{ .Release.Name }}-coordinator-tls
+            secretName: {{ .Release.Name }}-{{ include "flashlight.identity" . }}-tls
             defaultMode: 0440
 {{- end }}
 {{- end }}

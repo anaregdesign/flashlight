@@ -7,9 +7,23 @@ databases:
 # Set to false when all databases have already been initialized.
 initialize: true
 
+# The same coordinator ID authorizes each database on every Store.
+hitch:
+  mode: direct
+  principal: flashlight
+
+gateway:
+  # Hitch v0.17.0
+  image: ghcr.io/anaregdesign/hitch-gateway@sha256:f52a775399a2bda73d5f8c6cb46657df6a7d0beb933f97a83b38cf17585a0c56
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
 server:
-  # Flashlight v0.11.0
-  image: ghcr.io/anaregdesign/flashlight@sha256:0af05b25dc85a955f25fa3ef9bd946d88cdb811e6225d6c238e2e3c869d0fec0
+  # Flashlight v0.12.0
+  image: ghcr.io/anaregdesign/flashlight@sha256:146933be9014af6debfa5d5a7a5a4df3f11d7dca9464a8c5a49aefe7013d71f8
   replicas: 1
   # Replace the test identities with the URI SANs issued by your private CA.
   documentClientURIs: [spiffe://flashlight.test/document]
@@ -20,8 +34,8 @@ server:
       memory: 512Mi
 
 store:
-  # Hitch v0.16.0
-  image: ghcr.io/anaregdesign/hitch-store@sha256:d3cb3b51d1c17b857cdba26c062d15dbbcd80b4121ca3661240a10cedfb24306
+  # Hitch v0.17.0
+  image: ghcr.io/anaregdesign/hitch-store@sha256:9af1616d5a366f1915c548eb8eab54d7c9136f3f5b8c13456670278eee96f87b
   # An empty value uses the cluster default StorageClass.
   storageClass: ""
   size: 20Gi

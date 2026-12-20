@@ -16,12 +16,27 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- join "," $seeds -}}
 {{- end }}
 
+{{- define "flashlight.gatewayHost" -}}
+{{- printf "%s-gateway.%s.svc.%s" .Release.Name .Release.Namespace .Values.clusterDomain -}}
+{{- end }}
+
+{{- define "flashlight.identity" -}}
+{{- ternary "client" "coordinator" (eq .Values.hitch.mode "gateway") -}}
+{{- end }}
+
 {{- define "flashlight.hitchEnv" -}}
+- name: FLASHLIGHT_HITCH_MODE
+  value: {{ .Values.hitch.mode | quote }}
+{{- if eq .Values.hitch.mode "gateway" }}
+- name: FLASHLIGHT_HITCH_ENDPOINT
+  value: {{ printf "https://%s:8443" (include "flashlight.gatewayHost" .) | quote }}
+{{- else }}
 - name: FLASHLIGHT_HITCH_SEEDS
   value: {{ include "flashlight.seeds" . | quote }}
-- {name: FLASHLIGHT_HITCH_CERT_FILE, value: /tls/coordinator/cert.pem}
-- {name: FLASHLIGHT_HITCH_KEY_FILE, value: /tls/coordinator/key.pem}
-- {name: FLASHLIGHT_HITCH_CA_FILE, value: /tls/coordinator/ca.pem}
+{{- end }}
+- {name: FLASHLIGHT_HITCH_CERT_FILE, value: /tls/hitch/cert.pem}
+- {name: FLASHLIGHT_HITCH_KEY_FILE, value: /tls/hitch/key.pem}
+- {name: FLASHLIGHT_HITCH_CA_FILE, value: /tls/hitch/ca.pem}
 {{- end }}
 
 {{- define "flashlight.podSecurity" -}}

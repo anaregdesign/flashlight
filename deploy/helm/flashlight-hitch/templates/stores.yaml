@@ -32,6 +32,10 @@ spec:
     matchLabels:
       {{- include "flashlight.labels" . | nindent 6 }}
       app.kubernetes.io/component: store
+{{- $grants := list }}
+{{- range .Values.databases }}
+{{- $grants = append $grants (printf "coordinator/%s=%s" $.Values.hitch.principal .name) }}
+{{- end }}
 {{- range $id := list 1 2 3 }}
 {{- $name := printf "%s-store-%d" $.Release.Name $id }}
 ---
@@ -87,6 +91,8 @@ spec:
                 secretKeyRef:
                   name: {{ $.Release.Name }}-cluster
                   key: incarnation
+            - name: HITCH_STORE_KEYSPACE_GRANTS
+              value: {{ join "," $grants | quote }}
             - name: HITCH_STORE_SEEDS
               value: {{ include "flashlight.seeds" $ | quote }}
             - {name: HITCH_TLS_CERT_FILE, value: /tls/store/cert.pem}

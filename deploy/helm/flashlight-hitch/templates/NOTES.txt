@@ -5,4 +5,9 @@ Use a Document client certificate trusted by the server and authorized by its UR
 Check {{ $db.name }} with kubectl -n {{ $.Release.Namespace }} logs job/{{ $.Release.Name }}-init-{{ $i }} -c initialize
 {{ end }}
 {{ end }}
+Hitch route: {{ .Values.hitch.mode }}
+{{- if eq .Values.hitch.mode "gateway" }}
+Verify that the cluster enforces the Gateway egress policy.
+Preserve {{ .Release.Name }}-gateway-signing during TLS rotation and on reinstall.
+{{- end }}
 Uninstall retains Store PVCs. Preserve the cluster incarnation and TLS Secrets with the data.
