@@ -338,36 +338,35 @@ func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 	}
 }
 
-func TestApplyRejectsLegacyUnconditionalWrites(t *testing.T) {
+// A reserved field must never substitute for batch, even on a valid
+// database. Reject the request before touching a document.
+func TestApplyRejectsReservedBatchField(t *testing.T) {
 	store := newTestStore(t)
 	client := testClient(store)
 	key := &pb.DocumentKey{Collection: "items", Id: "new"}
 
 	t.Run("binary", func(t *testing.T) {
-		legacyOperation, err := proto.Marshal(&pb.Operation{
-			Key:    key,
-			Change: &pb.Operation_Put{Put: &pb.Put{Body: &pb.MapValue{}}},
-		})
+		encoded, err := proto.Marshal(putIfAbsent(key, "{}"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		legacyRequest := &pb.ApplyRequest{Database: "test"}
-		legacyRequest.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacyOperation))
-		_, err = client.Apply(t.Context(), connect.NewRequest(legacyRequest))
+		request := &pb.ApplyRequest{Database: "test"}
+		request.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), encoded))
+		_, err = client.Apply(t.Context(), connect.NewRequest(request))
 		requireCode(t, err, connect.CodeInvalidArgument)
 		_, err = client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 		requireCode(t, err, connect.CodeNotFound)
 	})
 	t.Run("ProtoJSON", func(t *testing.T) {
 		_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", store)})
-		body := `{"operations":[{"key":{"collection":"items","id":"new"},"put":{"body":{}}}]}`
+		body := `{"database":"test","operations":[{"key":{"collection":"items","id":"new"},"put":{"body":{}},"currentDocument":{"exists":false}}]}`
 		request := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Connect-Protocol-Version", "1")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"invalid_argument"`) {
-			t.Fatalf("legacy Apply returned HTTP %d: %s", response.Code, response.Body)
+			t.Fatalf("Apply returned HTTP %d: %s", response.Code, response.Body)
 		}
 		_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
 		requireCode(t, err, connect.CodeNotFound)

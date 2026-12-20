@@ -128,6 +128,8 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 		{"FLASHLIGHT_HITCH_SEEDS", "1=http://one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,1=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://one:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://ONE:8443,3=https://three:8443"},
+		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://name:secret@one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_OPERATION_TIMEOUT", "0s"},
 		{"FLASHLIGHT_TLS_CLIENT_CA_FILE", ""},
@@ -213,6 +215,14 @@ func TestGatewayCommandSettings(t *testing.T) {
 	env[operatorKey.name] = "ops.key"
 	admin, err := LoadManagement(lookup(env))
 	check("manage", admin.Database, err)
+	env[hitchCert.name] = "client.pem"
+	env[hitchKey.name] = "client.key"
+	if _, err := LoadManagement(lookup(env)); err == nil {
+		t.Fatal("accepted data and operator credentials together for management")
+	}
+	if _, err := LoadServer(lookup(env)); err == nil {
+		t.Fatal("accepted operator credentials on the data server")
+	}
 	if admin.Database.CertificateFile != "ops.pem" || admin.Database.KeyFile != "ops.key" {
 		t.Fatal("wrong admin credentials")
 	}
@@ -236,7 +246,7 @@ func TestHitchConnectionRejectsAmbiguity(t *testing.T) {
 	delete(env, hitchSeeds.name)
 	delete(env, hitchEndpoint.name)
 	check(env, hitchEndpoint.name)
-	for _, invalid := range []string{"", "http://gateway", "https://user:secret@host", "https://:8443", "https://gateway:", "https://gateway:0", "https://gateway:65536", "https://gateway/path", "https://gateway?key=secret", "https://gateway#secret"} {
+	for _, invalid := range []string{"", "http://gateway", "https://user:secret@host", "https://:8443", "https://gateway:", "https://gateway:0", "https://gateway,other", "https://::1:443", "https://gateway:65536", "https://gateway/path", "https://gateway?key=secret", "https://gateway#secret"} {
 		env[hitchEndpoint.name] = invalid
 		check(env, hitchEndpoint.name)
 	}

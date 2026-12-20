@@ -124,21 +124,28 @@ func (env *environment) connection(cert, key variable[string]) Database {
 	switch settings.Mode {
 	case Direct:
 		settings.Seeds = read(env, hitchSeeds)
-		env.reject(hitchEndpoint.name, Direct)
+		env.reject(hitchEndpoint.name, "Direct mode")
 	case Gateway:
 		settings.Endpoint = read(env, hitchEndpoint)
-		env.reject(hitchSeeds.name, Gateway)
+		env.reject(hitchSeeds.name, "Gateway mode")
 	}
 	settings.CAFile = read(env, hitchCA)
 	settings.CertificateFile = read(env, cert)
 	settings.KeyFile = read(env, key)
+	if cert.name == operatorCert.name {
+		env.reject(hitchCert.name, "a management process")
+		env.reject(hitchKey.name, "a management process")
+	} else {
+		env.reject(operatorCert.name, "a data client")
+		env.reject(operatorKey.name, "a data client")
+	}
 	settings.OperationTimeout = read(env, hitchTimeout)
 	return settings
 }
 
-func (env *environment) reject(name string, mode HitchMode) {
+func (env *environment) reject(name, scope string) {
 	if _, set := env.lookup(name); set && env.err == nil {
-		env.err = fmt.Errorf("%s must be unset in %s mode", name, mode)
+		env.err = fmt.Errorf("%s must be unset in %s", name, scope)
 	}
 }
 
