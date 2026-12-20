@@ -13,8 +13,8 @@ hitch:
   principal: flashlight
 
 gateway:
-  # Hitch v0.17.0
-  image: ghcr.io/anaregdesign/hitch-gateway@sha256:f52a775399a2bda73d5f8c6cb46657df6a7d0beb933f97a83b38cf17585a0c56
+  # Hitch v0.18.0
+  image: ghcr.io/anaregdesign/hitch-gateway@sha256:5f132b07ec50942e43c7e5ebea2f7c796763c1231cf46754486a1a3ec7c72c9e
   replicas: 2
   resources:
     requests:
@@ -22,8 +22,8 @@ gateway:
       memory: 256Mi
 
 server:
-  # Flashlight v0.12.0
-  image: ghcr.io/anaregdesign/flashlight@sha256:146933be9014af6debfa5d5a7a5a4df3f11d7dca9464a8c5a49aefe7013d71f8
+  # Flashlight v0.13.1
+  image: ghcr.io/anaregdesign/flashlight@sha256:2b3a64a7487e7608ffb35a1d145b3557c63592f671881a4c1e5218edd706f08b
   replicas: 1
   # Replace the test identities with the URI SANs issued by your private CA.
   documentClientURIs: [spiffe://flashlight.test/document]
@@ -34,8 +34,8 @@ server:
       memory: 512Mi
 
 store:
-  # Hitch v0.17.0
-  image: ghcr.io/anaregdesign/hitch-store@sha256:9af1616d5a366f1915c548eb8eab54d7c9136f3f5b8c13456670278eee96f87b
+  # Hitch v0.18.0
+  image: ghcr.io/anaregdesign/hitch-store@sha256:b5c7e28621b8474c07fc6a3b83eb7316965931d77d5fef7037c778eb178956f8
   # An empty value uses the cluster default StorageClass.
   storageClass: ""
   size: 20Gi
