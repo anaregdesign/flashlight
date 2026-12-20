@@ -41,6 +41,18 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 `Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. Set `current_document` on an operation to check existence or the current update time. `Check` requires a precondition and leaves the checked document unchanged. The Server submits at most one Hitch transaction per attempt. It rejects a batch that exceeds the [transaction budget](docs/database-design.md#storage-engine-boundary) without partially applying it. A successful batch containing one or more Puts returns their shared `update_time`.
 
+## Node.js and Bun SDK
+
+The [TypeScript SDK](sdk-js) provides an ES module with type declarations for Node.js 22+ and Bun. Use `flashlight-sdk@0.1.0` with Flashlight Server `v0.13.0`.
+
+```sh
+npm install --save-exact flashlight-sdk@0.1.0
+# or
+bun add --exact flashlight-sdk@0.1.0
+```
+
+Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdk-js/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
+
 ## Go SDK
 
 Install the [Go SDK](sdk) in your application module.
@@ -115,7 +127,7 @@ The SDK converts JSON to typed values and uses binary Protobuf by default. Reads
 
 ## Changes and asynchronous indexes
 
-`WatchChanges` opens a server stream. Use `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The SDK reconnects from the Group's durable position after transient disconnects. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
+`WatchChanges` opens a server stream. Use Go's `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The Go SDK reconnects from the Group's durable position after transient disconnects. In [Node.js and Bun](sdk-js/README.md#consume-changes), explicitly acknowledge deliveries and reopen interrupted streams. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
 
 Enroll collections at initialization. The fixture uses a protected Hitch Topic that retains each event until every Group acknowledges it. A stalled consumer can eventually block new publications. Indexes remain synchronous by default. Use `flashlight-project` for asynchronous indexes. Their Query calls require `AllowEventual: true`. Count and asynchronous Query can both lag primary writes.
 
@@ -195,7 +207,7 @@ The SDK and Server depend independently on `pb`. The Server uses its generated C
 
 ## Development
 
-Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` with their schema changes. [Go release history](https://go.dev/doc/devel/release)
+Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` and `sdk-js/src/gen/` with their schema changes. [Go release history](https://go.dev/doc/devel/release) · [TypeScript development and package tests](sdk-js/README.md#develop-from-a-checkout)
 
 ```sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
