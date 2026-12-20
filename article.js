@@ -4,7 +4,7 @@ const labels = {en:"English",ja:"日本語",es:"Español",ko:"한국어","zh-Han
 const ids = ["flashlight","hitch","tarp","parity","pubsub","architecture"];
 const sources = [
   "flashlight/blob/main/docs/query.md",
-  "hitch/blob/v0.16.0/docs/specification.md#storage-and-routing",
+  "hitch/blob/v0.17.0/docs/specification.md#storage-and-routing",
   "tarp/blob/v0.26.0/README.md",
   "tarp/blob/v0.26.0/docs/format.md#sealed-data-parity",
   "flashlight/blob/main/docs/changes.md#consume-changes"

@@ -3,7 +3,7 @@ window.lessons.push(
     "id": "mvcc",
     "layer": 1,
     "term": "MVCC",
-    "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/snapshot.md",
+    "source": "https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/snapshot.md",
     "copy": {
       "ja": [
         "MVCC とは？",
@@ -47,7 +47,7 @@ window.lessons.push(
     "id": "transaction",
     "layer": 1,
     "term": "1PC · 2PC",
-    "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/atomic-commit.md",
+    "source": "https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/atomic-commit.md",
     "copy": {
       "ja": [
         "1PC と 2PC の違いは？",
@@ -91,7 +91,7 @@ window.lessons.push(
     "id": "journal",
     "layer": 1,
     "term": "WAL · Raft Journal",
-    "source": "https://github.com/anaregdesign/hitch/blob/v0.16.0/docs/design/journal.md#reopen-and-checkpoint",
+    "source": "https://github.com/anaregdesign/hitch/blob/v0.17.0/docs/design/journal.md#reopen-and-checkpoint",
     "copy": {
       "ja": [
         "WAL と Raft Journal による復旧",
