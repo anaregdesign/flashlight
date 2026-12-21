@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/management"
@@ -16,8 +17,8 @@ import (
 const (
 	listenerCommands = "Server, project, manage, rebuild"
 	productPrefix    = "FLASHLIGHT_"
-	hitchCommands    = "Server, init, project, manage, rebuild"
-	dataCommands     = "Server, init, project, rebuild"
+	hitchCommands    = "Server, hosting, init, project, manage, rebuild"
+	dataCommands     = "Server, hosting, init, project, rebuild"
 )
 
 // Every setting read by a Flashlight command is declared here. The command
@@ -26,7 +27,7 @@ var (
 	// Database selection and Hitch connection.
 	databaseNames = declare(variable[[]string]{
 		name: "FLASHLIGHT_DATABASES", meaning: "Distinct initialized databases served by this endpoint",
-		scope: "Server", rule: required, parse: parseDatabases,
+		scope: "Server, hosting", rule: required, parse: parseDatabases,
 		format: "nonempty JSON array of Keyspace names", example: `["blog","sns"]`,
 	})
 	hitchKeyspace = declare(variable[string]{
@@ -108,27 +109,27 @@ var (
 	})
 	tlsClientCAFile = declare(variable[string]{
 		name: "FLASHLIGHT_TLS_CLIENT_CA_FILE", meaning: "Client CA bundle for enabled listeners",
-		scope: listenerCommands, rule: required, parse: nonempty,
+		scope: listenerCommands + ", hosting", rule: required, parse: nonempty,
 		format: "PEM file path", example: "/tls/clients.pem",
 	})
 	tlsDocumentURIs = declare(variable[[]string]{
 		name: "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS", meaning: "Nonempty grant list of exact Document client URI SANs",
-		scope: "Server", rule: required, parse: jsonArray[string],
+		scope: "Server, hosting", rule: required, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/api"]`,
 	})
 	tlsMetricsURIs = declare(variable[[]string]{
 		name: "FLASHLIGHT_TLS_METRICS_CLIENT_URIS", meaning: "Metrics client URI SANs for enabled listeners, deny all if omitted",
-		scope: listenerCommands, rule: optional, parse: jsonArray[string],
+		scope: listenerCommands + ", hosting", rule: optional, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/metrics"]`,
 	})
 	tlsProbeURIs = declare(variable[[]string]{
 		name: "FLASHLIGHT_TLS_PROBE_CLIENT_URIS", meaning: "Exact certificate URI SANs authorized only for health probes",
-		scope: "Server", rule: optional, parse: jsonArray[string],
+		scope: "Server, hosting", rule: optional, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/probe"]`,
 	})
 	changeGroups = declare(variable[[]httpserver.ChangeBinding]{
 		name: "FLASHLIGHT_TLS_CHANGE_GROUPS", meaning: "Change Group assignments for verified Document client URI SANs",
-		scope: "Server", rule: optional, parse: jsonArray[httpserver.ChangeBinding],
+		scope: "Server, hosting", rule: optional, parse: jsonArray[httpserver.ChangeBinding],
 		format: "JSON array of bindings", example: `[{"uri":"spiffe://apps/api","group":"billing"}]`,
 	})
 
@@ -145,7 +146,7 @@ var (
 	})
 	writeTimeout = declare(variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_WRITE_TIMEOUT", meaning: "Time to write a unary response or each streaming write and flush",
-		scope: "Server", rule: optional, parse: duration, fallback: ptr(30 * time.Second),
+		scope: "Server, hosting", rule: optional, parse: duration, fallback: ptr(direct.DefaultWriteTimeout),
 		format: "positive Go duration", example: "20s",
 	})
 	idleTimeout = declare(variable[time.Duration]{
@@ -155,7 +156,7 @@ var (
 	})
 	requestTimeout = declare(variable[time.Duration]{
 		name: "FLASHLIGHT_HTTP_REQUEST_TIMEOUT", meaning: "Deadline for each admitted unary Document request",
-		scope: "Server", rule: optional, parse: duration, fallback: ptr(20 * time.Second),
+		scope: "Server, hosting", rule: optional, parse: duration, fallback: ptr(direct.DefaultRequestTimeout),
 		format: "positive Go duration", example: "5s",
 	})
 	shutdownTimeout = declare(variable[time.Duration]{
@@ -165,7 +166,7 @@ var (
 	})
 	maxInFlight = declare(variable[int]{
 		name: "FLASHLIGHT_HTTP_MAX_IN_FLIGHT", meaning: "Concurrency limit for each of the separate unary and watch pools",
-		scope: "Server", rule: optional, parse: count(math.MaxInt), fallback: ptr(32),
+		scope: "Server, hosting", rule: optional, parse: count(math.MaxInt), fallback: ptr(direct.DefaultMaxInFlight),
 		format: "positive decimal integer", example: "16",
 	})
 	maxHeaderBytes = declare(variable[int]{
@@ -236,7 +237,7 @@ var (
 	})
 	outputFile = declare(variable[string]{
 		name: "FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE", meaning: "Destination for Server Apply p95 samples",
-		scope: "Server", rule: optional, parse: absoluteFile,
+		scope: "Server, hosting", rule: optional, parse: absoluteFile,
 		format: "absolute file path", example: "/run/flashlight/apply.json",
 	})
 	parallel = declare(variable[int]{

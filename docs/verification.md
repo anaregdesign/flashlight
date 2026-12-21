@@ -49,3 +49,31 @@ lists the checks for storage behavior. Follow [the model](../formal/Flashlight.l
 for the claims and their executable cases. See [operations](operations.md)
 for deployment checks and [the client release guide](service-client-release.md)
 for compatibility checks.
+
+### Hosting evidence
+
+[Issue #141](https://github.com/anaregdesign/flashlight/issues/141) starts at
+`e77bab7`. Reproduce each row at the checkout reported by `git rev-parse HEAD`.
+[Hosting.lean](../formal/Hosting.lean) models classified inputs and a bounded
+service. [The signature and trace runner](../scripts/verify-hosting.lean)
+checks types and produces the [Go cases](../server/cmd/flashlight/testdata/hosting.tsv).
+The project audit checks theorem dependencies and model coverage.
+[The operations gate](../scripts/check-operations.sh) fails for a missing
+or skipped contract test. Run the module and live checks above for both
+Hitch routes. CI records the tested commit and the result of each command.
+
+| Contract | Proven in Hosting | Tested in Go | Assumed | Unverified by this model |
+| --- | --- | --- | --- | --- |
+| FL-HOST-01 | `settings` characterizes presence and slot acceptance. | `TestHostingConfiguration` compares 16 pairs. `TestCommandExamples` exercises both routes. | Raw input classification matches CFG. | All possible environment strings. |
+| FL-HOST-02 | `access` requires product trust, one valid identity and an exact grant. | `TestHostingTrust` checks 8 real mTLS cases with two CAs, rejected writes and protected scrapes. | The TLS stack validates verified chains. | Certificate implementation and operator policy. |
+| FL-HOST-03 | `unary_available`, `watch_available` and `safe_trace` bound independent pools after each step. | `TestDocumentAdmissionRejectsBeforeDecoding`, `TestWatchSaturationLeavesUnaryACKAvailableAndDrainCancels` and `TestExternalHost` check rejection and ACK progress. | Slot acquisition and drain are serialized. | Scheduler fairness and throughput. |
+| FL-HOST-04 | `drain_blocks` and `finish_watch` cover refusal and slot release. | `TestSlowWatchWriterHasPerWriteDeadlineAndReleasesSlot` and `TestWatchFlushDeadline` advance a test clock. | The writer honors deadlines. | Network delivery time. |
+| FL-HOST-05 | `rejected` preserves the state and `finish_watch` records one completion. | `TestMetricContract`, `TestApplyFeedback` and `TestHostingTrace` check samples and 13 ordered steps. | Modeled admitted calls reach dispatch. | Production scrape timing. |
+| FL-HOST-06 | `cleanup` and `recovered` cover safe storage release and repeated close. | `TestServeClosesStorageOnBindFailure`, `TestHostingTrust` and the external consumer check failure cleanup, repeated close and redelivery. | Hitch retains unacknowledged changes. | Arbitrary crash schedules. |
+
+The disposable [external consumer](../scripts/hosting/consumer_test.go)
+is built with `GOWORK=off` and explicit local sources in a temporary module.
+It uses all eight RPCs and compares the same data, error codes and scrape
+families with a standalone Server. This is pre-release evidence. After
+publication, test the tags in a fresh module with `GOWORK=off` and no
+`replace`. Record that result in the release checks separately.

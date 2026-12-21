@@ -233,3 +233,38 @@ func parseTLSAuthorities(data []byte) (tlsAuthorities, error) {
 func canSignCertificates(certificate *x509.Certificate) bool {
 	return certificate.IsCA && (certificate.KeyUsage == 0 || certificate.KeyUsage&x509.KeyUsageCertSign != 0)
 }
+
+// ProductTrust restricts a shared listener's verified chains to roots in the
+// Flashlight bundle. The TLS handshake has already checked signatures, client
+// usage and validity. Match the DER of a trust anchor, never a subject name.
+func ProductTrust(path string) (func(*tls.ConnectionState) bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read client CA bundle: %w", err)
+	}
+	roots, err := parseTLSAuthorities(data)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if !slices.ContainsFunc(roots, func(c *x509.Certificate) bool { return !now.Before(c.NotBefore) && !now.After(c.NotAfter) }) {
+		return nil, errors.New("client CA bundle has no currently valid CA certificate")
+	}
+	return func(s *tls.ConnectionState) bool {
+		if s == nil || s.Version < tls.VersionTLS13 || len(s.VerifiedChains) == 0 || len(s.VerifiedChains[0]) == 0 {
+			return false
+		}
+		leaf := s.VerifiedChains[0][0]
+		for _, chain := range s.VerifiedChains {
+			if len(chain) < 2 || chain[0] != leaf {
+				continue
+			}
+			for _, root := range roots {
+				if root.Equal(chain[len(chain)-1]) {
+					return true
+				}
+			}
+		}
+		return false
+	}, nil
+}

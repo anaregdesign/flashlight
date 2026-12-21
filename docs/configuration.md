@@ -14,7 +14,7 @@ Rename `FLASHLIGHT_DATABASE` to `FLASHLIGHT_HITCH_KEYSPACE` for single-database 
 
 ## Environment variables
 
-The [environment contract](environment.md) defines presence, default and route selection rules. The [schema](../server/internal/config/schema.go) lists every setting. Server means `flashlight`. Other scopes use the suffix of the command name, such as `init` for `flashlight-init`. Variables outside the command's scope are ignored except where explicitly forbidden. An empty value is present and invalid. Sensitive file settings take paths to mounted files. Keep key material out of the environment. The Server always has a listener. For project, manage and rebuild, the inbound TLS settings apply only when `FLASHLIGHT_METRICS_LISTEN_ADDR` is set.
+The [environment contract](environment.md) defines presence, default and route selection rules. The [schema](../server/internal/config/schema.go) lists every setting. Server means `flashlight`. The `hosting` scope is the input to [hosting.Load](../server/hosting). It rejects listener address, serving certificate and key, read, header read, idle and shutdown timeouts and maximum header bytes, even if set to an empty value. Other scopes use the suffix of the command name, such as `init` for `flashlight-init`. Variables outside the command's scope are ignored except where explicitly forbidden. An empty value is present and invalid. Sensitive file settings take paths to mounted files. Keep key material out of the environment. The Server always has a listener. For project, manage and rebuild, the inbound TLS settings apply only when `FLASHLIGHT_METRICS_LISTEN_ADDR` is set.
 
 <!-- schema:start -->
 
@@ -22,34 +22,34 @@ The [environment contract](environment.md) defines presence, default and route s
 
 | Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `FLASHLIGHT_DATABASES` | Distinct initialized databases served by this endpoint | Server | required | nonempty JSON array of Keyspace names | — | `["blog","sns"]` | false |
+| `FLASHLIGHT_DATABASES` | Distinct initialized databases served by this endpoint | Server, hosting | required | nonempty JSON array of Keyspace names | — | `["blog","sns"]` | false |
 | `FLASHLIGHT_HITCH_KEYSPACE` | Dedicated Hitch Keyspace for one database | init, project, manage, rebuild | required | canonical Keyspace name | — | `blog` | false |
-| `FLASHLIGHT_HITCH_MODE` | Hitch connection mode | Server, init, project, manage, rebuild | required | direct or gateway | — | `direct` | false |
-| `FLASHLIGHT_HITCH_SEEDS` | Three distinct Hitch Catalog voter IDs and origins | Server, init, project, manage, rebuild | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
-| `FLASHLIGHT_HITCH_ENDPOINT` | Hitch Gateway origin | Server, init, project, manage, rebuild | required in Gateway, forbidden in Direct | HTTPS origin | — | `https://gateway:8443` | false |
-| `FLASHLIGHT_HITCH_CA_FILE` | CA bundle for the selected Hitch servers | Server, init, project, manage, rebuild | required | PEM file path | — | `/hitch/ca.pem` | false |
-| `FLASHLIGHT_HITCH_CERT_FILE` | Hitch data client certificate chain, forbidden for manage | Server, init, project, rebuild | required | PEM file path | — | `/hitch/client.pem` | false |
-| `FLASHLIGHT_HITCH_KEY_FILE` | Hitch data client private key, forbidden for manage | Server, init, project, rebuild | required | PEM file path | — | `/hitch/client.key` | true |
+| `FLASHLIGHT_HITCH_MODE` | Hitch connection mode | Server, hosting, init, project, manage, rebuild | required | direct or gateway | — | `direct` | false |
+| `FLASHLIGHT_HITCH_SEEDS` | Three distinct Hitch Catalog voter IDs and origins | Server, hosting, init, project, manage, rebuild | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
+| `FLASHLIGHT_HITCH_ENDPOINT` | Hitch Gateway origin | Server, hosting, init, project, manage, rebuild | required in Gateway, forbidden in Direct | HTTPS origin | — | `https://gateway:8443` | false |
+| `FLASHLIGHT_HITCH_CA_FILE` | CA bundle for the selected Hitch servers | Server, hosting, init, project, manage, rebuild | required | PEM file path | — | `/hitch/ca.pem` | false |
+| `FLASHLIGHT_HITCH_CERT_FILE` | Hitch data client certificate chain, forbidden for manage | Server, hosting, init, project, rebuild | required | PEM file path | — | `/hitch/client.pem` | false |
+| `FLASHLIGHT_HITCH_KEY_FILE` | Hitch data client private key, forbidden for manage | Server, hosting, init, project, rebuild | required | PEM file path | — | `/hitch/client.key` | true |
 | `FLASHLIGHT_HITCH_OPERATOR_CERT_FILE` | Hitch operator certificate chain, forbidden for data clients | manage | required | PEM file path | — | `/hitch/operator.pem` | false |
 | `FLASHLIGHT_HITCH_OPERATOR_KEY_FILE` | Hitch operator private key, forbidden for data clients | manage | required | PEM file path | — | `/hitch/operator.key` | true |
-| `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | Deadline for each Hitch operation or subscription opening attempt | Server, init, project, manage, rebuild | optional | positive Go duration | `10s` | `5s` | false |
+| `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | Deadline for each Hitch operation or subscription opening attempt | Server, hosting, init, project, manage, rebuild | optional | positive Go duration | `10s` | `5s` | false |
 | `FLASHLIGHT_INDEXES` | Secondary index definitions installed at Keyspace initialization | init | optional | JSON array of index definitions | — | `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]` | false |
 | `FLASHLIGHT_CHANGES` | Immutable change feed for selected collections | init, manage | required for manage, optional for init | JSON object | — | `{"topic":"events","partitions":4,"collections":["orders"]}` | false |
 | `FLASHLIGHT_LISTEN_ADDR` | HTTPS listener address with mandatory mTLS | Server | optional | host:port (1–65535) | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
 | `FLASHLIGHT_TLS_CERT_FILE` | Server certificate chain for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/server.pem` | false |
 | `FLASHLIGHT_TLS_KEY_FILE` | Server private key for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/server.key` | true |
-| `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Client CA bundle for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/clients.pem` | false |
-| `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | Nonempty grant list of exact Document client URI SANs | Server | required | JSON array of URIs | — | `["spiffe://apps/api"]` | false |
-| `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | Metrics client URI SANs for enabled listeners, deny all if omitted | Server, project, manage, rebuild | optional | JSON array of URIs | — | `["spiffe://apps/metrics"]` | false |
-| `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | Exact certificate URI SANs authorized only for health probes | Server | optional | JSON array of URIs | — | `["spiffe://apps/probe"]` | false |
-| `FLASHLIGHT_TLS_CHANGE_GROUPS` | Change Group assignments for verified Document client URI SANs | Server | optional | JSON array of bindings | — | `[{"uri":"spiffe://apps/api","group":"billing"}]` | false |
+| `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Client CA bundle for enabled listeners | Server, project, manage, rebuild, hosting | required | PEM file path | — | `/tls/clients.pem` | false |
+| `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | Nonempty grant list of exact Document client URI SANs | Server, hosting | required | JSON array of URIs | — | `["spiffe://apps/api"]` | false |
+| `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | Metrics client URI SANs for enabled listeners, deny all if omitted | Server, project, manage, rebuild, hosting | optional | JSON array of URIs | — | `["spiffe://apps/metrics"]` | false |
+| `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | Exact certificate URI SANs authorized only for health probes | Server, hosting | optional | JSON array of URIs | — | `["spiffe://apps/probe"]` | false |
+| `FLASHLIGHT_TLS_CHANGE_GROUPS` | Change Group assignments for verified Document client URI SANs | Server, hosting | optional | JSON array of bindings | — | `[{"uri":"spiffe://apps/api","group":"billing"}]` | false |
 | `FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT` | Time to read headers, capped by the read timeout | Server | optional | positive Go duration | `5s` | `750ms` | false |
 | `FLASHLIGHT_HTTP_READ_TIMEOUT` | Time to read an HTTP request including the body | Server | optional | positive Go duration | `15s` | `10s` | false |
-| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | Time to write a unary response or each streaming write and flush | Server | optional | positive Go duration | `30s` | `20s` | false |
+| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | Time to write a unary response or each streaming write and flush | Server, hosting | optional | positive Go duration | `30s` | `20s` | false |
 | `FLASHLIGHT_HTTP_IDLE_TIMEOUT` | Idle keep-alive timeout | Server | optional | positive Go duration | `1m0s` | `30s` | false |
-| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | Deadline for each admitted unary Document request | Server | optional | positive Go duration | `20s` | `5s` | false |
+| `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | Deadline for each admitted unary Document request | Server, hosting | optional | positive Go duration | `20s` | `5s` | false |
 | `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | Grace period for admitted requests during drain | Server | optional | positive Go duration | `10s` | `15s` | false |
-| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | Concurrency limit for each of the separate unary and watch pools | Server | optional | positive decimal integer | `32` | `16` | false |
+| `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | Concurrency limit for each of the separate unary and watch pools | Server, hosting | optional | positive decimal integer | `32` | `16` | false |
 | `FLASHLIGHT_HTTP_MAX_HEADER_BYTES` | Request line and header limit in bytes | Server | optional | decimal integer 1–2147483647 | `1048576` | `8192` | false |
 | `FLASHLIGHT_PROBE_URL` | Readiness endpoint | probe | required | HTTPS URL ending in /readyz | — | `https://server:8080/readyz` | false |
 | `FLASHLIGHT_PROBE_CA_FILE` | CA bundle for verifying the Server certificate | probe | required | PEM file path | — | `/probe/ca.pem` | false |
@@ -62,7 +62,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_PROJECTION_SELECTOR` | Pod label selector for continuous reconciliation | manage | roster or selector for assignment | Kubernetes label selector | — | `app=projector` | false |
 | `FLASHLIGHT_SUBSCRIPTIONS` | External Groups to create once | manage | nonempty without assignment | JSON array of subscription policies | — | `[{"group":"billing","principal":"reader","retention":"replay","start":"earliest"}]` | false |
 | `FLASHLIGHT_METRICS_LISTEN_ADDR` | Private background mTLS metrics listener | project, manage, rebuild | optional | numeric loopback IP and nonzero port | — | `127.0.0.1:9101` | false |
-| `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE` | Destination for Server Apply p95 samples | Server | optional | absolute file path | — | `/run/flashlight/apply.json` | false |
+| `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE` | Destination for Server Apply p95 samples | Server, hosting | optional | absolute file path | — | `/run/flashlight/apply.json` | false |
 | `FLASHLIGHT_PROJECTION_CONCURRENCY` | Maximum simultaneous reconciliation attempts | project, rebuild | optional | decimal integer 1–4 | `4` | `2` | false |
 | `FLASHLIGHT_PROJECTION_BATCH_KEYS` | Maximum distinct keys per reconciliation attempt | project, rebuild | optional | decimal integer 1–16 | `16` | `8` | false |
 | `FLASHLIGHT_PROJECTION_WORK_MIB` | Encoded work budget in MiB, at least 4 plus batch keys | project, rebuild | optional | decimal integer up to 80 | `80` | `24` | false |

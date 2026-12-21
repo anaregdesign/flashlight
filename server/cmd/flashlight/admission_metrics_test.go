@@ -18,30 +18,27 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
-	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
 // Hold a real stream open while a second watch competes for the same slot.
 // Unary calls still have an independent pool.
 type metricProbe struct {
-	pbconnect.UnimplementedDocumentServiceHandler
+	connect.UnaryInterceptorFunc
 	release chan struct{}
 }
 
-func (p *metricProbe) WatchChanges(ctx context.Context, _ *connect.Request[pb.WatchChangesRequest], stream *connect.ServerStream[pb.WatchChangesResponse]) error {
-	if err := stream.Send(&pb.WatchChangesResponse{}); err != nil {
-		return err
+func (p *metricProbe) WrapStreamingHandler(connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, stream connect.StreamingHandlerConn) error {
+		if err := stream.Send(&pb.WatchChangesResponse{}); err != nil {
+			return err
+		}
+		select {
+		case <-p.release:
+			return context.Canceled
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	select {
-	case <-p.release:
-		return context.Canceled
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (p *metricProbe) Get(context.Context, *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error) {
-	return nil, context.DeadlineExceeded
 }
 
 func TestMetricContract(t *testing.T) {
@@ -51,20 +48,31 @@ func TestMetricContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.HTTP.MaxMessageBytes = direct.MaxMessageBytes
+
 	server, err := httpserver.New(settings.HTTP)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	m := metrics.New()
-	probe := &metricProbe{release: make(chan struct{})}
+	spaces, closeStore, err := testOpener(t, func() {})(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeStore()
+	auth := server.Access()
+	runtime, err := direct.Open(t.Context(), direct.Config{Databases: spaces, Callers: auth.Callers(), Limits: direct.Limits{MaxInFlight: settings.HTTP.MaxInFlight}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	probe := &metricProbe{release: make(chan struct{}), UnaryInterceptorFunc: func(connect.UnaryFunc) connect.UnaryFunc {
+		return func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+			return nil, context.DeadlineExceeded
+		}
+	}}
 	release := sync.OnceFunc(func() { close(probe.release) })
-	path, handler := pbconnect.NewDocumentServiceHandler(probe, connect.WithInterceptors(m.Interceptor()))
-	mux := server.Handler(httpserver.Routes{
-		DocumentPath: path, DocumentHandler: m.ObserveDocumentHTTP(handler),
-		MetricsHandler: m.Handler(), ObservePool: m.ObserveAdmissionPool,
-	})
+	path, handler := runtime.Handler(httpserver.Caller, probe)
+	mux := server.Handler(httpserver.Routes{DocumentPath: path, DocumentHandler: auth.ProtectDocument(handler), MetricsHandler: auth.ProtectMetrics(runtime.Metrics())})
 	scrape := func(want ...string) {
 		t.Helper()
 		res := httptest.NewRecorder()

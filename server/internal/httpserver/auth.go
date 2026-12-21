@@ -20,33 +20,34 @@ type ChangeBinding struct {
 
 type callerKey struct{}
 
-// Caller returns the identity established by protectDocument.
+// Caller returns the identity established by ProtectDocument.
 func Caller(ctx context.Context) string {
 	id, _ := ctx.Value(callerKey{}).(string)
 	return id
 }
 
 // Callers lists the authorized document principals and optional change Groups.
-func (s *Server) Callers() map[string]string {
-	callers := make(map[string]string, len(s.auth.document))
-	for id := range s.auth.document {
-		callers[id] = s.auth.groups[id]
+func (a *Access) Callers() map[string]string {
+	callers := make(map[string]string, len(a.document))
+	for id := range a.document {
+		callers[id] = a.groups[id]
 	}
 	return callers
 }
 
-type clientAuth struct {
+type Access struct {
+	trusted  func(*tls.ConnectionState) bool
 	groups   map[string]string
 	document map[string]struct{}
 	metrics  map[string]struct{}
 	probe    map[string]struct{}
 }
 
-func loadClientAuth(config Config) (*clientAuth, error) {
-	if config.TLSCertFile == "" || config.TLSKeyFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
-		return nil, errors.New("mTLS requires server TLS, a client CA bundle, and at least one document client URI")
+func NewAccess(config Config) (*Access, error) {
+	if config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
+		return nil, errors.New("mTLS requires a client CA bundle, and at least one document client URI")
 	}
-	auth := &clientAuth{}
+	auth := &Access{}
 	seen := make(map[string]struct{})
 	for _, role := range []struct {
 		name string
@@ -109,9 +110,9 @@ func clientIdentity(state *tls.ConnectionState) string {
 	return leaf.URIs[0].String()
 }
 
-func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
+func (a *Access) ProtectDocument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		uri := clientIdentity(r.TLS)
+		uri := a.identity(r.TLS)
 		if uri == "" {
 			denyRPCClient(w, r, connect.CodeUnauthenticated, http.StatusUnauthorized)
 			return
@@ -135,17 +136,32 @@ func denyRPCClient(w http.ResponseWriter, r *http.Request, code connect.Code, st
 	http.Error(w, http.StatusText(status), status)
 }
 
-func (a *clientAuth) protectMetrics(next http.Handler) http.Handler {
-	return protectClientRoute(next, a.metrics)
+func (a *Access) ProtectMetrics(next http.Handler) http.Handler {
+	return a.protectRoute(next, a.metrics)
 }
 
-func (a *clientAuth) protectHealth(next http.Handler) http.Handler {
-	return protectClientRoute(next, a.document, a.metrics, a.probe)
+func (a *Access) protectHealth(next http.Handler) http.Handler {
+	return a.protectRoute(next, a.document, a.metrics, a.probe)
 }
 
-func protectClientRoute(next http.Handler, roles ...map[string]struct{}) http.Handler {
+func (a Access) Restrict(trust func(*tls.ConnectionState) bool) *Access {
+	a.trusted = trust
+	return &a
+}
+func (a *Access) identity(state *tls.ConnectionState) string {
+	if a.trusted != nil && !a.trusted(state) {
+		return ""
+	}
+	return clientIdentity(state)
+}
+
+func Unavailable(w http.ResponseWriter, r *http.Request) {
+	denyRPCClient(w, r, connect.CodeUnavailable, http.StatusServiceUnavailable)
+}
+
+func (a *Access) protectRoute(next http.Handler, roles ...map[string]struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity := clientIdentity(r.TLS)
+		identity := a.identity(r.TLS)
 		if identity != "" {
 			for _, role := range roles {
 				if _, ok := role[identity]; ok {

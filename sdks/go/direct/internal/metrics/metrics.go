@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -24,6 +25,8 @@ var latencyBuckets = []float64{
 var pageDocumentsBuckets = []float64{0, 1, 5, 10, 25, 50, 100}
 
 type Metrics struct {
+	Observer       hitchstore.Observer
+	publisher      sync.WaitGroup
 	registry       *prometheus.Registry
 	requests       *prometheus.CounterVec
 	duration       *prometheus.HistogramVec
@@ -96,8 +99,7 @@ func New() *Metrics {
 	m.query = newQueryMetrics(m.registry)
 	m.transport = newTransportMetrics(m.registry)
 	m.registry.MustRegister(
-		collectors.NewGoCollector(),
-		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+
 		m.requests, m.duration, m.inFlight, m.applyBatch, m.listSize, m.querySize,
 		m.commitDuration, m.commitOutcomes, m.hitchReady, m.admission,
 	)
@@ -117,8 +119,8 @@ func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
 }
 
-func (m *Metrics) Interceptor() connect.Interceptor {
-	return m
+func (m *Metrics) IncludeProcess() {
+	m.registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 }
 
 func (m *Metrics) observeCall(method string) func(error) {
@@ -225,11 +227,17 @@ func (m *Metrics) ObserveAdmissionPool(pool string, capacity int, occupied func(
 }
 
 func (m *Metrics) ObserveHitchCommit(duration time.Duration, outcome string) {
+	if m.Observer != nil {
+		m.Observer.ObserveHitchCommit(duration, outcome)
+	}
 	m.commitDuration.Observe(duration.Seconds())
 	m.commitOutcomes.WithLabelValues(outcome).Inc()
 }
 
 func (m *Metrics) ObserveHitchReady(name string, ready bool) {
+	if m.Observer != nil {
+		m.Observer.ObserveHitchReady(name, ready)
+	}
 	m.healthMu.Lock()
 	defer m.healthMu.Unlock()
 	if m.unavailable == nil {

@@ -17,6 +17,8 @@ import (
 
 const samplePeriod = 5 * time.Second
 
+func (m *Metrics) Wait() { m.publisher.Wait() }
+
 // PublishApplyLatency is optional and must be called once before serving.
 // The publisher owns a dedicated path in a trusted local directory. It logs
 // write failures and leaves the previous sample to expire in the reader.
@@ -31,7 +33,7 @@ func (m *Metrics) PublishApplyLatency(ctx context.Context, path string) error {
 		return fmt.Errorf("check Apply latency output: %w", err)
 	}
 	m.applyLatency = new(applyWindow)
-	go m.applyLatency.publish(ctx, path)
+	m.publisher.Go(func() { m.applyLatency.publish(ctx, path) })
 	return nil
 }
 

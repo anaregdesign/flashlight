@@ -19,7 +19,7 @@ Shared by [Flashlight #133](https://github.com/anaregdesign/flashlight/issues/13
 | GT11 | trace | An ordered sequence of calls and observations for one identifier. | GO-05 |
 | GT12 | presence | A document or a saved Whistle publication decision exists for the identifier. | GO-05 |
 | GT13 | route | A choice of execution path between the Client and the product. | GO-01 |
-| GT14 | trusted host | Code authorized to supply configuration and bind identities for Direct use. | GO-02 |
+| GT14 | trusted host | Code authorized to supply configuration and bind identities for Direct use. | GO-02, GO-03, GO-04 |
 | GT15 | Hitch | The shared storage service reached by the product through the public Hitch SDK. | GO-01, GO-04 |
 | GT16 | module | A separately versioned Go dependency with its own `go.mod`. | GO-01, GO-06 |
 | GT17 | caller | The identity bound to a Client. | GO-02, GO-05 |
@@ -41,11 +41,11 @@ For the same state, grant and inputs, retain product validation, limits, results
 
 ## GO-03 Mount the service
 
-`Runtime.Handler` returns a service path and an `http.Handler`. The Handler serves the existing Protobuf methods over ConnectRPC and delegates to the same implementation used by Direct. The Server manages the listener, transport identity, admission, metrics, health checks and shutdown. Mounting the Handler alone exposes no metrics or health checks. Existing Remote and Node callers retain their service paths.
+`Runtime.Handler` returns a service path and an `http.Handler`. The Handler serves the existing Protobuf methods over ConnectRPC and delegates to the same implementation used by Direct. The Direct Handler manages admission and metrics. The Server or trusted host manages the listener, transport identity, health checks and shutdown. Mounting the Handler alone exposes no metrics or health checks. Existing Remote and Node callers retain their service paths.
 
 ## GO-04 Own the lifecycle
 
-Opening a Runtime and creating a Client start no listener or product worker. The host starts each required worker explicitly, cancels its context on shutdown and waits for it to stop. Stop admitting calls and drain work before releasing resources. Call `Runtime.Close` and close any borrowed Hitch connection at its owner. Follow the product instructions for initialization and recovery.
+Opening a Runtime and creating a Client start no listener or product worker. The host starts each required worker explicitly, cancels its context on shutdown and waits for it to stop. The trusted host starts shutdown with a drain. Stop admitting calls and drain work before releasing resources. Call `Runtime.Close` and close any borrowed Hitch connection at its owner. Follow the product instructions for initialization and recovery.
 
 ## GO-05 Check behavior
 

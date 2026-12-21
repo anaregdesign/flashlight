@@ -1,3 +1,4 @@
+import Hosting
 import Lean
 import Authentication
 import ServiceOperations
@@ -37,7 +38,10 @@ run_cmd do
   for m in models do
     unless imported.contains m do
       throwError "Unverified model source {m}"
-  for required in #[`Flashlight.nextTime_valid_and_fresh, `Flashlight.never_retry_unknown,
+  for required in #[`Hosting.access, `Hosting.settings, `Hosting.safe_trace, `Hosting.preserved,
+      `Hosting.unary_available, `Hosting.watch_available, `Hosting.rejected, `Hosting.finish_watch,
+      `Hosting.drain_blocks, `Hosting.cleanup, `Hosting.recovered,
+      `Flashlight.nextTime_valid_and_fresh, `Flashlight.never_retry_unknown,
       `Flashlight.Projection.Operations.decision_exact, `Flashlight.Projection.Operations.reply_retry_iff,
       `Flashlight.Projection.Operations.malformed_reply_stops, `Flashlight.Watch.valid_key_lengths,
       `Flashlight.Watch.credit_exact, `Flashlight.Watch.checked_offer, `Flashlight.Watch.safe_trace,

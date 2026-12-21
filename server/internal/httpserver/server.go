@@ -30,7 +30,6 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	MaxInFlight       int
 	MaxHeaderBytes    int
-	MaxMessageBytes   int64
 }
 
 // Routes supplies the application's existing handlers and storage health signal.
@@ -39,13 +38,13 @@ type Routes struct {
 	DocumentHandler http.Handler
 	MetricsHandler  http.Handler
 	Ready           func(context.Context) bool
-	ObservePool     PoolObserver
+	Drain           func()
 }
 
 // Server serves one instance of the Flashlight HTTP endpoint.
 type Server struct {
 	config   Config
-	auth     *clientAuth
+	auth     *Access
 	tlsFiles *tlsFiles
 	draining atomic.Bool
 }
@@ -65,10 +64,7 @@ func New(config Config) (*Server, error) {
 	if config.MaxHeaderBytes <= 0 || config.MaxHeaderBytes > math.MaxInt32 {
 		return nil, errors.New("invalid HTTP header size limit")
 	}
-	if config.MaxMessageBytes <= 0 || config.MaxMessageBytes > math.MaxInt64-httpFramingAllowance {
-		return nil, errors.New("invalid RPC message size limit")
-	}
-	auth, err := loadClientAuth(config)
+	auth, err := NewAccess(config)
 	if err != nil {
 		return nil, err
 	}
@@ -79,17 +75,14 @@ func New(config Config) (*Server, error) {
 	return &Server{config: config, auth: auth, tlsFiles: files}, nil
 }
 
+func (s *Server) Access() *Access { return s.auth }
+
 // Handler registers the application routes with the server's transport policy.
 func (s *Server) Handler(routes Routes) http.Handler {
-	return s.handler(context.Background(), routes)
-}
-
-func (s *Server) handler(lifetime context.Context, routes Routes) http.Handler {
 	mux := http.NewServeMux()
-	document := limitRPCRequests(lifetime, routes.DocumentHandler, routes.ObservePool, s.config, &s.draining)
-	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
+	mux.Handle(routes.DocumentPath, routes.DocumentHandler)
 	if routes.MetricsHandler != nil {
-		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))
+		mux.Handle("GET /metrics", routes.MetricsHandler)
 	}
 	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Ready, &s.draining)))
 	mux.Handle("GET /livez", s.auth.protectHealth(http.HandlerFunc(liveness)))
@@ -106,7 +99,7 @@ func liveness(response http.ResponseWriter, request *http.Request) {
 func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes) error {
 	server := &http.Server{
 		Addr:              s.config.Address,
-		Handler:           s.handler(ctx, routes),
+		Handler:           s.Handler(routes),
 		ReadHeaderTimeout: min(s.config.ReadHeaderTimeout, s.config.ReadTimeout),
 		ReadTimeout:       s.config.ReadTimeout,
 		WriteTimeout:      s.config.WriteTimeout,
@@ -119,10 +112,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 	go s.tlsFiles.watch(watchContext)
 	return runHTTP(ctx, server, func() error {
 		return server.ServeTLS(listener, "", "")
-	}, &s.draining, s.config.ShutdownTimeout)
+	}, &s.draining, s.config.ShutdownTimeout, routes.Drain)
 }
 
-func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, shutdownTimeout time.Duration) error {
+func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, shutdownTimeout time.Duration, drain func()) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- start() }()
 	select {
@@ -131,6 +124,9 @@ func runHTTP(ctx context.Context, server *http.Server, start func() error, drain
 	case <-ctx.Done():
 	}
 	draining.Store(true)
+	if drain != nil {
+		drain()
+	}
 	shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	shutdownErr := server.Shutdown(shutdown)

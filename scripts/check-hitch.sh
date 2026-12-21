@@ -207,3 +207,24 @@ fixture_flashlight --rm --entrypoint /embed \
     --mount "type=bind,source=$fixture_dir/embed,target=/embed,readonly" \
     --env FLASHLIGHT_DIRECT_FIXTURE=disposable "$fixture_image" -test.v -test.run '^TestLiveDirect$'
 go test -mod=readonly -count=1 -run '^TestLiveReadDirectWrite$' -v ./server/integration
+
+# The test binary imports public packages only and hosts the API on loopback.
+# Remove the image's standalone listener defaults from its environment.
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" scripts/build-host-consumer.sh "$fixture_dir/consumer"
+chmod 755 "$fixture_dir/consumer"
+unset FLASHLIGHT_LISTEN_ADDR FLASHLIGHT_HTTP_READ_TIMEOUT FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT
+unset FLASHLIGHT_HTTP_IDLE_TIMEOUT FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT FLASHLIGHT_HTTP_MAX_HEADER_BYTES
+fixture_flashlight --rm --entrypoint /consumer \
+    --mount "type=bind,source=$fixture_dir/consumer,target=/consumer,readonly" \
+    --mount "type=bind,source=$fixture_dir/application,target=/tls,readonly" \
+    --mount "type=bind,source=$fixture_dir/document,target=/app,readonly" \
+    --mount "type=bind,source=$fixture_dir/prometheus,target=/monitor,readonly" \
+    --env FLASHLIGHT_LISTEN_ADDR --env FLASHLIGHT_HTTP_READ_TIMEOUT --env FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT \
+    --env FLASHLIGHT_HTTP_IDLE_TIMEOUT --env FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT --env FLASHLIGHT_HTTP_MAX_HEADER_BYTES \
+    --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT=1 \
+    --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem --env "FLASHLIGHT_TLS_CHANGE_GROUPS=$groups_json" \
+    --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
+    --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \
+    --env "FIXTURE_PEER=https://$fixture_name-server:8080" "$fixture_image" -test.v -test.run '^TestExternalHost$' \
+    | tee "$fixture_dir/consumer.log"
+grep -q '^--- PASS: TestExternalHost ' "$fixture_dir/consumer.log"

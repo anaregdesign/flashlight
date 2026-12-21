@@ -30,7 +30,7 @@ func TestClientURIGrants(t *testing.T) {
 func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
 	const client = "spiffe://apps/billing"
 	const metrics = "spiffe://apps/metrics"
-	if _, err := loadClientAuth(Config{ChangeGroups: []ChangeBinding{{URI: client, Group: "billing"}}}); err == nil {
+	if _, err := NewAccess(Config{ChangeGroups: []ChangeBinding{{URI: client, Group: "billing"}}}); err == nil {
 		t.Fatal("accepted a change group without mTLS")
 	}
 	for name, bindings := range map[string][]ChangeBinding{
@@ -43,7 +43,7 @@ func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
 		"ambiguous URI":    {{URI: client, Group: "billing"}, {URI: client, Group: "audit"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := loadClientAuth(Config{
+			_, err := NewAccess(Config{
 				TLSCertFile: "server.pem", TLSKeyFile: "key.pem", ClientCAFile: "ca.pem",
 				DocumentClientURIs: []string{client}, MetricsClientURIs: []string{metrics},
 				ChangeGroups: bindings,
@@ -58,7 +58,7 @@ func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
 func TestChangeGroupComesOnlyFromVerifiedDocumentLeaf(t *testing.T) {
 	const bound = "spiffe://apps/billing"
 	const unbound = "spiffe://apps/reader"
-	auth, err := loadClientAuth(Config{
+	auth, err := NewAccess(Config{
 		TLSCertFile: "server.pem", TLSKeyFile: "key.pem", ClientCAFile: "ca.pem",
 		DocumentClientURIs: []string{bound, unbound},
 		ChangeGroups:       []ChangeBinding{{URI: bound, Group: "billing"}},
@@ -94,8 +94,8 @@ func TestChangeGroupComesOnlyFromVerifiedDocumentLeaf(t *testing.T) {
 			}
 			req.Header.Set("X-Flashlight-Change-Group", "forged")
 			var got string
-			h := auth.protectDocument(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got = (&Server{auth: auth}).Callers()[Caller(r.Context())]
+			h := auth.ProtectDocument(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = auth.Callers()[Caller(r.Context())]
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			rec := httptest.NewRecorder()
