@@ -6,10 +6,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
-	"github.com/anaregdesign/flashlight/server/internal/operations"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 

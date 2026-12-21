@@ -2,7 +2,9 @@
 
 Flashlight is a document database for server applications. One endpoint serves multiple databases over ConnectRPC. Each database groups collections in a dedicated Hitch Keyspace. All authorized Document clients can access all registered databases.
 
-Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. Choose [Direct or Gateway](docs/hitch.md) with `FLASHLIGHT_HITCH_MODE` when launching Flashlight. Direct reaches the Store cluster. Gateway needs one HTTPS endpoint. Hitch Stores own the database files. Flashlight Servers need no local data volume.
+Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. For the storage connection choose [Hitch Direct or Gateway](docs/hitch.md) with `FLASHLIGHT_HITCH_MODE` when launching Flashlight. Hitch Direct reaches the Store cluster. Gateway needs one HTTPS endpoint. Hitch Stores own the database files. Flashlight Servers need no local data volume.
+
+Go applications can use [Remote](sdks/go/) over ConnectRPC or [Direct](sdks/go/direct/) inside a trusted process. Both routes use the same Client API. This choice is independent of the Hitch connection.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
 
@@ -43,7 +45,7 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 ## Node.js and Bun SDK
 
-The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.13.3`.
+The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.14.0`.
 
 ```sh
 npm install --save-exact flashlight-sdk@0.1.1
@@ -58,7 +60,7 @@ Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL 
 Install the [Go SDK](sdks/go) in your application module. When upgrading, update the import path to end in `/sdks/go` and run `go mod tidy`. The package name remains `sdk`.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.12.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
 ```
 
 Import `github.com/anaregdesign/flashlight/sdks/go` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
@@ -184,14 +186,15 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 | Component | Version | Used by |
 | --- | --- | --- |
-| Flashlight Go SDK | [`sdks/go/v0.12.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.12.0) | Go applications |
-| Flashlight Server | [`server/v0.13.3`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.3) | `ghcr.io/anaregdesign/flashlight:v0.13.3` |
+| Flashlight Go SDK | [`sdks/go/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.14.0) | Go applications |
+| Flashlight Direct Go SDK | [`sdks/go/direct/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.14.0) | Trusted Go hosts and Flashlight Server |
+| Flashlight Server | [`server/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.14.0) | `ghcr.io/anaregdesign/flashlight:v0.14.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
-| Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Flashlight Server |
+| Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
 | Hitch Store and Gateway | [`v0.19.0`](https://github.com/anaregdesign/hitch/releases/tag/v0.19.0) | Flashlight storage cluster and optional Gateway endpoint |
 
-Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdks/go/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
+Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in the dependent modules. Publish the common SDK, Direct module and Server in that order. Use `scripts/check-modules.sh --tidy` to refresh prepublication checksums after source changes. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
@@ -201,9 +204,10 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
 | [`sdks/go/`](sdks/go) | Go client for typed reads and queries, JSON writes and patches, atomic batches, optimistic transactions, change consumption and materialized counts. |
-| [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Hitch SDK storage adapter. |
+| [`sdks/go/direct/`](sdks/go/direct) | Embedded document logic, ConnectRPC Handler, projections and Hitch adapter. |
+| [`server/`](server) | Standalone commands, listener, identity, transport admission and operational configuration. |
 
-The SDK and Server depend independently on `pb`. The Server uses its generated ConnectRPC bindings and typed document messages for RPCs and persistence. Applications using only the SDK see `pb` as an indirect dependency. The root workspace includes all three modules for local development.
+The [Go SDK contract](sdks/go/contract.md) covers both routes. Remote applications import the common module without a Hitch dependency. The root workspace includes all four modules for local development.
 
 ## Development
 
@@ -211,8 +215,8 @@ Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 
 
 ```sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
-go test -race ./pb/... ./sdks/go/... ./server/...
-go build ./pb/... ./sdks/go/... ./server/...
+go test -race ./pb/... ./sdks/go/... ./sdks/go/direct/... ./server/...
+go build ./pb/... ./sdks/go/... ./sdks/go/direct/... ./server/...
 (cd formal && lake build)
 ```
 
@@ -226,7 +230,7 @@ The [database specification](docs/database-design.md) defines the API, persisten
 
 ## License
 
-Flashlight and its `pb`, `sdks/go` and `server` modules are licensed under the [MIT License](LICENSE).
+Flashlight and its `pb`, `sdks/go`, `sdks/go/direct` and `server` modules are licensed under the [MIT License](LICENSE).
 
 ## Repository language
 

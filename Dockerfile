@@ -6,7 +6,7 @@ RUN apk add --no-cache git
 WORKDIR /src
 COPY go.work ./
 COPY pb/ ./pb/
-COPY sdks/go/go.mod sdks/go/go.sum ./sdks/go/
+COPY sdks/go/ ./sdks/go/
 COPY server/ ./server/
 WORKDIR /src/server
 

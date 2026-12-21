@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 )
 
 func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
@@ -79,7 +79,7 @@ func TestChangeGroupComesOnlyFromVerifiedDocumentLeaf(t *testing.T) {
 			req.Header.Set("X-Flashlight-Change-Group", "forged")
 			var got string
 			h := auth.protectDocument(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got = ChangeGroup(r.Context())
+				got = (&Server{auth: auth}).Callers()[Caller(r.Context())]
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			rec := httptest.NewRecorder()

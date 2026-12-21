@@ -8,7 +8,7 @@ import (
 	"net/url"
 
 	"connectrpc.com/connect"
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 )
 
 type ChangeBinding struct {
@@ -16,12 +16,26 @@ type ChangeBinding struct {
 	Group string `json:"group"`
 }
 
-type groupKey struct{}
+type callerKey struct{}
 
-// ChangeGroup is supplied only by the verified client-certificate boundary.
-func ChangeGroup(ctx context.Context) string {
-	group, _ := ctx.Value(groupKey{}).(string)
-	return group
+const publicCaller = "anonymous"
+
+// Caller returns the identity established by protectDocument.
+func Caller(ctx context.Context) string {
+	id, _ := ctx.Value(callerKey{}).(string)
+	return id
+}
+
+// Callers lists the authorized document principals and optional change Groups.
+func (s *Server) Callers() map[string]string {
+	if s.auth == nil {
+		return map[string]string{publicCaller: ""}
+	}
+	callers := make(map[string]string, len(s.auth.document))
+	for id := range s.auth.document {
+		callers[id] = s.auth.groups[id]
+	}
+	return callers
 }
 
 type clientAuth struct {
@@ -85,18 +99,16 @@ func parseClientURIs(values []string) (map[string]struct{}, error) {
 }
 
 func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
-	if a == nil {
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if uri := allowedClientIdentity(r, a.document); uri != "" {
-			if group := a.groups[uri]; group != "" {
-				r = r.WithContext(context.WithValue(r.Context(), groupKey{}, group))
+		uri := publicCaller
+		if a != nil {
+			uri = allowedClientIdentity(r, a.document)
+			if uri == "" {
+				denyRPCClient(w, r, "client identity is not authorized for the Document API")
+				return
 			}
-			next.ServeHTTP(w, r)
-			return
 		}
-		denyRPCClient(w, r, "client identity is not authorized for the Document API")
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, uri)))
 	})
 }
 

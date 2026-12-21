@@ -13,8 +13,8 @@
 
 - Keep `server/cmd/` focused on environment configuration, explicit dependency assembly, resource ownership, output, and process signals and exits. The `flashlight` binary always serves. Keep initialization and authenticated readiness checks in their dedicated commands.
 - Define environment settings with typed readers in `server/internal/config`. Launch the commands without arguments. Keep the configuration reference and Docker defaults aligned with the schema.
-- Put HTTP authentication, admission, probes, and graceful drain in `server/internal/httpserver`. Keep Document Protobuf conversion and RPC transport rules in `server/internal/connectapi`.
-- Keep document behavior in `server/internal/document` and Keyspace initialization and persistence in `server/internal/hitchstore`.
+- Put HTTP authentication, admission, probes, and graceful drain in `server/internal/httpserver`. Keep Document Protobuf conversion and RPC transport rules in `sdks/go/direct/internal/connectapi`.
+- Keep document behavior in `sdks/go/direct/document` and Keyspace initialization and persistence in `sdks/go/direct/hitchstore`.
 
 ## Hitch storage boundary
 

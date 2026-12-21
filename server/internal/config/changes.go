@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 )
 

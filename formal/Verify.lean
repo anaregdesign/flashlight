@@ -1,5 +1,6 @@
 import Lean
 import Assignment
+import ClientParity
 import Flashlight
 import Governor
 import Operations

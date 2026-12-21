@@ -119,8 +119,8 @@ against the actual Hitch entry, key, value and wire limits before dispatch.
 The [Lean model](../formal/Projection.lean) uses a distinct finite set of
 document keys and a row identity comprising index plus complete typed tuple.
 Its exact arithmetic abstracts over the checked unsigned representation.
-The [worker](../server/internal/hitchstore/projection.go) and
-[regression tests](../server/internal/hitchstore/projection_test.go)
+The [worker](../sdks/go/direct/hitchstore/projection.go) and
+[regression tests](../sdks/go/direct/hitchstore/projection_test.go)
 implement and exercise these obligations.
 
 | Lean result | Go boundary | Regression test |

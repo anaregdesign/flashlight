@@ -15,7 +15,7 @@ import (
 )
 
 // Subscription selects one change partition in the group assigned to the
-// client certificate. Use a unique Consumer name per worker. Set RequireOrigin
+// authenticated caller. Use a unique Consumer name per worker. Set RequireOrigin
 // only when creating the group to require complete history from offset zero.
 // On resume, leave it false to use the group's durable position.
 type Subscription struct {
@@ -55,7 +55,7 @@ type ChangeStream struct {
 	stop       context.CancelFunc
 	c          *Database
 	sub        Subscription
-	wire       *connect.ServerStreamForClient[pb.WatchChangesResponse]
+	wire       FrameStream
 	disconnect context.CancelFunc
 }
 
@@ -130,7 +130,7 @@ func (s *ChangeStream) Receive() (Delivery, error) {
 		if s.ctx.Err() != nil {
 			return Delivery{}, s.ctx.Err()
 		}
-		if !retryChangeStream(err) {
+		if !s.retryChangeStream(err) {
 			_ = s.Close()
 			return Delivery{}, err
 		}
@@ -146,12 +146,12 @@ func (s *ChangeStream) Receive() (Delivery, error) {
 // UNAVAILABLE signals a transient interruption such as a draining Server.
 // Other explicit RPC statuses are terminal. A transport can report a reset
 // partway through a frame as a local CANCELED or wrap the socket error.
-func retryChangeStream(err error) bool {
+func (s *ChangeStream) retryChangeStream(err error) bool {
 	code := connect.CodeOf(err)
 	if code == connect.CodeUnavailable {
 		return true
 	}
-	if connect.IsWireError(err) {
+	if s.c.documents.ServiceError(err) {
 		return false
 	}
 	if code == connect.CodeCanceled || code == connect.CodeDeadlineExceeded ||

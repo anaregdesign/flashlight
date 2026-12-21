@@ -2,7 +2,7 @@ package metrics
 
 import (
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/prometheus/client_golang/prometheus"
 )
 

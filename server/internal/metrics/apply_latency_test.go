@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/governor"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 )
 
 func TestApplyFeedback(t *testing.T) {

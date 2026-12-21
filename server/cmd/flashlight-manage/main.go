@@ -4,10 +4,10 @@ import (
 	"context"
 	"os"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct/management"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/management"
-	"github.com/anaregdesign/flashlight/server/internal/operations"
 )
 
 func main() {
@@ -21,6 +21,6 @@ func main() {
 			return err
 		}
 		defer admin.Close()
-		return management.Manage(ctx, settings, admin, m)
+		return management.Manage(ctx, settings.Config, admin, m)
 	})
 }
