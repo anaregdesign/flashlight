@@ -6,7 +6,7 @@ Install the SDK in your application's Go module and pull the Server image for th
 
 ```sh
 go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
-image=ghcr.io/anaregdesign/flashlight:v0.15.0
+image=ghcr.io/anaregdesign/flashlight:v0.16.0
 docker pull "$image"
 ```
 
@@ -57,7 +57,7 @@ docker run --rm --entrypoint /usr/local/bin/flashlight-init \
   "$image"
 ```
 
-Place the server certificate, server key, and client CA bundle in `./tls`. The server certificate must cover `localhost` for the example endpoint. Issue a Document certificate for the service URI, private to the application. Give container UID `65532` read access to the mounted files. Use the [mTLS HTTP client](mutual-tls.md#go-sdk) for `https://localhost:8080`.
+Place the server certificate, server key, and client CA bundle in `./tls`. The server certificate must cover `localhost` for the example endpoint. Issue a Document certificate with the service URI as its only URI SAN. Keep the private key with the application. Give container UID `65532` read access to the mounted files. Use the [mTLS HTTP client](mutual-tls.md#go-sdk) for `https://localhost:8080`.
 
 ```sh
 docker run -d --name flashlight \

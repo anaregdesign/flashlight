@@ -19,7 +19,11 @@ func lookup(values map[string]string) Lookup {
 
 func databaseEnv() map[string]string {
 	return map[string]string{
-		"FLASHLIGHT_HITCH_KEYSPACE": "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
+		"FLASHLIGHT_TLS_CERT_FILE":            "/tls/server.pem",
+		"FLASHLIGHT_TLS_KEY_FILE":             "/tls/server.key",
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       "/tls/ca.pem",
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["spiffe://apps/app"]`,
+		"FLASHLIGHT_HITCH_KEYSPACE":           "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
 		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
@@ -45,6 +49,8 @@ func TestLoadServerDefaults(t *testing.T) {
 	want := Server{
 		Databases: []string{"flashlight"}, Database: testDatabase(10 * time.Second),
 		HTTP: httpserver.Config{
+			TLSCertFile: "/tls/server.pem", TLSKeyFile: "/tls/server.key",
+			ClientCAFile: "/tls/ca.pem", DocumentClientURIs: []string{"spiffe://apps/app"},
 			Address: "127.0.0.1:8080", ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
 			RequestTimeout: 20 * time.Second, ShutdownTimeout: 10 * time.Second,

@@ -11,6 +11,22 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 )
 
+func TestClientURIGrants(t *testing.T) {
+	const valid = "spiffe://apps/billing"
+	if grants, err := parseClientURIs([]string{valid}); err != nil || len(grants) != 1 {
+		t.Fatalf("valid grant returned %v, %v", grants, err)
+	}
+	for _, grant := range []string{
+		"", "relative", "urn:billing", "spiffe://:443/billing", "spiffe://user@apps/billing",
+		"spiffe://apps/*", "spiffe://apps/%2A", "spiffe://*.apps/billing", valid + "?",
+		valid + "?id=1", valid + "#fragment", valid + "%zz", valid + " ",
+	} {
+		if _, err := parseClientURIs([]string{valid, grant}); err == nil {
+			t.Errorf("accepted invalid grant %q", grant)
+		}
+	}
+}
+
 func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
 	const client = "spiffe://apps/billing"
 	const metrics = "spiffe://apps/metrics"
@@ -28,7 +44,7 @@ func TestChangeGroupRejectsInvalidBindings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadClientAuth(Config{
-				TLSCertFile: "server.pem", ClientCAFile: "ca.pem",
+				TLSCertFile: "server.pem", TLSKeyFile: "key.pem", ClientCAFile: "ca.pem",
 				DocumentClientURIs: []string{client}, MetricsClientURIs: []string{metrics},
 				ChangeGroups: bindings,
 			})
@@ -43,7 +59,7 @@ func TestChangeGroupComesOnlyFromVerifiedDocumentLeaf(t *testing.T) {
 	const bound = "spiffe://apps/billing"
 	const unbound = "spiffe://apps/reader"
 	auth, err := loadClientAuth(Config{
-		TLSCertFile: "server.pem", ClientCAFile: "ca.pem",
+		TLSCertFile: "server.pem", TLSKeyFile: "key.pem", ClientCAFile: "ca.pem",
 		DocumentClientURIs: []string{bound, unbound},
 		ChangeGroups:       []ChangeBinding{{URI: bound, Group: "billing"}},
 	})
@@ -67,7 +83,7 @@ func TestChangeGroupComesOnlyFromVerifiedDocumentLeaf(t *testing.T) {
 		{"bound", bound, true, http.StatusNoContent, "billing"},
 		{"document access only", unbound, true, http.StatusNoContent, ""},
 		{"unknown identity", "spiffe://apps/unknown", true, http.StatusForbidden, ""},
-		{"unverified identity", bound, false, http.StatusForbidden, ""},
+		{"unverified identity", bound, false, http.StatusUnauthorized, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "https://flashlight.test/", nil)

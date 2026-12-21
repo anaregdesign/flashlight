@@ -48,8 +48,8 @@ registered databases. Each background process uses one database.
 
 ## Monitoring scope
 
-Enable the optional loopback Prometheus listener on the background command
-and scrape through a trusted local agent. Managed workers and the manager
+Enable the [loopback Prometheus listener](configuration.md#background-metrics) on the background command
+and authenticate the local scraper with its own metrics certificate over mTLS. Managed workers and the manager
 reuse assignment observations. A static worker with metrics enabled also
 samples its own partition periodically. An external consumer belongs to its
 own operator. Never label by database contents, Group, worker UID, token or

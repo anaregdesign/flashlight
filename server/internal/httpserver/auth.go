@@ -2,10 +2,12 @@ package httpserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
@@ -18,8 +20,6 @@ type ChangeBinding struct {
 
 type callerKey struct{}
 
-const publicCaller = "anonymous"
-
 // Caller returns the identity established by protectDocument.
 func Caller(ctx context.Context) string {
 	id, _ := ctx.Value(callerKey{}).(string)
@@ -28,9 +28,6 @@ func Caller(ctx context.Context) string {
 
 // Callers lists the authorized document principals and optional change Groups.
 func (s *Server) Callers() map[string]string {
-	if s.auth == nil {
-		return map[string]string{publicCaller: ""}
-	}
 	callers := make(map[string]string, len(s.auth.document))
 	for id := range s.auth.document {
 		callers[id] = s.auth.groups[id]
@@ -46,11 +43,7 @@ type clientAuth struct {
 }
 
 func loadClientAuth(config Config) (*clientAuth, error) {
-	if config.ClientCAFile == "" && len(config.DocumentClientURIs) == 0 && len(config.MetricsClientURIs) == 0 &&
-		len(config.ProbeClientURIs) == 0 && len(config.ChangeGroups) == 0 {
-		return nil, nil
-	}
-	if config.TLSCertFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
+	if config.TLSCertFile == "" || config.TLSKeyFile == "" || config.ClientCAFile == "" || len(config.DocumentClientURIs) == 0 {
 		return nil, errors.New("mTLS requires server TLS, a client CA bundle, and at least one document client URI")
 	}
 	auth := &clientAuth{}
@@ -90,23 +83,42 @@ func parseClientURIs(values []string) (map[string]struct{}, error) {
 	identities := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		uri, err := url.Parse(value)
-		if err != nil || !uri.IsAbs() || uri.String() != value {
-			return nil, errors.New("client identity must be an absolute URI in its certificate form")
+		if err != nil || !validClientURI(uri) || uri.String() != value {
+			return nil, errors.New("client identity must be an absolute URI with a host, without credentials, wildcard, query or fragment")
 		}
 		identities[value] = struct{}{}
 	}
 	return identities, nil
 }
 
+func validClientURI(uri *url.URL) bool {
+	return uri != nil && uri.IsAbs() && uri.Hostname() != "" && uri.User == nil &&
+		!uri.ForceQuery && uri.RawQuery == "" && uri.Fragment == "" && !strings.ContainsAny(uri.Host+uri.Path, "*")
+}
+
+// Only the verified peer leaf identifies a caller. Never select one of several
+// URI SANs based on which grant the current handler requires.
+func clientIdentity(state *tls.ConnectionState) string {
+	if state == nil || len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
+		return ""
+	}
+	leaf := state.VerifiedChains[0][0]
+	if leaf == nil || len(leaf.URIs) != 1 || !validClientURI(leaf.URIs[0]) {
+		return ""
+	}
+	return leaf.URIs[0].String()
+}
+
 func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		uri := publicCaller
-		if a != nil {
-			uri = allowedClientIdentity(r, a.document)
-			if uri == "" {
-				denyRPCClient(w, r, "client identity is not authorized for the Document API")
-				return
-			}
+		uri := clientIdentity(r.TLS)
+		if uri == "" {
+			denyRPCClient(w, r, connect.CodeUnauthenticated, http.StatusUnauthorized)
+			return
+		}
+		if _, ok := a.document[uri]; !ok {
+			denyRPCClient(w, r, connect.CodePermissionDenied, http.StatusForbidden)
+			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, uri)))
 	})
@@ -114,57 +126,39 @@ func (a *clientAuth) protectDocument(next http.Handler) http.Handler {
 
 var clientErrorWriter = connect.NewErrorWriter()
 
-func denyRPCClient(w http.ResponseWriter, r *http.Request, message string) {
+func denyRPCClient(w http.ResponseWriter, r *http.Request, code connect.Code, status int) {
 	closeEarlyHTTP1(w, r)
 	if clientErrorWriter.IsSupported(r) {
-		_ = clientErrorWriter.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New(message)))
+		_ = clientErrorWriter.Write(w, r, connect.NewError(code, errors.New(http.StatusText(status))))
 		return
 	}
-	http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	http.Error(w, http.StatusText(status), status)
 }
 
 func (a *clientAuth) protectMetrics(next http.Handler) http.Handler {
-	if a == nil {
-		return next
-	}
 	return protectClientRoute(next, a.metrics)
 }
 
 func (a *clientAuth) protectHealth(next http.Handler) http.Handler {
-	if a == nil {
-		return next
-	}
 	return protectClientRoute(next, a.document, a.metrics, a.probe)
 }
 
 func protectClientRoute(next http.Handler, roles ...map[string]struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !clientIdentityAllowed(r, roles...) {
-			closeEarlyHTTP1(w, r)
-			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func clientIdentityAllowed(request *http.Request, roles ...map[string]struct{}) bool {
-	return allowedClientIdentity(request, roles...) != ""
-}
-
-func allowedClientIdentity(request *http.Request, roles ...map[string]struct{}) string {
-	if request.TLS == nil || len(request.TLS.VerifiedChains) == 0 || len(request.TLS.VerifiedChains[0]) == 0 {
-		return ""
-	}
-	// A verified chain starts with the peer leaf. Other certificates in the
-	// chain and HTTP headers do not establish a client identity.
-	for _, uri := range request.TLS.VerifiedChains[0][0].URIs {
-		identity := uri.String()
-		for _, role := range roles {
-			if _, ok := role[identity]; ok {
-				return identity
+		identity := clientIdentity(r.TLS)
+		if identity != "" {
+			for _, role := range roles {
+				if _, ok := role[identity]; ok {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 		}
-	}
-	return ""
+		status := http.StatusForbidden
+		if identity == "" {
+			status = http.StatusUnauthorized
+		}
+		closeEarlyHTTP1(w, r)
+		http.Error(w, http.StatusText(status), status)
+	})
 }

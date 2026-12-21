@@ -22,7 +22,7 @@ Use a new output directory outside the checkout for each run. Omit `BENCH_OUTPUT
 | `rolling-retention` | Each successful Apply creates one new event and deletes one expired event atomically. Workers own separate sequences, keeping the live document count steady. |
 | `collection-scan` | Repeated full collection walks, with an independent pagination cursor per worker. |
 
-Run `go run ./sdks/go/cmd/flashlight-bench -help` for workload options. The runner accepts those flags after the scenario, except the connection and setup controls it manages. Workers start their next operation after the previous one completes. Clients finish outstanding operations when the scheduled duration ends.
+Run `go run ./sdks/go/cmd/flashlight-bench -help` for workload options. The runner accepts those flags after the scenario, except the connection and setup controls it manages. When invoking the workload binary yourself, set `-url https://<host>:8080`, `-ca`, `-cert` and `-key`. The listener requires TLS 1.3 and a client certificate whose only URI SAN has the Document role. Use a separate metrics certificate for Prometheus. Workers start their next operation after the previous one completes. Clients finish outstanding operations when the scheduled duration ends.
 
 Use `-query-write-percent=0` for read-only Query measurements. The default allocates 20% of indexed Query actions to updates.
 

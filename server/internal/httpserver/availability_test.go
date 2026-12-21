@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -261,7 +264,8 @@ func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 }
 
 func TestProbeContract(t *testing.T) {
-	server := &Server{config: testAdmissionConfig()}
+	probe := &url.URL{Scheme: "spiffe", Host: "apps", Path: "/probe"}
+	server := &Server{config: testAdmissionConfig(), auth: &clientAuth{probe: map[string]struct{}{probe.String(): {}}}}
 	var ready bool
 	calls := 0
 	routes := Routes{
@@ -295,7 +299,9 @@ func TestProbeContract(t *testing.T) {
 					}
 				}
 				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+				req := httptest.NewRequest(method, path, nil)
+				req.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{{URIs: []*url.URL{probe}}}}}
+				handler.ServeHTTP(w, req)
 				if w.Code != want || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" || calls != wantCalls {
 					t.Fatalf("%s %s (storage=%t, drain=%t): got %d, body %q, cache %q, reads %d. Want %d and %d reads", method, path, ready, tc.drain, w.Code, w.Body, w.Header().Get("Cache-Control"), calls, want, wantCalls)
 				}
@@ -303,14 +309,13 @@ func TestProbeContract(t *testing.T) {
 		}
 	}
 	// Both methods honor the same certificate roles before a readiness check.
-	server.auth = &clientAuth{probe: map[string]struct{}{"spiffe://apps/probe": {}}}
-	handler = server.Handler(routes)
+
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		for _, path := range []string{"/livez", "/readyz"} {
 			before := calls
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(method, path, nil))
-			if w.Code != http.StatusForbidden || calls != before {
+			if w.Code != http.StatusUnauthorized || calls != before {
 				t.Fatalf("unauthorized %s %s returned %d with %d manifest checks", method, path, w.Code, calls-before)
 			}
 		}

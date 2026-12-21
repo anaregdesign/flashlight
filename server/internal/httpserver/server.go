@@ -7,7 +7,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/netip"
 	"sync/atomic"
 	"time"
 )
@@ -53,16 +52,8 @@ type Server struct {
 
 // New validates the listener policy and reads TLS material before serving.
 func New(config Config) (*Server, error) {
-	if (config.TLSCertFile == "") != (config.TLSKeyFile == "") {
-		return nil, errors.New("configure both the TLS certificate and private key")
-	}
-	host, _, err := net.SplitHostPort(config.Address)
-	if err != nil {
+	if _, _, err := net.SplitHostPort(config.Address); err != nil {
 		return nil, err
-	}
-	ip, _ := netip.ParseAddr(host)
-	if config.TLSCertFile == "" && !ip.Unmap().IsLoopback() {
-		return nil, errors.New("a listener outside loopback requires TLS")
 	}
 	if config.ReadHeaderTimeout <= 0 || config.ReadTimeout <= 0 || config.WriteTimeout <= 0 ||
 		config.IdleTimeout <= 0 || config.RequestTimeout <= 0 || config.ShutdownTimeout <= 0 {
@@ -81,14 +72,11 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{config: config, auth: auth}
-	if config.TLSCertFile != "" {
-		server.tlsFiles, err = newTLSFiles(config)
-		if err != nil {
-			return nil, err
-		}
+	files, err := newTLSFiles(config)
+	if err != nil {
+		return nil, err
 	}
-	return server, nil
+	return &Server{config: config, auth: auth, tlsFiles: files}, nil
 }
 
 // Handler registers the application routes with the server's transport policy.
@@ -125,17 +113,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 		IdleTimeout:       s.config.IdleTimeout,
 		MaxHeaderBytes:    s.config.MaxHeaderBytes,
 	}
-	if s.tlsFiles != nil {
-		server.TLSConfig = s.tlsFiles.configForServer(server)
-		watchContext, stopWatch := context.WithCancel(ctx)
-		defer stopWatch()
-		go s.tlsFiles.watch(watchContext)
-	}
+	server.TLSConfig = s.tlsFiles.configForServer(server)
+	watchContext, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go s.tlsFiles.watch(watchContext)
 	return runHTTP(ctx, server, func() error {
-		if s.tlsFiles != nil {
-			return server.ServeTLS(listener, "", "")
-		}
-		return server.Serve(listener)
+		return server.ServeTLS(listener, "", "")
 	}, &s.draining, s.config.ShutdownTimeout)
 }
 

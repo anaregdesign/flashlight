@@ -2,13 +2,19 @@
 
 `flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the database. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
 
+## Upgrade to v0.16.0
+
+1. Issue each client a certificate with exactly one URI SAN. For each listener, mount its server certificate chain, matching private key and client CA bundle. Configure the existing URI allowlists for the roles you need. See the [local mTLS example](mutual-tls.md#local-development).
+2. Move clients, probes and scrapers to HTTPS with TLS 1.3 and a client key pair. Configure server CA and endpoint verification. The [Go SDK](mutual-tls.md#go-sdk) accepts a configured HTTP client.
+3. Update each Server and any enabled [background listener](#background-metrics). Plain HTTP and server-only TLS are no longer available, including on loopback. Disable background listeners until the scraper and credentials are ready. Confirm readiness with an authorized probe and check the metrics scrape separately.
+
 ## Upgrade to v0.15.0
 
 Rename `FLASHLIGHT_DATABASE` to `FLASHLIGHT_HITCH_KEYSPACE` for single-database commands and `FLASHLIGHT_BACKGROUND_METRICS_ADDR` to `FLASHLIGHT_METRICS_LISTEN_ADDR` for background metrics. The Server still reads the plural `FLASHLIGHT_DATABASES`. No aliases are accepted. Preserve the Keyspace names, update all affected commands and remove the old settings. Use canonical decimal ports for Hitch origins, such as `443`. Set the Server listener port to a number from 1 to 65535. Service names, port zero and whitespace are invalid. If rolling back, restore the corresponding configuration with the previous image.
 
 ## Environment variables
 
-The [environment contract](environment.md) defines presence, default and route selection rules. The [schema](../server/internal/config/schema.go) lists every setting. Server means `flashlight`. Other scopes use the suffix of the command name, such as `init` for `flashlight-init`. Variables outside the command's scope are ignored except where explicitly forbidden. An empty value is present and invalid. Sensitive file settings take paths to mounted files. Keep key material out of the environment.
+The [environment contract](environment.md) defines presence, default and route selection rules. The [schema](../server/internal/config/schema.go) lists every setting. Server means `flashlight`. Other scopes use the suffix of the command name, such as `init` for `flashlight-init`. Variables outside the command's scope are ignored except where explicitly forbidden. An empty value is present and invalid. Sensitive file settings take paths to mounted files. Keep key material out of the environment. The Server always has a listener. For project, manage and rebuild, the inbound TLS settings apply only when `FLASHLIGHT_METRICS_LISTEN_ADDR` is set.
 
 <!-- schema:start -->
 
@@ -29,12 +35,12 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | Deadline for each Hitch operation or subscription opening attempt | Server, init, project, manage, rebuild | optional | positive Go duration | `10s` | `5s` | false |
 | `FLASHLIGHT_INDEXES` | Secondary index definitions installed at Keyspace initialization | init | optional | JSON array of index definitions | — | `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]` | false |
 | `FLASHLIGHT_CHANGES` | Immutable change feed for selected collections | init, manage | required for manage, optional for init | JSON object | — | `{"topic":"events","partitions":4,"collections":["orders"]}` | false |
-| `FLASHLIGHT_LISTEN_ADDR` | HTTP listener address, TLS required outside numeric loopback | Server | optional | host:port (1–65535) | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
-| `FLASHLIGHT_TLS_CERT_FILE` | Server certificate chain | Server | required with TLS | PEM file path | — | `/tls/server.pem` | false |
-| `FLASHLIGHT_TLS_KEY_FILE` | Server private key | Server | required with TLS | PEM file path | — | `/tls/server.key` | true |
-| `FLASHLIGHT_TLS_CLIENT_CA_FILE` | CA bundle for verifying client certificates | Server | required with mTLS | PEM file path | — | `/tls/clients.pem` | false |
-| `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | Exact certificate URI SANs authorized for the Document API | Server | nonempty with mTLS | JSON array of URIs | — | `["spiffe://apps/api"]` | false |
-| `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | Exact certificate URI SANs authorized to scrape metrics | Server | optional | JSON array of URIs | — | `["spiffe://apps/metrics"]` | false |
+| `FLASHLIGHT_LISTEN_ADDR` | HTTPS listener address with mandatory mTLS | Server | optional | host:port (1–65535) | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
+| `FLASHLIGHT_TLS_CERT_FILE` | Server certificate chain for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/server.pem` | false |
+| `FLASHLIGHT_TLS_KEY_FILE` | Server private key for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/server.key` | true |
+| `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Client CA bundle for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/clients.pem` | false |
+| `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | Nonempty grant list of exact Document client URI SANs | Server | required | JSON array of URIs | — | `["spiffe://apps/api"]` | false |
+| `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | Metrics client URI SANs for enabled listeners, deny all if omitted | Server, project, manage, rebuild | optional | JSON array of URIs | — | `["spiffe://apps/metrics"]` | false |
 | `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | Exact certificate URI SANs authorized only for health probes | Server | optional | JSON array of URIs | — | `["spiffe://apps/probe"]` | false |
 | `FLASHLIGHT_TLS_CHANGE_GROUPS` | Change Group assignments for verified Document client URI SANs | Server | optional | JSON array of bindings | — | `[{"uri":"spiffe://apps/api","group":"billing"}]` | false |
 | `FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT` | Time to read headers, capped by the read timeout | Server | optional | positive Go duration | `5s` | `750ms` | false |
@@ -55,7 +61,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_PROJECTION_WORKERS` | Explicit worker roster for one-shot assignment, empty array parks the Group | manage | roster or selector for assignment | JSON array of up to 256 distinct names | — | `["worker-1","worker-2"]` | false |
 | `FLASHLIGHT_PROJECTION_SELECTOR` | Pod label selector for continuous reconciliation | manage | roster or selector for assignment | Kubernetes label selector | — | `app=projector` | false |
 | `FLASHLIGHT_SUBSCRIPTIONS` | External Groups to create once | manage | nonempty without assignment | JSON array of subscription policies | — | `[{"group":"billing","principal":"reader","retention":"replay","start":"earliest"}]` | false |
-| `FLASHLIGHT_METRICS_LISTEN_ADDR` | Private background metrics listener | project, manage, rebuild | optional | numeric loopback IP and nonzero port | — | `127.0.0.1:9101` | false |
+| `FLASHLIGHT_METRICS_LISTEN_ADDR` | Private background mTLS metrics listener | project, manage, rebuild | optional | numeric loopback IP and nonzero port | — | `127.0.0.1:9101` | false |
 | `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE` | Destination for Server Apply p95 samples | Server | optional | absolute file path | — | `/run/flashlight/apply.json` | false |
 | `FLASHLIGHT_PROJECTION_CONCURRENCY` | Maximum simultaneous reconciliation attempts | project, rebuild | optional | decimal integer 1–4 | `4` | `2` | false |
 | `FLASHLIGHT_PROJECTION_BATCH_KEYS` | Maximum distinct keys per reconciliation attempt | project, rebuild | optional | decimal integer 1–16 | `16` | `8` | false |
@@ -129,17 +135,19 @@ Request external Group creation, assignment or both. For assignment set `FLASHLI
 
 Set `FLASHLIGHT_METRICS_LISTEN_ADDR` to a numeric loopback address with a nonzero TCP port. Omit the setting to disable the listener.
 
-The listener exposes only `GET /metrics` over local HTTP while the command runs. Use a trusted scraper in the same network namespace and choose distinct ports for processes sharing that namespace. Binding or serving failures stop the command. The Server's mTLS allowlists apply to its own listener. See [monitoring background work](operations.md#monitoring-background-work).
+The listener exposes only `GET /metrics` over HTTPS while the command runs. Supply `FLASHLIGHT_TLS_CERT_FILE`, `FLASHLIGHT_TLS_KEY_FILE` and `FLASHLIGHT_TLS_CLIENT_CA_FILE`. Grant the local scraper access via `FLASHLIGHT_TLS_METRICS_CLIENT_URIS`. Omitting this grant denies every scrape. This listener has no Document or probe routes.
+
+Run the scraper in the same network namespace and choose distinct ports for processes sharing that namespace. Binding or serving failures stop the command. See [monitoring background work](operations.md#monitoring-background-work).
 
 ## Listener and TLS
 
-Configure the Server certificate and private key together. To enable mTLS, supply the client CA bundle and a nonempty Document URI allowlist. An empty metrics allowlist denies scraping in mTLS mode. A change binding requires an allowlisted Document URI and at most one Group per URI. The projection Group is reserved.
+The Server requires its certificate chain, matching private key, client CA bundle and a nonempty Document URI allowlist. Only clients on the metrics allowlist can scrape. A change binding requires an allowlisted Document URI and at most one Group per URI. The projection Group is reserved.
 
-Use mTLS and private network access for deployments. Keep the three allowlists disjoint. Document and metrics identities can also use the health routes. Server-only TLS encrypts traffic but does not authenticate callers. Flashlight checks the inbound PEM files every five seconds and applies a valid replacement to new handshakes. Restart to change file paths or URI allowlists. See [mutual TLS and rotation](mutual-tls.md).
+Every listener requires mTLS 1.3 or later. Match the single URI SAN of a verified client leaf exactly as described in the [authentication contract](authentication.md). Restrict network access and keep the three allowlists disjoint. Document and metrics identities can also use the health routes. Flashlight checks the inbound PEM files every five seconds and applies a valid replacement to new handshakes. Restart to change file paths or URI allowlists. See [mutual TLS and rotation](mutual-tls.md).
 
 ## HTTPS readiness probe
 
-Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` inside the image. All four settings are required. Within its two-second timeout, the probe must verify the server's certificate and endpoint identity, present the configured client certificate in response to that handshake's certificate request, and receive HTTP 204 from `/readyz`. A server-only TLS listener can serve `/readyz` but cannot pass this probe. Success does not establish that the server requires certificates from other clients or verifies their issuing CA.
+Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` inside the image. All four settings are required. Within its two-second timeout, the probe must verify the server's certificate and endpoint identity, present the configured client certificate in response to that handshake's certificate request, and receive HTTP 204 from `/readyz`. The probe checks only its own connection.
 
 The probe URL must have the exact path `/readyz` and exclude credentials, queries and fragments.
 

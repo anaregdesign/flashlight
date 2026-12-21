@@ -148,10 +148,18 @@ func LoadManagement(lookup Lookup) (Management, error) {
 	return m, nil
 }
 
-func LoadMetrics(lookup Lookup) (string, error) {
+// Background listeners share the Server's mTLS settings. Disabled listeners
+// do not read server credentials or any inbound grants.
+func LoadMetrics(lookup Lookup) (httpserver.Config, error) {
 	env := environment{lookup: lookup}
-	addr := read(&env, backgroundAddr)
-	return addr, env.err
+	c := httpserver.Config{Address: read(&env, backgroundAddr)}
+	if c.Address != "" {
+		c.TLSCertFile = read(&env, tlsCertFile)
+		c.TLSKeyFile = read(&env, tlsKeyFile)
+		c.ClientCAFile = read(&env, tlsClientCAFile)
+		c.MetricsClientURIs = read(&env, tlsMetricsURIs)
+	}
+	return c, env.err
 }
 
 func LoadGovernor(lookup Lookup) (governor.Config, error) {

@@ -15,20 +15,20 @@ import (
 
 func Background(run func(context.Context, *operations.Metrics) error) {
 	Main(func(ctx context.Context) error {
-		addr, err := config.LoadMetrics(os.LookupEnv)
+		metrics, err := config.LoadMetrics(os.LookupEnv)
 		if err != nil {
 			return err
 		}
-		if addr == "" {
+		if metrics.Address == "" {
 			return run(ctx, nil)
 		}
-		listener, err := net.Listen("tcp", addr)
+		listener, err := net.Listen("tcp", metrics.Address)
 		if err != nil {
 			return err
 		}
 		defer listener.Close()
 		m := operations.New()
-		return httpserver.ServeBackground(ctx, listener, m.Handler(), func(ctx context.Context) error { return run(ctx, m) })
+		return httpserver.ServeBackground(ctx, listener, metrics, m.Handler(), func(ctx context.Context) error { return run(ctx, m) })
 	})
 }
 

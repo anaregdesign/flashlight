@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	productPrefix = "FLASHLIGHT_"
-	hitchCommands = "Server, init, project, manage, rebuild"
-	dataCommands  = "Server, init, project, rebuild"
+	listenerCommands = "Server, project, manage, rebuild"
+	productPrefix    = "FLASHLIGHT_"
+	hitchCommands    = "Server, init, project, manage, rebuild"
+	dataCommands     = "Server, init, project, rebuild"
 )
 
 // Every setting read by a Flashlight command is declared here. The command
@@ -91,33 +92,33 @@ var (
 
 	// Server listener and inbound authentication.
 	listenAddr = declare(variable[string]{
-		name: "FLASHLIGHT_LISTEN_ADDR", meaning: "HTTP listener address, TLS required outside numeric loopback",
+		name: "FLASHLIGHT_LISTEN_ADDR", meaning: "HTTPS listener address with mandatory mTLS",
 		scope: "Server", rule: optional, parse: parseListenAddr, fallback: ptr("127.0.0.1:8080"),
 		format: "host:port (1–65535)", example: "127.0.0.1:8080",
 	})
 	tlsCertFile = declare(variable[string]{
-		name: "FLASHLIGHT_TLS_CERT_FILE", meaning: "Server certificate chain",
-		scope: "Server", rule: requirement("required with TLS"), parse: nonempty,
+		name: "FLASHLIGHT_TLS_CERT_FILE", meaning: "Server certificate chain for enabled listeners",
+		scope: listenerCommands, rule: required, parse: nonempty,
 		format: "PEM file path", example: "/tls/server.pem",
 	})
 	tlsKeyFile = declare(variable[string]{
-		name: "FLASHLIGHT_TLS_KEY_FILE", meaning: "Server private key",
-		scope: "Server", rule: requirement("required with TLS"), parse: nonempty, sensitive: true,
+		name: "FLASHLIGHT_TLS_KEY_FILE", meaning: "Server private key for enabled listeners",
+		scope: listenerCommands, rule: required, parse: nonempty, sensitive: true,
 		format: "PEM file path", example: "/tls/server.key",
 	})
 	tlsClientCAFile = declare(variable[string]{
-		name: "FLASHLIGHT_TLS_CLIENT_CA_FILE", meaning: "CA bundle for verifying client certificates",
-		scope: "Server", rule: requirement("required with mTLS"), parse: nonempty,
+		name: "FLASHLIGHT_TLS_CLIENT_CA_FILE", meaning: "Client CA bundle for enabled listeners",
+		scope: listenerCommands, rule: required, parse: nonempty,
 		format: "PEM file path", example: "/tls/clients.pem",
 	})
 	tlsDocumentURIs = declare(variable[[]string]{
-		name: "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS", meaning: "Exact certificate URI SANs authorized for the Document API",
-		scope: "Server", rule: requirement("nonempty with mTLS"), parse: jsonArray[string],
+		name: "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS", meaning: "Nonempty grant list of exact Document client URI SANs",
+		scope: "Server", rule: required, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/api"]`,
 	})
 	tlsMetricsURIs = declare(variable[[]string]{
-		name: "FLASHLIGHT_TLS_METRICS_CLIENT_URIS", meaning: "Exact certificate URI SANs authorized to scrape metrics",
-		scope: "Server", rule: optional, parse: jsonArray[string],
+		name: "FLASHLIGHT_TLS_METRICS_CLIENT_URIS", meaning: "Metrics client URI SANs for enabled listeners, deny all if omitted",
+		scope: listenerCommands, rule: optional, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/metrics"]`,
 	})
 	tlsProbeURIs = declare(variable[[]string]{
@@ -229,7 +230,7 @@ var (
 
 	// Background metrics, load control and resumable rebuilds.
 	backgroundAddr = declare(variable[string]{
-		name: "FLASHLIGHT_METRICS_LISTEN_ADDR", meaning: "Private background metrics listener",
+		name: "FLASHLIGHT_METRICS_LISTEN_ADDR", meaning: "Private background mTLS metrics listener",
 		scope: "project, manage, rebuild", rule: optional, parse: localMetrics,
 		format: "numeric loopback IP and nonzero port", example: "127.0.0.1:9101",
 	})

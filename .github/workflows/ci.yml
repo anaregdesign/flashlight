@@ -143,5 +143,8 @@ jobs:
       - name: Check Prometheus and probe contracts
         run: ../scripts/check-operations.sh
 
+      - name: Check specifications and client identities
+        run: ../scripts/check-authentication.sh
+
       - name: Differential test against production Go paths
         run: sh verify-differential.sh

@@ -116,10 +116,22 @@ fixture_flashlight() {
         --env FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/key.pem "$@"
 }
 
+# Startup without a published port still needs the full Server mTLS policy.
+fixture_server() {
+    fixture_flashlight \
+        --mount "type=bind,source=$fixture_dir/application,target=/tls,readonly" \
+        --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
+        --env FLASHLIGHT_TLS_CERT_FILE=/tls/cert.pem --env FLASHLIGHT_TLS_KEY_FILE=/tls/key.pem \
+        --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem \
+        --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
+        --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \
+        "$@"
+}
+
 fixture_wait_for_uninitialized() {
     local attempt
     for ((attempt=0; attempt<12; attempt++)); do
-        if fixture_timeout=3s fixture_flashlight --rm "$fixture_image" > "$fixture_dir/startup.log" 2>&1; then
+        if fixture_timeout=3s fixture_server --rm "$fixture_image" > "$fixture_dir/startup.log" 2>&1; then
             echo 'Unexpected success opening an uninitialized Keyspace.' >&2
             return 1
         fi
@@ -142,13 +154,7 @@ fixture_init() {
 fixture_start_server() {
     local role=$1
     shift
-    fixture_flashlight --detach --name "$fixture_name-$role" --publish 127.0.0.1::8080 \
-        --mount "type=bind,source=$fixture_dir/application,target=/tls,readonly" \
-        --env FLASHLIGHT_LISTEN_ADDR=0.0.0.0:8080 \
-        --env FLASHLIGHT_TLS_CERT_FILE=/tls/cert.pem --env FLASHLIGHT_TLS_KEY_FILE=/tls/key.pem \
-        --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem \
-        --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
-        --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \
+    fixture_server --detach --name "$fixture_name-$role" --publish 127.0.0.1::8080 \
         "$@" "$fixture_image" >/dev/null
 }
 

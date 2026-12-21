@@ -10,15 +10,25 @@ import (
 
 func TestLoadBackgroundMetricsAddress(t *testing.T) {
 	const name = "FLASHLIGHT_METRICS_LISTEN_ADDR"
-	if addr, err := LoadMetrics(lookup(nil)); err != nil || addr != "" {
-		t.Fatalf("metrics enabled by default: %q, %v", addr, err)
+	if addr, err := LoadMetrics(lookup(nil)); err != nil || addr.Address != "" {
+		t.Fatalf("metrics enabled by default: %v, %v", addr, err)
 	}
 	for input, want := range map[string]string{
 		"127.0.0.1:9001":          "127.0.0.1:9001",
 		"[0:0:0:0:0:0:0:1]:65535": "[::1]:65535",
 	} {
-		if addr, err := LoadMetrics(lookup(map[string]string{name: input})); err != nil || addr != want {
-			t.Errorf("address %q gave %q, %v", input, addr, err)
+		values := databaseEnv()
+		values[name] = input
+		if addr, err := LoadMetrics(lookup(values)); err != nil || addr.Address != want {
+			t.Errorf("address %q gave %v, %v", input, addr, err)
+		}
+	}
+	for _, key := range []string{tlsCertFile.name, tlsKeyFile.name, tlsClientCAFile.name} {
+		values := databaseEnv()
+		delete(values, key)
+		values[name] = "127.0.0.1:9001"
+		if _, err := LoadMetrics(lookup(values)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("missing %s: %v", key, err)
 		}
 	}
 	for _, input := range []string{

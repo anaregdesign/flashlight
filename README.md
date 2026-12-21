@@ -1,28 +1,70 @@
 # Flashlight
 
-Flashlight is a document database for server applications. One endpoint serves multiple databases over ConnectRPC. Each database groups collections in a dedicated Hitch Keyspace. All authorized Document clients can access all registered databases.
+## Overview
 
-Flashlight sends typed Protobuf documents and uses the public Hitch Go SDK for persistence. For the storage connection choose [Hitch Direct or Gateway](docs/hitch.md) with `FLASHLIGHT_HITCH_MODE` when launching Flashlight. Hitch Direct reaches the Store cluster. Gateway needs one HTTPS endpoint. Hitch Stores own the database files. Flashlight Servers need no local data volume.
+Flashlight is a document database for server applications. A single ConnectRPC endpoint serves multiple databases. Each database groups collections of typed Protobuf documents in a dedicated Hitch Keyspace.
 
-Go applications can use [Remote](sdks/go/) over ConnectRPC or [Direct](sdks/go/direct/) inside a trusted process. Both routes use the same Client API. This choice is independent of the Hitch connection.
+[Hitch](https://github.com/anaregdesign/hitch) Stores own the data. Flashlight Servers need no local data volume. Choose [Hitch Direct or Gateway](docs/hitch.md) independently of the application SDK.
 
-**Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** Public APIs, RPC and Protobuf contracts, SDKs, configuration, database formats, and backup formats can change in every release. Review the release notes before upgrading.
+<a id="try-it-with-docker"></a>
 
-## Try it with Docker
+## Quick start
 
-From a source checkout with Go, Docker, Bash, jq, curl, and OpenSSL 1.1.1 or later, run a disposable database:
+From the repository root, run the disposable integration test with Go 1.26.11 or later, Docker, Bash, jq, curl and OpenSSL 1.1.1 or later.
 
 ```sh
 scripts/check-hitch.sh
 ```
 
-The script runs the same suite in Direct and Gateway modes. Only Gateway can reach both Docker networks in the second run. Each run builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces, checks database isolation and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
+The script builds Flashlight, starts three Hitch Stores and checks both Direct and Gateway connections over mTLS. Only the Gateway can reach both networks in the second run. The tests initialize separate Keyspaces and check database isolation, reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuilds and recovery after restart. The script removes its resources on exit.
 
-## Server configuration
+If Docker has exhausted its address pools, [select unused private subnets](docs/hitch.md#verify-a-deployment).
 
-Check the [configuration reference](docs/configuration.md) for every command's environment variables. The [environment contract](docs/environment.md) defines required and forbidden settings. Before upgrading to Server v0.15.0, [rename the single Keyspace and metrics settings](docs/configuration.md#upgrade-to-v0150).
+## SDKs
 
-## API
+Use Remote to call a Flashlight Server over ConnectRPC. Use Direct to run the same logic inside a trusted Go process. Both Go clients follow the [Go SDK contract](sdks/go/contract.md).
+
+| Client | Install |
+| --- | --- |
+| [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.14.0` |
+| [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.1.1` |
+
+Start with [two databases on one endpoint](#shared-endpoint), [field masks in Go](#firestore-style-field-paths) or [typed reads and writes in Node.js](sdks/node/README.md).
+
+<a id="server-configuration"></a>
+
+## Configuration
+
+Select the storage connection with `FLASHLIGHT_HITCH_MODE`. Initialize each fresh Keyspace with `flashlight-init` and set `FLASHLIGHT_DATABASES` on every replica. The [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index) includes a Docker deployment and an expiry index.
+
+See the [configuration reference](docs/configuration.md) for settings and examples. The [environment contract](docs/environment.md) defines how the Server handles missing, empty and conflicting values.
+
+## Authentication
+
+RPCs and metrics require mutual TLS 1.3. Give each client a certificate with exactly one URI SAN. Use an absolute URI with a host and match it exactly to the grants for its role. See the [authentication contract](docs/authentication.md).
+
+All Document identities can access every registered database. Change delivery requires a Group binding. Use separate metrics and probe identities. The [local mTLS guide](docs/mutual-tls.md#local-development) covers certificate issuance and rotation. These checks apply on loopback and to background metrics too.
+
+## Operations
+
+Use authenticated `/livez` to check the process and `/readyz` to check all registered manifests. Grant the scraper access to `/metrics` separately. Check [Flashlight metrics](#prometheus-metrics) and [projection lag](docs/operations.md#monitoring-background-work) before changing capacity.
+
+Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffic and admission across services.
+
+## Specification
+
+The [service specification](docs/specification.md) covers document semantics, index consistency and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
+
+## Migration
+
+**Flashlight provides no backward compatibility during v0, including patch releases.** Public APIs, RPCs, Protobuf, SDKs, settings, database formats and backup formats can change. Review the [release versions](#go-module-releases) before upgrading.
+
+For [Server v0.16.0](docs/configuration.md#upgrade-to-v0160), move all clients and scrapers to mTLS before switching listeners. For older deployments, [rename the single Keyspace and metrics settings](docs/configuration.md#upgrade-to-v0150). Update Go imports from `/sdk` to `/sdks/go` and run `go mod tidy`. The package name remains `sdk`.
+
+## Product guide
+
+### API
 
 Every request requires a top-level `database` field. For example, Get accepts `{"database":"blog","key":{"collection":"users","id":"001"}}`. Select one database per operation, including batches and transactions. Missing names return `INVALID_ARGUMENT` and unregistered names return `NOT_FOUND`.
 
@@ -43,31 +85,19 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 `Put` replaces the complete document body unless an `update_mask` selects the fields to change. A selected path missing from the supplied body is deleted. Set `current_document` on an operation to check existence or the current update time. `Check` requires a precondition and leaves the checked document unchanged. The Server submits at most one Hitch transaction per attempt. It rejects a batch that exceeds the [transaction budget](docs/database-design.md#storage-engine-boundary) without partially applying it. A successful batch containing one or more Puts returns their shared `update_time`.
 
-## Node.js and Bun SDK
+### Node.js and Bun SDK
 
-The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.15.0`.
-
-```sh
-npm install --save-exact flashlight-sdk@0.1.1
-# or
-bun add --exact flashlight-sdk@0.1.1
-```
+The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. To install the [npm package](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) with Bun, run `bun add --exact flashlight-sdk@0.1.1`.
 
 Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdks/node/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
 
-## Go SDK
-
-Install the [Go SDK](sdks/go) in your application module. When upgrading, update the import path to end in `/sdks/go` and run `go mod tidy`. The package name remains `sdk`.
-
-```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
-```
+### Go SDK
 
 Import `github.com/anaregdesign/flashlight/sdks/go` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
 
-### Shared endpoint
+#### Shared endpoint
 
-Initialize each fresh Keyspace separately with [Direct or Gateway connection settings](docs/service-client-release.md#start-the-server-with-an-expiry-index) in the environment.
+Initialize each fresh Keyspace separately with [Direct or Gateway connection settings](docs/service-client-release.md#start-the-server-with-an-expiry-index) in the environment. Set the [inbound certificate paths and Document URI grants](docs/configuration.md#listener-and-tls) for the Server.
 
 ```sh
 FLASHLIGHT_HITCH_KEYSPACE=blog flashlight-init
@@ -78,16 +108,31 @@ FLASHLIGHT_DATABASES='["blog","sns"]' flashlight
 All authorized Document clients can access every registered database. [Database routing and operational boundaries](docs/database-design.md#database-routing)
 
 ```go
-connection := sdk.NewClient(httpClient, baseURL)
-blog := connection.Database("blog")
-sns := connection.Database("sns")
-key := sdk.Key{Collection: "users", ID: "001"}
-// These reads address independent documents.
-blogUser, blogErr := blog.Get(ctx, key)
-snsUser, snsErr := sns.Get(ctx, key)
+package example
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/anaregdesign/flashlight/sdks/go"
+)
+
+func readUsers(ctx context.Context, httpClient *http.Client, baseURL string) (sdk.Document, sdk.Document, error) {
+	connection := sdk.NewClient(httpClient, baseURL)
+	blog := connection.Database("blog")
+	sns := connection.Database("sns")
+	key := sdk.Key{Collection: "users", ID: "001"}
+	// The same key addresses independent documents in each database.
+	first, err := blog.Get(ctx, key)
+	if err != nil {
+		return sdk.Document{}, sdk.Document{}, err
+	}
+	second, err := sns.Get(ctx, key)
+	return first, second, err
+}
 ```
 
-### Firestore-style field paths
+#### Firestore-style field paths
 
 Use `sdk.DocumentMask{"id", "name"}` with `client.Get` to select the top-level `id` and `name` fields. Use `profile.country` for a nested field and `` metadata.`display.name` `` for a key named `display.name` inside `metadata`. Read the document ID from `doc.Key.ID` and the stored `id` field from `doc.Fields["id"]`. [Field path syntax](docs/database-design.md#field-masks)
 
@@ -127,13 +172,13 @@ func createAndRenameAccount(ctx context.Context, client *sdk.Database) (sdk.Docu
 
 The SDK converts JSON to typed values and uses binary Protobuf by default. Reads return typed values in `Document.Fields` and UTC `time.Time` values in `Document.CreateTime` and `Document.UpdateTime`. [JSON writes, batches, and transactions](docs/service-client-release.md#write-and-patch-with-json)
 
-## Changes and asynchronous indexes
+### Changes and asynchronous indexes
 
 `WatchChanges` opens a server stream. Use Go's `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The Go SDK reconnects from the Group's durable position after transient disconnects. In [Node.js and Bun](sdks/node/README.md#consume-changes), explicitly acknowledge deliveries and reopen interrupted streams. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
 
 Enroll collections at initialization. The fixture uses a protected Hitch Topic that retains each event until every Group acknowledges it. A stalled consumer can eventually block new publications. Indexes remain synchronous by default. Use `flashlight-project` for asynchronous indexes. Their Query calls require `AllowEventual: true`. Count and asynchronous Query can both lag primary writes.
 
-## Parallel writes and upgrades
+### Parallel writes and upgrades
 
 Independent document keys can commit concurrently. All Puts within one Apply share a microsecond timestamp. Compare `UpdateTime` only for the same document key, including across deletion and recreation. Deletion retains a nine-byte marker at that key. Follow List tokens even on empty pages. See [write semantics and costs](docs/database-design.md#independent-writes-and-document-history).
 
@@ -143,21 +188,21 @@ The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight mani
 
 Projection workers [process independent keys concurrently](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or run a worker per fixed partition. Keep the projection Group protected. [Monitor lag and capacity](docs/operations.md#monitoring-background-work), [limit background work](docs/governor.md) and review the [failure and ACK rules](docs/projection-operations.md). See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
-## Recover from an uncertain commit
+### Recover from an uncertain commit
 
 A lost response, deadline, or `*sdk.CommitOutcomeUnknown` detail on `UNAVAILABLE` can leave an Apply outcome uncertain. Do not retry blindly. Reconcile against current state, using application-level operation IDs when necessary to distinguish a prior commit from a later writer.
 
-## Administration
+### Administration
 
 Set `FLASHLIGHT_DATABASES` on each Server to the same nonempty JSON array of distinct database names. Set `FLASHLIGHT_HITCH_KEYSPACE` to one name for each initializer, manager, projection or rebuild process. All registered manifests must be valid for startup and readiness. Never rerun initialization on a populated Keyspace.
 
 Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Pause writes and projection workers before a [one-shot or resumable rebuild](docs/rebuild.md) of asynchronous indexes. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Preserve the source when [transferring data](docs/admin.md#replace-an-older-format).
 
-`/readyz` requires successful manifest checks for all registered databases and a Server accepting traffic. It does not verify all shards or projection progress. `/livez` reports process liveness; a running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
+`/readyz` requires successful manifest checks for all registered databases and a Server accepting traffic. It does not verify all shards or projection progress. `/livez` reports process liveness. A running Server can recover readiness after a transient Hitch outage. [Administration](docs/admin.md) · [Operations](docs/operations.md)
 
-## Prometheus metrics
+### Prometheus metrics
 
-Flashlight exposes `GET /metrics` on the same private listener as the API. See the [shared Prometheus contract](docs/prometheus.md) and [migration queries](docs/operations.md#rpc-metrics-migration). In mTLS mode, [configure Prometheus](docs/mutual-tls.md#prometheus) with a certificate for the metrics role.
+Flashlight exposes `GET /metrics` on the same private listener as the API. See the [shared Prometheus contract](docs/prometheus.md) and [migration queries](docs/operations.md#rpc-metrics-migration). [Configure Prometheus](docs/mutual-tls.md#prometheus) with a certificate for the metrics role.
 
 | Area | Metrics |
 | --- | --- |
@@ -182,13 +227,13 @@ histogram_quantile(0.95, sum by (le, method) (rate(flashlight_rpc_duration_secon
 
 Use Hitch Store telemetry separately for replication, engine work, and capacity. The Flashlight Apply histogram measures the SDK boundary, not the time of an individual Store phase.
 
-## Go module releases
+### Go module releases
 
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdks/go/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.14.0) | Go applications |
 | Flashlight Direct Go SDK | [`sdks/go/direct/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.14.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.15.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.15.0) | `ghcr.io/anaregdesign/flashlight:v0.15.0` |
+| Flashlight Server | [`server/v0.16.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.16.0) | `ghcr.io/anaregdesign/flashlight:v0.16.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
@@ -198,7 +243,7 @@ Go modules have independent tags. Keep the current `pb` tag when the schema and 
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
-## Go modules
+### Go modules
 
 | Directory | Responsibility |
 | --- | --- |
@@ -209,7 +254,7 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 
 The [Go SDK contract](sdks/go/contract.md) covers both routes. Remote applications import the common module without a Hitch dependency. The root workspace includes all four modules for local development.
 
-## Development
+### Development
 
 Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` and `sdks/node/src/gen/` with their schema changes. [Go release history](https://go.dev/doc/devel/release) · [TypeScript development and package tests](sdks/node/README.md#develop-from-a-checkout)
 
@@ -224,14 +269,14 @@ go build ./pb/... ./sdks/go/... ./sdks/go/direct/... ./server/...
 
 Run the [end-to-end benchmarks](benchmarks/README.md) with `HITCH_FIXTURE_MODE=direct` or `HITCH_FIXTURE_MODE=gateway` against a disposable Flashlight instance and three pinned Hitch Stores. Preserve the raw measurements and provenance when making performance claims.
 
-## Design and roadmap
+### Design and roadmap
 
 The [database specification](docs/database-design.md) defines the API, persistence, and recovery contracts. The [verification guide](docs/implementation-plan.md) maps those contracts to the model, CI, and operational exercises.
 
-## License
+### License
 
 Flashlight and its `pb`, `sdks/go`, `sdks/go/direct` and `server` modules are licensed under the [MIT License](LICENSE).
 
-## Repository language
+### Repository language
 
 Use English for issue titles, descriptions, comments, and all repository documentation.

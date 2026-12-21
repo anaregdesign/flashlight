@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"math/big"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,7 +114,7 @@ func tlsTestCertificate(t *testing.T, notBefore, notAfter time.Time, usage x509.
 	return tlsTestIssuedCertificate(t, notBefore, notAfter, usage, isCA, nil)
 }
 
-func tlsTestIssuedCertificate(t *testing.T, notBefore, notAfter time.Time, usage x509.ExtKeyUsage, isCA bool, issuer *tlsTestPair) tlsTestPair {
+func tlsTestIssuedCertificate(t *testing.T, notBefore, notAfter time.Time, usage x509.ExtKeyUsage, isCA bool, issuer *tlsTestPair, uris ...*url.URL) tlsTestPair {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -125,6 +127,8 @@ func tlsTestIssuedCertificate(t *testing.T, notBefore, notAfter time.Time, usage
 		BasicConstraintsValid: true,
 		IsCA:                  isCA,
 		ExtKeyUsage:           []x509.ExtKeyUsage{usage},
+		URIs:                  uris,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
 	}
 	parent, signer := template, private
 	if issuer != nil {
