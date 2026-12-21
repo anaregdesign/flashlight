@@ -2,11 +2,14 @@ package httpserver
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -25,14 +28,34 @@ func backgroundListener(t *testing.T) net.Listener {
 	return l
 }
 
+func backgroundSecurity(t *testing.T) (Config, *http.Client) {
+	t.Helper()
+	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	authority := tlsTestCertificate(t, start, end, x509.ExtKeyUsageAny, true)
+	server := tlsTestIssuedCertificate(t, start, end, x509.ExtKeyUsageServerAuth, false, &authority)
+	identity := &url.URL{Scheme: "spiffe", Host: "apps", Path: "/metrics"}
+	client := tlsTestIssuedCertificate(t, start, end, x509.ExtKeyUsageClientAuth, false, &authority, identity)
+	c := tlsTestFiles(t, server, authority.cert)
+	c.MetricsClientURIs = []string{identity.String()}
+	cert, err := tls.X509KeyPair(client.cert, client.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(authority.certificate)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{cert}}}
+	t.Cleanup(transport.CloseIdleConnections)
+	return c, &http.Client{Transport: transport, Timeout: 5 * time.Second}
+}
+
 func TestBackgroundMetricsOnly(t *testing.T) {
 	l := backgroundListener(t)
 	m := operations.New()
-	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+	settings, client := backgroundSecurity(t)
 	defer client.CloseIdleConnections()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err := ServeBackground(ctx, l, m.Handler(), func(job context.Context) error {
+	err := ServeBackground(ctx, l, settings, m.Handler(), func(job context.Context) error {
 		m.Attempt()
 		for _, request := range []struct {
 			method, path string
@@ -43,7 +66,7 @@ func TestBackgroundMetricsOnly(t *testing.T) {
 			{"GET", "/livez", http.StatusNotFound},
 			{"POST", "/metrics", http.StatusMethodNotAllowed},
 		} {
-			req, err := http.NewRequestWithContext(job, request.method, "http://"+l.Addr().String()+request.path, nil)
+			req, err := http.NewRequestWithContext(job, request.method, "https://"+l.Addr().String()+request.path, nil)
 			if err != nil {
 				return err
 			}
@@ -81,7 +104,8 @@ func TestBackgroundListenerFailurePreservesWorkerOutcome(t *testing.T) {
 	l := backgroundListener(t)
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
-	err := ServeBackground(ctx, l, http.NotFoundHandler(), func(job context.Context) error {
+	settings, _ := backgroundSecurity(t)
+	err := ServeBackground(ctx, l, settings, http.NotFoundHandler(), func(job context.Context) error {
 		// Force Accept to fail while the worker has an Apply in flight.
 		if err := l.Close(); err != nil {
 			return err
@@ -94,5 +118,34 @@ func TestBackgroundListenerFailurePreservesWorkerOutcome(t *testing.T) {
 	})
 	if !errors.Is(err, net.ErrClosed) || !errors.Is(err, document.ErrUnknownCommit) {
 		t.Fatalf("lost listener failure or worker outcome: %v", err)
+	}
+}
+
+func TestBackgroundMetricsRequiresGrantAndClientCertificate(t *testing.T) {
+	l := backgroundListener(t)
+	settings, client := backgroundSecurity(t)
+	settings.MetricsClientURIs = nil
+	err := ServeBackground(t.Context(), l, settings, http.NotFoundHandler(), func(job context.Context) error {
+		endpoint := "https://" + l.Addr().String() + "/metrics"
+		response, err := client.Get(endpoint)
+		if err != nil {
+			return err
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			return fmt.Errorf("no metrics grant returned %d", response.StatusCode)
+		}
+		tr := client.Transport.(*http.Transport).Clone()
+		tr.TLSClientConfig.Certificates = nil
+		defer tr.CloseIdleConnections()
+		anonymous := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+		if response, err := anonymous.Get(endpoint); err == nil {
+			response.Body.Close()
+			return errors.New("anonymous metrics handshake succeeded")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

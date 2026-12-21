@@ -45,7 +45,14 @@ flashlight_rpc_admission_in_flight / flashlight_rpc_admission_capacity
 
 ## Monitoring background work
 
-Enable [background metrics](configuration.md#background-metrics) on each worker, controller and rebuild process. For example, set `FLASHLIGHT_METRICS_LISTEN_ADDR=127.0.0.1:9101` on a worker and run `curl --fail http://127.0.0.1:9101/metrics` from a trusted sidecar in its Pod. Keep the endpoint private. Add cluster, database, role and instance labels in the scraper. Watch process exits and collect logs independently because a job can finish or fail between scrapes. Server readiness excludes projection progress.
+Enable [background metrics](configuration.md#background-metrics) on each worker, controller and rebuild process. For example, set `FLASHLIGHT_METRICS_LISTEN_ADDR=127.0.0.1:9101` on a worker, mount its inbound TLS files and set `FLASHLIGHT_TLS_METRICS_CLIENT_URIS='["spiffe://apps/metrics"]'`. Include the IP SAN `127.0.0.1` on the listener certificate. Give the sidecar its own client certificate with that single metrics URI SAN. From the sidecar, check access with
+
+```sh
+curl --fail --cacert /tls/server-ca.pem --cert /tls/metrics.pem --key /tls/metrics-key.pem \
+  https://127.0.0.1:9101/metrics
+```
+
+Keep the endpoint private. Add cluster, database, role and instance labels in the scraper. Watch process exits and collect logs independently because a job can finish or fail between scrapes. Server readiness excludes projection progress.
 
 ### Interpreting the metrics
 

@@ -55,6 +55,7 @@ func newTLSFiles(config Config) (*tlsFiles, error) {
 
 func (f *tlsFiles) configForServer(server *http.Server) *tls.Config {
 	return &tls.Config{
+		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 			active := f.active.Load()
 			// ServeTLS configures HTTP/2 before accepting any connections.
@@ -102,12 +103,9 @@ func (f *tlsFiles) reload(now time.Time) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read TLS server private key: %w", err)
 	}
-	var caPEM []byte
-	if f.clientCAFile != "" {
-		caPEM, err = os.ReadFile(f.clientCAFile)
-		if err != nil {
-			return false, fmt.Errorf("read client CA bundle: %w", err)
-		}
+	caPEM, err := os.ReadFile(f.clientCAFile)
+	if err != nil {
+		return false, fmt.Errorf("read client CA bundle: %w", err)
 	}
 	revision := tlsRevision{sha256.Sum256(certPEM), sha256.Sum256(keyPEM), sha256.Sum256(caPEM)}
 	if active := f.active.Load(); active != nil && active.revision == revision {
@@ -128,10 +126,9 @@ func (f *tlsFiles) reload(now time.Time) (bool, error) {
 			return false, errors.New("a TLS server certificate in the chain has expired")
 		}
 	}
-	if authorities := f.candidate.clientAuthorities; len(authorities) != 0 &&
-		!slices.ContainsFunc(authorities, func(certificate *x509.Certificate) bool {
-			return !now.Before(certificate.NotBefore) && !now.After(certificate.NotAfter)
-		}) {
+	if authorities := f.candidate.clientAuthorities; !slices.ContainsFunc(authorities, func(certificate *x509.Certificate) bool {
+		return !now.Before(certificate.NotBefore) && !now.After(certificate.NotAfter)
+	}) {
 		return false, errors.New("client CA bundle has no currently valid CA certificate")
 	}
 	f.active.Store(f.candidate)
@@ -170,21 +167,19 @@ func (f *tlsFiles) parse(revision tlsRevision, certPEM, keyPEM, caPEM []byte) (*
 		!slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageAny) {
 		return nil, errors.New("TLS server certificate does not allow server authentication")
 	}
+	authorities, err := parseTLSAuthorities(caPEM)
+	if err != nil {
+		return nil, fmt.Errorf("load client CA bundle: %w", err)
+	}
 	http1 := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    authorities.pool(),
 		Certificates: []tls.Certificate{certificate},
 		NextProtos:   []string{"http/1.1"},
 		// A new connection presents the current certificate and verifies its peer
 		// against the current CA bundle, even if the client caches sessions.
 		SessionTicketsDisabled: true,
-	}
-	var authorities tlsAuthorities
-	if f.clientCAFile != "" {
-		authorities, err = parseTLSAuthorities(caPEM)
-		if err != nil {
-			return nil, fmt.Errorf("load client CA bundle: %w", err)
-		}
-		http1.ClientAuth = tls.RequireAndVerifyClientCert
-		http1.ClientCAs = authorities.pool()
 	}
 	http2 := http1.Clone()
 	http2.NextProtos = []string{"h2", "http/1.1"}

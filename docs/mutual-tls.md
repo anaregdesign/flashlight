@@ -1,17 +1,19 @@
 # Mutual TLS
 
-Flashlight participates in two distinct TLS connections. Use separate certificates and trust settings for each.
+Every inbound listener requires TLS 1.3 or later with mutual authentication. Use separate certificates and trust settings for inbound connections and outbound Hitch connections.
+
+Each inbound client leaf must contain exactly one URI SAN. Use an absolute URI with a host, without credentials, wildcards, query or fragment. A missing, repeated or second URI SAN invalidates the identity even if one value matches a grant. Flashlight compares the verified URI with the configured allowlist for the requested route. See the [authentication contract](authentication.md).
 
 | Connection | Server verification | Client identity |
 | --- | --- | --- |
-| Application or probe to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The disjoint Document, metrics, and probe allowlists grant access to their own routes; all three roles can use health routes. |
+| Application, scraper or probe to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The Server grants Document, metrics, and probe access separately. All three roles can use health routes. Background listeners only serve the metrics role. |
 | Flashlight to Stores (Direct) | The Hitch SDK verifies Store certificates against `FLASHLIGHT_HITCH_CA_FILE` and the advertised HTTPS origins. | Use a coordinator certificate with URI `hitch://coordinator/<name>` and explicit Store Keyspace grants. |
 | Flashlight to Gateway | The Hitch SDK verifies the configured HTTPS endpoint and Gateway role. | Use `hitch://client/<name>`. Each Gateway maps the verified identity to its matching Store coordinator. [Grant configuration](hitch.md#authorize-the-route) |
 | Subscription manager to Hitch | Verify the selected endpoint as above. | Use a separate `hitch://operator/<name>` certificate and authorize only the manager. |
 
 Put each certificate leaf first in its PEM chain, followed by any required intermediates in issuer order. Use private ingress and least-privilege certificate issuance. See [settings](configuration.md#listener-and-tls) and the [Hitch TLS identities](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/configuration.md#store).
 
-`WatchChanges` and `AckChanges` also require an explicit [change Group binding](configuration.md#listener-and-tls). The Server uses the first matching Document URI on the verified client leaf. Issue a single Document identity per certificate. A client-supplied header or consumer name cannot grant access. Authorize the outbound principal for the required Topic and Group roles on each Store. Give each process the credential for its route and keep coordinator keys inside the Store network in Gateway mode. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
+`WatchChanges` and `AckChanges` also require an explicit [change Group binding](configuration.md#listener-and-tls). A client-supplied header or consumer name cannot grant access. Authorize the outbound principal for the required Topic and Group roles on each Store. Give each process the credential for its route and keep coordinator keys inside the Store network in Gateway mode. The reserved `flashlight-projections` Group is unavailable to Document clients. See [feed provisioning](changes.md#provision-the-feed).
 
 ## Local development
 
@@ -48,11 +50,12 @@ cp "$dev/pki/ca.pem" "$dev/probe/server-ca.pem"
 ln -s initial "$dev/server/current"
 ```
 
-With the required `FLASHLIGHT_HITCH_*` settings already exported, build, initialize the reserved Keyspace once, then serve on loopback.
+With the [Hitch connection](configuration.md#hitch-connection) settings already exported, build, initialize the reserved Keyspace once, then serve on loopback. This example reserves `blog`.
 
 ```sh
 go build -o "$dev/bin/" ./server/cmd/...
-"$dev/bin/flashlight-init"
+FLASHLIGHT_HITCH_KEYSPACE=blog "$dev/bin/flashlight-init"
+FLASHLIGHT_DATABASES='["blog"]' \
 FLASHLIGHT_TLS_CERT_FILE="$dev/server/current/tls.crt" \
 FLASHLIGHT_TLS_KEY_FILE="$dev/server/current/tls.key" \
 FLASHLIGHT_TLS_CLIENT_CA_FILE="$dev/server/current/client-ca.pem" \
@@ -103,7 +106,7 @@ readinessProbe:
   timeoutSeconds: 5
 ```
 
-Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. The startup probe checks only the listener; authenticated readiness is the traffic gate. `flashlight-probe` verifies the Flashlight server and requires that it request the probe's client certificate, that the probe present it in that handshake, and that `/readyz` return HTTP 204. A 204 over server-only TLS fails the probe. A listener that requests a certificate without requiring or verifying it can still pass; enforce client authentication with the listener configuration, not the probe result. The built-in Kubernetes HTTPS probe has no client certificate setting and skips server certificate verification. Do not use the Hitch-dependent readiness check as a liveness restart trigger. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
+Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. The startup probe checks only the listener; authenticated readiness is the traffic gate. `flashlight-probe` verifies the Flashlight server and requires that it request the probe's client certificate, that the probe present it in that handshake, and that `/readyz` return HTTP 204. A successful probe checks that connection only. Flashlight enforces client authentication separately for every new connection. The built-in Kubernetes HTTPS probe has no client certificate setting and skips server certificate verification. Do not use the Hitch-dependent readiness check as a liveness restart trigger. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
 
 ## Rotate credentials
 
@@ -145,6 +148,7 @@ func newFlashlightClient(baseURL, serverCAFile, clientCertFile, clientKeyFile st
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{
+		MinVersion:   tls.VersionTLS13,
 		RootCAs:      roots,
 		Certificates: []tls.Certificate{certificate},
 	}
@@ -156,7 +160,7 @@ This example loads static credentials. On rotation, stop the existing watches, r
 
 ## Prometheus
 
-Use a distinct certificate whose URI matches the metrics allowlist. Give Prometheus access to the Flashlight CA bundle and to only its own client key. Restart or reload the scraper as required by its configuration when trust changes.
+For both the Server and [background listeners](configuration.md#background-metrics), use a distinct certificate whose sole URI SAN matches the metrics allowlist. Give Prometheus access to the Flashlight CA bundle and to only its own client key. Restart or reload the scraper as required by its configuration when trust changes.
 
 ```yaml
 scrape_configs:

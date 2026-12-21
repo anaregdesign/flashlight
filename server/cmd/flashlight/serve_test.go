@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -36,7 +35,9 @@ func TestServeClosesStorageOnBindFailure(t *testing.T) {
 	}
 	defer listener.Close()
 
-	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": listener.Addr().String()})
+	values, _, _ := testServingCredentials(t)
+	values["FLASHLIGHT_LISTEN_ADDR"] = listener.Addr().String()
+	lookup := testEnv(values)
 	closed := false
 	if err := serve(t.Context(), lookup, net.Listen, testOpener(t, func() { closed = true })); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("serve with occupied listener = %v, want address in use", err)
@@ -46,15 +47,18 @@ func TestServeClosesStorageOnBindFailure(t *testing.T) {
 	}
 }
 
-func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
-	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": "0.0.0.0:8080"})
-	err := serve(t.Context(), lookup, func(string, string) (net.Listener, error) {
-		t.Error("serve tried to bind a plaintext listener outside loopback")
-		return nil, errors.New("unexpected listen call")
-	}, failOnDatabaseOpen(t))
-	if err == nil || !strings.Contains(err.Error(), "outside loopback requires TLS") {
-		t.Fatalf("serve with a plaintext listener outside loopback returned %v", err)
+func TestServeRejectsPlaintext(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:8080", "0.0.0.0:8080"} {
+		lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": addr})
+		err := serve(t.Context(), lookup, func(string, string) (net.Listener, error) {
+			t.Error("serve tried to bind a plaintext listener")
+			return nil, errors.New("unexpected listen call")
+		}, failOnDatabaseOpen(t))
+		if err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_TLS_CERT_FILE is required") {
+			t.Fatalf("serve with a plaintext listener returned %v", err)
+		}
 	}
+
 }
 
 func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
@@ -62,9 +66,11 @@ func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	certFile := filepath.Join(root, "missing-cert.pem")
 	keyFile := filepath.Join(root, "missing-key.pem")
 	lookup := testEnv(map[string]string{
-		"FLASHLIGHT_LISTEN_ADDR":   "127.0.0.1:8080",
-		"FLASHLIGHT_TLS_CERT_FILE": certFile,
-		"FLASHLIGHT_TLS_KEY_FILE":  keyFile,
+		"FLASHLIGHT_LISTEN_ADDR":              "127.0.0.1:8080",
+		"FLASHLIGHT_TLS_CERT_FILE":            certFile,
+		"FLASHLIGHT_TLS_KEY_FILE":             keyFile,
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       "missing-ca.pem",
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["spiffe://apps/app"]`,
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -79,7 +85,7 @@ func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 }
 
 func TestServeAssembledApplicationAndGracefulShutdown(t *testing.T) {
-	for _, scheme := range []string{"http", "https"} {
+	for _, scheme := range []string{"http1", "http2"} {
 		t.Run(scheme, func(t *testing.T) {
 			testServeAssembledApplicationAndGracefulShutdown(t, scheme)
 		})
@@ -95,20 +101,16 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	defer listener.Close()
 	address := listener.Addr().String()
 
-	values := map[string]string{
-		"FLASHLIGHT_LISTEN_ADDR":           address,
-		"FLASHLIGHT_HTTP_MAX_HEADER_BYTES": "1024",
+	values, httpClient, monitor := testServingCredentials(t)
+	values["FLASHLIGHT_LISTEN_ADDR"] = address
+	values["FLASHLIGHT_HTTP_MAX_HEADER_BYTES"] = "1024"
+	if scheme == "http1" {
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		httpClient.Transport.(*http.Transport).Protocols = protocols
+		monitor.Transport.(*http.Transport).Protocols = protocols
 	}
-	httpClient := &http.Client{Timeout: 500 * time.Millisecond}
-	if scheme == "https" {
-		certFile, keyFile, rootCAs := writeLoopbackCertificate(t)
-		values["FLASHLIGHT_TLS_CERT_FILE"] = certFile
-		values["FLASHLIGHT_TLS_KEY_FILE"] = keyFile
-		httpClient.Transport = &http.Transport{
-			TLSClientConfig:   &tls.Config{RootCAs: rootCAs},
-			ForceAttemptHTTP2: true,
-		}
-	}
+	defer monitor.CloseIdleConnections()
 	defer httpClient.CloseIdleConnections()
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -137,7 +139,7 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 
 	deadline, endProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer endProbe()
-	baseURL := scheme + "://" + address
+	baseURL := "https://" + address
 	client := pbconnect.NewDocumentServiceClient(httpClient, baseURL)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
@@ -173,7 +175,7 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := httpClient.Do(request)
+	response, err := monitor.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,10 +187,10 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `flashlight_hitch_keyspace_ready 1`) {
 		t.Fatalf("assembled metrics endpoint returned HTTP %d without healthy storage gauge", response.StatusCode)
 	}
-	if scheme == "https" && response.ProtoMajor != 2 {
+	if scheme == "http2" && response.ProtoMajor != 2 {
 		t.Fatalf("TLS connection used %s, want HTTP/2", response.Proto)
 	}
-	if scheme == "http" {
+	if scheme == "http1" {
 		request, err := http.NewRequestWithContext(deadline, http.MethodGet, baseURL+"/livez", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -292,7 +294,8 @@ func testEnv(values map[string]string) config.Lookup {
 }
 
 func TestServeRejectsUninitializedDatabase(t *testing.T) {
-	err := serve(t.Context(), testEnv(nil), func(string, string) (net.Listener, error) {
+	values, _, _ := testServingCredentials(t)
+	err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
 		t.Error("server attempted to listen on an uninitialized keyspace")
 		return nil, errors.New("unexpected listen call")
 	}, func(config.Server) ([]hitchstore.Keyspace, func(), error) {

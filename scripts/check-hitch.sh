@@ -69,7 +69,7 @@ fixture_start_stores --env 'HITCH_STORE_MESSAGING=[
 fixture_wait_for_uninitialized
 # Probe via the normal startup path and require an explicit denial, so an
 # unavailable or uninitialized Keyspace cannot masquerade as isolation.
-if fixture_keyspace=outside fixture_flashlight --rm "$fixture_image" >"$fixture_dir/denied.log" 2>&1 ||
+if fixture_keyspace=outside fixture_server --rm "$fixture_image" >"$fixture_dir/denied.log" 2>&1 ||
     ! grep -Fq 'permission_denied' "$fixture_dir/denied.log"; then
     echo 'Expected an explicit denial for the ungranted Keyspace.' >&2
     exit 1

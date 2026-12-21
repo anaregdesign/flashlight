@@ -104,6 +104,33 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 		t.Fatalf("rejected Apply changed storage: Get returned %v", err)
 	}
 
+	for name, sans := range map[string][]string{
+		"missing URI":          nil,
+		"duplicate URI":        {testDocumentClientURI, testDocumentClientURI},
+		"ambiguous roles":      {testDocumentClientURI, testMetricsClientURI},
+		"allowed and unlisted": {testDocumentClientURI, "spiffe://apps/other"},
+		"query":                {testDocumentClientURI + "?override=true"},
+		"wildcard":             {"spiffe://flashlight.test/services/*"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cred := clients.issueSANs(t, now.Add(-time.Minute), now.Add(time.Hour), sans...)
+			client := newMTLSHTTPClient(t, serverRoots, cred)
+			checkMTLSStatus(t, client, baseURL+"/metrics", http.StatusUnauthorized)
+			api := pbconnect.NewDocumentServiceClient(client, baseURL)
+			request := get("authorized")
+			request.Header().Set("X-Forwarded-Client-Cert", testDocumentClientURI)
+			if _, err := api.Get(t.Context(), request); connect.CodeOf(err) != connect.CodeUnauthenticated {
+				t.Fatalf("invalid identity: %v", err)
+			}
+		})
+	}
+	legacy := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
+	legacy.Transport.(*http.Transport).TLSClientConfig.MaxVersion = tls.VersionTLS12
+	if response, err := legacy.Get(baseURL + "/livez"); err == nil {
+		response.Body.Close()
+		t.Fatal("accepted TLS 1.2")
+	}
+
 	expired := clients.issue(t, testDocumentClientURI, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	newAuthority := issue(otherCA, testDocumentClientURI)
 	for _, test := range []struct {
@@ -154,7 +181,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	oldAuthorityApp := newMTLSHTTPClient(t, newServerRoots, issue(clients, testDocumentClientURI))
 	// A second fresh connection must not resume the first TLS session.
 	config := oldAuthorityApp.Transport.(*http.Transport).TLSClientConfig
-	config.MaxVersion = tls.VersionTLS12
+	config.MaxVersion = tls.VersionTLS13
 	config.ClientSessionCache = tls.NewLRUClientSessionCache(1)
 	for range 2 {
 		oldAuthorityApp.CloseIdleConnections()
@@ -232,11 +259,11 @@ func TestMutualTLSRejectsInvalidSettingsBeforeOpeningDatabase(t *testing.T) {
 		withTLS       bool
 		settings      map[string]string
 	}{
-		{"no server TLS", "mTLS requires", false, map[string]string{
+		{"no server TLS", "FLASHLIGHT_TLS_CERT_FILE is required", false, map[string]string{
 			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
 		}},
-		{"no client CA", "mTLS requires", true, map[string]string{"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs}},
-		{"no document identity", "mTLS requires", true, map[string]string{"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile}},
+		{"no client CA", "FLASHLIGHT_TLS_CLIENT_CA_FILE is required", true, map[string]string{"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs}},
+		{"no document identity", "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS is required", true, map[string]string{"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile}},
 		{"empty configured CA", "must not be empty", true, map[string]string{"FLASHLIGHT_TLS_CLIENT_CA_FILE": ""}},
 		{"relative identity", "absolute URI", true, map[string]string{
 			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile, "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["/service"]`,
@@ -314,6 +341,10 @@ func newTestClientCA(t *testing.T, identity string) testClientCA {
 }
 
 func (ca testClientCA) issue(t *testing.T, identity string, notBefore, notAfter time.Time) tls.Certificate {
+	return ca.issueSANs(t, notBefore, notAfter, identity)
+}
+
+func (ca testClientCA) issueSANs(t *testing.T, notBefore, notAfter time.Time, identities ...string) tls.Certificate {
 	t.Helper()
 	public, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -324,7 +355,9 @@ func (ca testClientCA) issue(t *testing.T, identity string, notBefore, notAfter 
 		NotAfter:    notAfter,
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-		URIs:        []*url.URL{testClientURI(t, identity)},
+	}
+	for _, identity := range identities {
+		template.URIs = append(template.URIs, testClientURI(t, identity))
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca.certificate, public, ca.key)
 	if err != nil {
@@ -438,4 +471,21 @@ func checkMTLSStatus(t *testing.T, client *http.Client, url string, expected int
 	if response.StatusCode != expected {
 		t.Fatalf("GET %s = HTTP %d, want %d", url, response.StatusCode, expected)
 	}
+}
+
+// testServingCredentials supplies separate data and metrics credentials.
+func testServingCredentials(t *testing.T) (map[string]string, *http.Client, *http.Client) {
+	t.Helper()
+	cert, key, roots := writeLoopbackCertificate(t)
+	ca := newTestClientCA(t, "spiffe://flashlight.test/issuer")
+	issue := func(identity string) *http.Client {
+		return newMTLSHTTPClient(t, roots, ca.issue(t, identity, time.Now().Add(-time.Minute), time.Now().Add(time.Hour)))
+	}
+	return map[string]string{
+		"FLASHLIGHT_TLS_CERT_FILE":            cert,
+		"FLASHLIGHT_TLS_KEY_FILE":             key,
+		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       writeClientCAFile(t, ca.pem),
+		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["` + testDocumentClientURI + `"]`,
+		"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":  `["` + testMetricsClientURI + `"]`,
+	}, issue(testDocumentClientURI), issue(testMetricsClientURI)
 }

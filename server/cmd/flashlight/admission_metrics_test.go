@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -43,7 +45,9 @@ func (p *metricProbe) Get(context.Context, *connect.Request[pb.GetRequest]) (*co
 }
 
 func TestMetricContract(t *testing.T) {
-	settings, err := config.LoadServer(testEnv(map[string]string{"FLASHLIGHT_HTTP_MAX_IN_FLIGHT": "1"}))
+	values, app, _ := testServingCredentials(t)
+	values["FLASHLIGHT_HTTP_MAX_IN_FLIGHT"] = "1"
+	settings, err := config.LoadServer(testEnv(values))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +68,9 @@ func TestMetricContract(t *testing.T) {
 	scrape := func(want ...string) {
 		t.Helper()
 		res := httptest.NewRecorder()
-		mux.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.TLS = verifiedPeer(t, testMetricsClientURI)
+		mux.ServeHTTP(res, req)
 		if res.Code != http.StatusOK {
 			t.Fatalf("scrape: %d", res.Code)
 		}
@@ -78,12 +84,21 @@ func TestMetricContract(t *testing.T) {
 	}
 
 	s := httptest.NewUnstartedServer(mux)
+	cert, err := tls.LoadX509KeyPair(settings.HTTP.TLSCertFile, settings.HTTP.TLSKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(readTLSFile(t, settings.HTTP.ClientCAFile)) {
+		t.Fatal("could not load test CA")
+	}
+	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots, Certificates: []tls.Certificate{cert}}
 	s.EnableHTTP2 = true
 	s.StartTLS()
 	defer s.Close()
 	defer release()
-	s.Client().Timeout = 5 * time.Second
-	client := pbconnect.NewDocumentServiceClient(s.Client(), s.URL)
+	app.Timeout = 5 * time.Second
+	client := pbconnect.NewDocumentServiceClient(app, s.URL)
 	stream, err := client.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{}))
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +124,7 @@ func TestMetricContract(t *testing.T) {
 	}
 	// Reject an oversized request based on its declared length before decoding.
 	req := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceGetProcedure, nil)
+	req.TLS = verifiedPeer(t, testDocumentClientURI)
 	req.ContentLength = direct.MaxMessageBytes + (1 << 20)
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()

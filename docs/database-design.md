@@ -182,7 +182,7 @@ Application metrics distinguish RPC duration from time and outcomes inside the S
 
 ## 4. Deployment and recovery
 
-The server binds to loopback by default. For a deployment with separate application hosts, configure the listener through the [environment](configuration.md) and use [mutual TLS](mutual-tls.md) on a private network restricted to the authorized application hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
+The Server binds to loopback by default and requires [mutual TLS](mutual-tls.md) on every address. For separate application hosts, configure the listener through the [environment](configuration.md) and restrict network access to authorized hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
 
 Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and revalidates it on readiness probes. A transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch online backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
 

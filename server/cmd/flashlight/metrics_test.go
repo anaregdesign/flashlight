@@ -1,8 +1,11 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,9 +21,17 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
+// The mux sees the state supplied by the TLS listener. Full handshakes are
+// exercised in TestMutualTLSRolesAndCertificateReplacement and TestMetricContract.
+func verifiedPeer(t *testing.T, uri string) *tls.ConnectionState {
+	t.Helper()
+	return &tls.ConnectionState{Version: tls.VersionTLS13, VerifiedChains: [][]*x509.Certificate{{{URIs: []*url.URL{testClientURI(t, uri)}}}}}
+}
+
 func testServerHandler(t *testing.T, space hitchstore.Keyspace, telemetry *metrics.Metrics) http.Handler {
 	t.Helper()
-	settings, err := config.LoadServer(testEnv(nil))
+	values, _, _ := testServingCredentials(t)
+	settings, err := config.LoadServer(testEnv(values))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +63,9 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	request := func(method, path, body string, status int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.TLS = verifiedPeer(t, testMetricsClientURI)
 		if method == http.MethodPost {
+			req.TLS = verifiedPeer(t, testDocumentClientURI)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Connect-Protocol-Version", "1")
 		}
