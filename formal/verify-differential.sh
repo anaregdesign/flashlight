@@ -10,7 +10,7 @@ lake env lean -DwarningAsError=true --run Differential.lean > "$FLASHLIGHT_LEAN_
 }
 cd ..
 GOWORK="$PWD/go.work" go test -count=1 -tags leandiff -v -run '^TestLean(SDK|Store|Governor)$' \
-    ./sdk ./server/internal/hitchstore ./server/internal/governor > "$tmp/results" 2>&1 || {
+    ./sdks/go ./server/internal/hitchstore ./server/internal/governor > "$tmp/results" 2>&1 || {
     cat "$tmp/results" >&2
     exit 1
 }

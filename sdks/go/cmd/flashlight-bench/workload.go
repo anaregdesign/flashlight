@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 var scenarios = map[string]func(*worker, context.Context){

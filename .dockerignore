@@ -3,8 +3,8 @@
 !go.work
 !pb/
 !pb/**
-!sdk/
-!sdk/go.mod
-!sdk/go.sum
+!sdks/go/
+!sdks/go/go.mod
+!sdks/go/go.sum
 !server/
 !server/**

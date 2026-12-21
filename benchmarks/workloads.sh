@@ -132,7 +132,7 @@ mkdir -m 755 "$work/bin" "$work/gate"
         cp -- "$client_binary" "$built_client"
     else
         GOFLAGS= GOWORK="$repo/go.work" CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-            go build -mod=readonly -trimpath -buildvcs=true -o "$built_client" ./sdk/cmd/flashlight-bench
+            go build -mod=readonly -trimpath -buildvcs=true -o "$built_client" ./sdks/go/cmd/flashlight-bench
     fi
     go version -m "$built_client" > "$output/client-build.txt"
     if [[ -n $client_binary ]]; then

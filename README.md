@@ -43,25 +43,25 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 ## Node.js and Bun SDK
 
-The [TypeScript SDK](sdk-js) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.0`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.0) for Flashlight Server `v0.13.0`.
+The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.13.3`.
 
 ```sh
-npm install --save-exact flashlight-sdk@0.1.0
+npm install --save-exact flashlight-sdk@0.1.1
 # or
-bun add --exact flashlight-sdk@0.1.0
+bun add --exact flashlight-sdk@0.1.1
 ```
 
-Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdk-js/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
+Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdks/node/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
 
 ## Go SDK
 
-Install the [Go SDK](sdk) in your application module.
+Install the [Go SDK](sdks/go) in your application module. When upgrading, update the import path to end in `/sdks/go` and run `go mod tidy`. The package name remains `sdk`.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdk@v0.11.1
+go get github.com/anaregdesign/flashlight/sdks/go@v0.12.0
 ```
 
-Import `github.com/anaregdesign/flashlight/sdk` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
+Import `github.com/anaregdesign/flashlight/sdks/go` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
 
 ### Shared endpoint
 
@@ -97,7 +97,7 @@ package example
 import (
 	"context"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func createAndRenameAccount(ctx context.Context, client *sdk.Database) (sdk.Document, error) {
@@ -127,7 +127,7 @@ The SDK converts JSON to typed values and uses binary Protobuf by default. Reads
 
 ## Changes and asynchronous indexes
 
-`WatchChanges` opens a server stream. Use Go's `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The Go SDK reconnects from the Group's durable position after transient disconnects. In [Node.js and Bun](sdk-js/README.md#consume-changes), explicitly acknowledge deliveries and reopen interrupted streams. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
+`WatchChanges` opens a server stream. Use Go's `client.Watch` to handle notices sequentially and acknowledge each complete delivery, or `client.WatchChanges` and `client.AckChanges` for manual control. The Go SDK reconnects from the Group's durable position after transient disconnects. In [Node.js and Bun](sdks/node/README.md#consume-changes), explicitly acknowledge deliveries and reopen interrupted streams. Deduplicate by event ID. [Go examples and gap recovery](docs/changes.md#consume-changes)
 
 Enroll collections at initialization. The fixture uses a protected Hitch Topic that retains each event until every Group acknowledges it. A stalled consumer can eventually block new publications. Indexes remain synchronous by default. Use `flashlight-project` for asynchronous indexes. Their Query calls require `AllowEventual: true`. Count and asynchronous Query can both lag primary writes.
 
@@ -184,14 +184,14 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 | Component | Version | Used by |
 | --- | --- | --- |
-| Flashlight Go SDK | [`sdk/v0.11.1`](https://github.com/anaregdesign/flashlight/releases/tag/sdk/v0.11.1) | Go applications |
+| Flashlight Go SDK | [`sdks/go/v0.12.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.12.0) | Go applications |
 | Flashlight Server | [`server/v0.13.3`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.3) | `ghcr.io/anaregdesign/flashlight:v0.13.3` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
 | Hitch Store and Gateway | [`v0.19.0`](https://github.com/anaregdesign/hitch/releases/tag/v0.19.0) | Flashlight storage cluster and optional Gateway endpoint |
 
-Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
+Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdks/go/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 
@@ -200,19 +200,19 @@ Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux 
 | Directory | Responsibility |
 | --- | --- |
 | [`pb/`](pb) | Protobuf definitions, Buf configuration, and generated Go messages and ConnectRPC bindings. |
-| [`sdk/`](sdk) | Go client for typed reads and queries, JSON writes and patches, atomic batches, optimistic transactions, change consumption and materialized counts. |
+| [`sdks/go/`](sdks/go) | Go client for typed reads and queries, JSON writes and patches, atomic batches, optimistic transactions, change consumption and materialized counts. |
 | [`server/`](server) | The Flashlight service, including the ConnectRPC handler, document logic, and Hitch SDK storage adapter. |
 
 The SDK and Server depend independently on `pb`. The Server uses its generated ConnectRPC bindings and typed document messages for RPCs and persistence. Applications using only the SDK see `pb` as an indirect dependency. The root workspace includes all three modules for local development.
 
 ## Development
 
-Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` and `sdk-js/src/gen/` with their schema changes. [Go release history](https://go.dev/doc/devel/release) · [TypeScript development and package tests](sdk-js/README.md#develop-from-a-checkout)
+Use Go 1.26.11 on the Go 1.26 release line, or Go 1.27.4 or later. Use Buf 1.72 or later for Protobuf changes and commit the generated files under `pb/` and `sdks/node/src/gen/` with their schema changes. [Go release history](https://go.dev/doc/devel/release) · [TypeScript development and package tests](sdks/node/README.md#develop-from-a-checkout)
 
 ```sh
 (cd pb && buf lint && buf format --diff --exit-code && buf generate)
-go test -race ./pb/... ./sdk/... ./server/...
-go build ./pb/... ./sdk/... ./server/...
+go test -race ./pb/... ./sdks/go/... ./server/...
+go build ./pb/... ./sdks/go/... ./server/...
 (cd formal && lake build)
 ```
 
@@ -226,7 +226,7 @@ The [database specification](docs/database-design.md) defines the API, persisten
 
 ## License
 
-Flashlight and its `pb`, `sdk`, and `server` modules are licensed under the [MIT License](LICENSE).
+Flashlight and its `pb`, `sdks/go` and `server` modules are licensed under the [MIT License](LICENSE).
 
 ## Repository language
 

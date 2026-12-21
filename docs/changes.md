@@ -59,7 +59,7 @@ Watch each partition separately. Hitch maps the encoded primary key by the first
 
 ### Handle individual changes
 
-[Flashlight #90](https://github.com/anaregdesign/flashlight/issues/90) uses a server stream for `WatchChanges` and a separate unary `AckChanges`. The [Go SDK](../sdk/changes.go) can handle the ACK for you. Run one watch per partition with a unique consumer name per worker. This example uses partition zero.
+[Flashlight #90](https://github.com/anaregdesign/flashlight/issues/90) uses a server stream for `WatchChanges` and a separate unary `AckChanges`. The [Go SDK](../sdks/go/changes.go) can handle the ACK for you. Run one watch per partition with a unique consumer name per worker. This example uses partition zero.
 
 ```go
 func consume(ctx context.Context, client *sdk.Database, requireOrigin bool,

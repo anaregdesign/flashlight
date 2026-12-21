@@ -2,7 +2,7 @@ name: Go Module Release
 
 on:
   push:
-    tags: ['pb/v*.*.*', 'sdk/v*.*.*', 'server/v*.*.*']
+    tags: ['pb/v*.*.*', 'sdks/go/v*.*.*', 'server/v*.*.*']
 
 permissions:
   contents: read
@@ -30,11 +30,11 @@ jobs:
       - name: Check the version tag
         id: tag
         run: |
-          if [[ ! "$TAG" =~ ^(pb|sdk|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ ! "$TAG" =~ ^(pb|sdks/go|server)/v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Expected a Go module tag such as pb/v0.0.0."
             exit 1
           fi
-          echo "module=${TAG%%/*}" >> "$GITHUB_OUTPUT"
+          echo "module=${TAG%/*}" >> "$GITHUB_OUTPUT"
 
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -51,9 +51,9 @@ jobs:
         id: module
         run: |
           consumer=$(mktemp -d)
-          version="${TAG#*/}"
+          version="${TAG##*/}"
           repository="github.com/$GITHUB_REPOSITORY"
-          selected="${TAG%%/*}"
+          selected="${TAG%/*}"
           module="$repository/$selected"
           go -C "$consumer" mod init example.com/flashlight-release-check
 
@@ -68,8 +68,8 @@ jobs:
             pb)
               package="$repository/pb/flashlight/v1/flashlightv1connect"
               ;;
-            sdk)
-              package="$repository/sdk"
+            sdks/go)
+              package="$module"
               ;;
             server)
               package="$repository/server/cmd/..."
@@ -88,6 +88,7 @@ jobs:
           else
             go -C "$consumer" get "$package@$version"
             go -C "$consumer" build "$package"
+            test "$(go -C "$consumer" list -m -f '{{.Version}}' "$module")" = "$version"
             echo "install=go get $package@$version" >> "$GITHUB_OUTPUT"
           fi
 
@@ -154,7 +155,7 @@ jobs:
           cache-dependency-path: |
             server/go.sum
             pb/go.sum
-            sdk/go.sum
+            sdks/go/go.sum
 
       - name: Verify the published image against Hitch
         env:
@@ -190,7 +191,7 @@ jobs:
             latest=--latest
           fi
           {
-            printf 'Flashlight %s Go module release.\n\n```sh\n%s\n```\n' "${TAG%%/*}" "$INSTALL"
+            printf 'Flashlight %s Go module release.\n\n```sh\n%s\n```\n' "${TAG%/*}" "$INSTALL"
             if [[ "$TAG" == server/* ]]; then
               docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
               printf '\nMatching Server image for Linux amd64 and arm64.\n\n```sh\ndocker pull %s\n```\n' "$IMAGE"

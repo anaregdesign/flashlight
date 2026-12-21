@@ -1,4 +1,4 @@
-module github.com/anaregdesign/flashlight/sdk
+module github.com/anaregdesign/flashlight/sdks/go
 
 go 1.26.11
 
