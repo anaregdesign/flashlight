@@ -153,9 +153,9 @@ function scaleSection() {
         <details id="server-failure">
           <summary>${c.failure}</summary>
           <p>${c.failover}</p>
-          <a class="source" href="#hitch">${t.hTitle} ↓</a>
+          <a class="source" href="${link({lab:"reliability"},"hitch")}">${t.hTitle} ↓</a>
         </details>
-        <a class="source" href="#demo">${home[current].demoTitle} ↓</a>
+        <a class="source" href="${link({lab:"demo"},"demo")}">${home[current].demoTitle} ↓</a>
       </div>
     </div>
   </section>`;

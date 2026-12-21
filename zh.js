@@ -1,11 +1,9 @@
 window.translations['zh-Hans'] = {
   title: "更新数据时如何保持一致？",
   intro: "同时保存多项修改，可以避免相关记录相互矛盾。下面还会介绍如何向应用发送变更通知，以及如何把新值写入磁盘。",
-  demo: "演示保存过程",
   layers: ["保存与查询", "复制数据", "读写文件"],
   nav: "目录", lang: "语言", auto: "跟随浏览器",
   pause: "暂停所有动画", resume: "播放所有动画", top: "回到顶部",
-  trace: ["Flashlight 收到应用要保存的数据。", "Hitch 在多台服务器上记录这次修改。", "Tarp 把数据写入每台服务器上的文件。"],
   fMore: "为什么索引需要额外的空间？",
   fDetail: "默认情况下，索引会为每条图书记录保存一份完整的副本。Flashlight 同时更新原始数据和副本，因此会多占空间，也要写入更多数据。",
   all: "全部图书", results: "夏目漱石 · 可借", filter: "查找现在可借的夏目漱石作品", clear: "显示全部图书",
@@ -37,11 +35,9 @@ window.translations['zh-Hans'] = {
 window.translations['zh-Hant'] = {
   title: "更新資料時如何保持一致？",
   intro: "同時儲存多項變更，可以避免相關紀錄互相矛盾。接著還會介紹如何向應用程式傳送變更通知，以及如何將新值寫入磁碟。",
-  demo: "播放儲存過程",
   layers: ["儲存與查詢", "複製資料", "讀寫檔案"],
   nav: "目錄", lang: "語言", auto: "依瀏覽器設定",
   pause: "暫停所有動畫", resume: "播放所有動畫", top: "回到頂端",
-  trace: ["Flashlight 收到應用程式要儲存的資料。", "Hitch 在多台伺服器上記錄這次修改。", "Tarp 將資料寫入每台伺服器上的檔案。"],
   fMore: "為什麼索引需要額外的空間？",
   fDetail: "依照預設，索引會為每筆圖書紀錄儲存一份完整的副本。Flashlight 同時更新原始資料和副本，因此會多占空間，也要寫入更多資料。",
   all: "全部圖書", results: "夏目漱石 · 可借", filter: "查詢目前可借閱的夏目漱石作品", clear: "顯示全部圖書",
@@ -89,7 +85,6 @@ Object.assign(window.translations['zh-Hans'], {
   workers: ["更新搜索结果", "通知预约读者"], publish: "发送还书通知", ack: "完成处理", waiting: "等待中", received: "已收到", done: "已确认",
   mStatus: ["两个服务都在等待通知。", "两个服务都收到了还书通知。", "一个服务已完成，另一个还在处理中。", "两个服务都已确认处理完毕。"],
   more: "技术细节", route: "一种可能的路径",
-  summary: "Flashlight 处理应用的保存和搜索请求。Hitch 在多台服务器上保存数据副本。Tarp 读写每台服务器上的文件。"
 });
 
 Object.assign(window.translations['zh-Hant'], {
@@ -111,5 +106,4 @@ Object.assign(window.translations['zh-Hant'], {
   workers: ["更新搜尋結果", "通知預約讀者"], publish: "傳送還書通知", ack: "完成處理", waiting: "等待中", received: "已收到", done: "已確認",
   mStatus: ["兩個服務都在等待通知。", "兩個服務都收到了還書通知。", "一個服務已完成，另一個還在處理中。", "兩個服務都已確認處理完畢。"],
   more: "技術細節", route: "一種可能的路徑",
-  summary: "Flashlight 處理應用程式的儲存和搜尋請求。Hitch 在多台伺服器上儲存資料副本。Tarp 讀寫每台伺服器上的檔案。"
 });

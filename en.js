@@ -2,11 +2,9 @@ window.translations = {
   en: {
     title: "Keeping data consistent during updates",
     intro: "Related changes can be saved together so the records stay in sync. The database can also notify apps of changes and record new values on disk.",
-    demo: "Follow a save",
     layers: ["Save and search", "Data copies", "File access"],
     nav: "Contents", lang: "Language", auto: "Browser default",
     pause: "Pause all animations", resume: "Play all animations", top: "Back to top",
-    trace: ["Flashlight receives the data the app wants to save.", "Hitch records the same change on several servers.", "Tarp writes the data to a file on each server."],
     fMore: "Why does an index need extra space?",
     fDetail: "By default, the index stores a full copy of every book record it lists. Flashlight updates the original and copy together, so each index uses more space and increases the amount of data written.",
     all: "All books", results: "Natsume Sōseki · Available", filter: "Find available books by Natsume Sōseki", clear: "Show all books",
@@ -54,5 +52,4 @@ Object.assign(window.translations.en, {
   workers: ["Refresh results", "Notify reader"], publish: "Send return notice", ack: "Finish", waiting: "Waiting", received: "Received", done: "Confirmed",
   mStatus: ["Two services are waiting for a notice.", "Both services received the return notice.", "One service has finished. The other is still working.", "Both services have confirmed completion."],
   more: "Technical notes", route: "One possible route",
-  summary: "Flashlight handles saves and searches for your app. Hitch keeps copies of the data on several servers. Tarp reads and writes the files on each server."
 });

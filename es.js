@@ -1,11 +1,9 @@
 window.translations.es = {
   title: "Cómo mantener la coherencia al actualizar los datos",
   intro: "Guardar varios cambios a la vez evita contradicciones entre registros relacionados. La base de datos también puede avisar a las aplicaciones y escribir los nuevos valores en disco.",
-  demo: "Ver cómo se guarda",
   layers: ["Guardar y buscar", "Copias de datos", "Archivos"],
   nav: "Índice", lang: "Idioma", auto: "Idioma del navegador",
   pause: "Pausar todas las animaciones", resume: "Reproducir todas las animaciones", top: "Volver arriba",
-  trace: ["Flashlight recibe los datos que la aplicación quiere guardar.", "Hitch registra el cambio en varios servidores.", "Tarp escribe los datos en un archivo de cada servidor."],
   fMore: "¿Por qué necesita más espacio un índice?",
   fDetail: "Por defecto, el índice guarda una copia completa de cada ficha que incluye. Flashlight actualiza el original y la copia a la vez. Cada copia ocupa espacio y aumenta la cantidad de datos que se escriben.",
   all: "Todos los libros", results: "Natsume Sōseki · Disponibles", filter: "Ver libros disponibles de Natsume Sōseki", clear: "Ver todos los libros",
@@ -53,5 +51,4 @@ Object.assign(window.translations.es, {
   workers: ["Actualizar lista", "Avisar al lector"], publish: "Avisar de la devolución", ack: "Finalizar", waiting: "En espera", received: "Recibido", done: "Confirmado",
   mStatus: ["Dos servicios esperan el aviso.", "Ambos recibieron el aviso de devolución.", "Un servicio ya ha terminado. El otro sigue trabajando.", "Ambos han confirmado que terminaron."],
   more: "Notas técnicas", route: "Una ruta posible",
-  summary: "Flashlight gestiona las solicitudes de guardado y búsqueda de la aplicación. Hitch guarda copias de los datos en varios servidores. Tarp lee y escribe los archivos de cada servidor."
 });

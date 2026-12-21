@@ -3,76 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#070714">
-  <meta name="description" content="Flashlight is an open-source, horizontally scalable document database. Explore the architecture, document operations, storage and recovery in Flashlight, Hitch and Tarp.">
-  <title>Flashlight · Horizontally scalable document database</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Explore Flashlight, Flint, Whistle, Hitch and Tarp. Learn how sign-in, document storage and message delivery work through diagrams and interactive experiments.">
+  <title>Flashlight · Documentation</title>
   <link rel="icon" href="./light.svg">
-  <link rel="stylesheet" href="./style.css?rev=chapters">
-  <link rel="stylesheet" href="./scale.css?rev=chapters">
-  <link rel="stylesheet" href="./demo.css?rev=chapters">
-  <link rel="stylesheet" href="./index-lesson.css?rev=chapters">
-  <link rel="stylesheet" href="./schema.css?rev=chapters">
-  <script defer src="./en.js?rev=chapters"></script>
-  <script defer src="./ja.js?rev=chapters"></script>
-  <script defer src="./es.js?rev=chapters"></script>
-  <script defer src="./ko.js?rev=chapters"></script>
-  <script defer src="./zh.js?rev=chapters"></script>
-  <script defer src="./stack.js?rev=chapters"></script>
-  <script defer src="./guide.js?rev=gateway"></script>
-  <script defer src="./learn-flashlight.js?rev=databases"></script>
-  <script defer src="./learn-hitch.js?rev=gateway"></script>
-  <script defer src="./learn-tarp.js?rev=chapters"></script>
-  <script defer src="./home.js?rev=databases"></script>
-  <script defer src="./scale.js?rev=chapters"></script>
-  <script defer src="./overview.js?rev=chapters"></script>
-  <script defer src="./demo.js?rev=chapters"></script>
-  <script defer src="./index-lesson.js?rev=chapters"></script>
-  <script defer src="./schema.js?rev=chapters"></script>
-  <script defer src="./changes.js?rev=chapters"></script>
-  <script defer src="./wal.js?rev=chapters"></script>
-  <script defer src="./playback.js?rev=chapters"></script>
-  <script defer src="./article.js?rev=gateway"></script>
-  <script defer src="./waves.js?rev=chapters"></script>
+  <link rel="stylesheet" href="./lab.css">
+  <link rel="stylesheet" href="./scale.css">
+  <link rel="stylesheet" href="./demo.css">
+  <link rel="stylesheet" href="./index-lesson.css">
+  <link rel="stylesheet" href="./schema.css">
+  <link rel="stylesheet" href="./site.css">
+  <script defer src="./en.js"></script>
+  <script defer src="./ja.js"></script>
+  <script defer src="./es.js"></script>
+  <script defer src="./ko.js"></script>
+  <script defer src="./zh.js"></script>
+  <script defer src="./stack.js"></script>
+  <script defer src="./guide.js"></script>
+  <script defer src="./learn-flashlight.js"></script>
+  <script defer src="./learn-flint.js"></script>
+  <script defer src="./learn-whistle.js"></script>
+  <script defer src="./learn-hitch.js"></script>
+  <script defer src="./learn-tarp.js"></script>
+  <script defer src="./home.js"></script>
+  <script defer src="./scale.js"></script>
+  <script defer src="./demo.js"></script>
+  <script defer src="./index-lesson.js"></script>
+  <script defer src="./schema.js"></script>
+  <script defer src="./changes.js"></script>
+  <script defer src="./wal.js"></script>
+  <script defer src="./playback.js"></script>
+  <script defer src="./lab.js"></script>
+  <script defer src="./projects.js"></script>
+  <script defer src="./projects-ko.js"></script>
+  <script defer src="./projects-zh.js"></script>
+  <script defer src="./projects-es.js"></script>
+  <script defer src="./illustration.js"></script>
+  <script defer src="./site.js"></script>
 </head>
 <body id="top">
-  <a id="skip" href="#overview">Skip to article</a>
+  <a id="skip" href="#main">Skip to content</a>
   <header>
-    <div class="wrap mast">
-      <a class="brand" href="#top"><img src="./light.svg" width="33" height="35" alt="">Flashlight</a>
-      <nav>
-        <div class="group-links"></div>
-        <button id="menu" aria-expanded="false" aria-controls="chapters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="2"/></svg><span></span></button>
-        <div id="chapters" hidden></div>
-      </nav>
+    <div class="width bar">
+      <a class="brand" href="./"><img src="./light.svg" width="37" height="37" alt="">Flashlight</a>
+      <nav id="nav"></nav>
       <div class="tools">
-        <button id="motion"></button>
-        <label class="picker">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.5" ry="9.5"/><path d="M3 12H21"/></svg>
-          <span></span>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
-          <select id="lang"></select>
-        </label>
+        <button id="search" aria-haspopup="dialog"></button>
+        <label class="picker"><span></span><select id="lang"></select></label>
         <a class="github" href="https://github.com/anaregdesign/flashlight" aria-label="GitHub · Flashlight">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.8 11.8 0 0 0-3.73 23c.59.11.81-.26.81-.57v-2.2c-3.3.72-3.99-1.4-3.99-1.4-.54-1.36-1.32-1.72-1.32-1.72-1.07-.74.08-.72.08-.72 1.19.08 1.82 1.22 1.82 1.22 1.05 1.82 2.78 1.3 3.46.99.11-.77.42-1.3.76-1.6-2.63-.3-5.4-1.32-5.4-5.88 0-1.3.46-2.36 1.22-3.19-.12-.3-.53-1.5.12-3.14 0 0 1-.32 3.26 1.22a11.4 11.4 0 0 1 5.94 0c2.27-1.54 3.26-1.22 3.26-1.22.65 1.64.24 2.84.12 3.14a4.6 4.6 0 0 1 1.22 3.19c0 4.57-2.78 5.57-5.42 5.86.43.38.81 1.1.81 2.22v3.23c0 .31.22.69.82.57A11.8 11.8 0 0 0 12 .5Z"/></svg>
         </a>
+        <button id="menu" aria-expanded="false" aria-controls="nav"></button>
       </div>
     </div>
-    <div id="progress"></div>
   </header>
-  <main>
-    <section class="intro" id="overview">
-      <canvas aria-hidden="true"></canvas>
-      <div class="wrap hero"></div>
-    </section>
-    <article class="wrap">
-      <noscript>
-        <h1>Flashlight</h1>
-        <p>An open-source, horizontally scalable document database.</p>
-        <p>Add Flashlight servers to share requests. They all access the same data in Hitch. Hitch distributes keys across shards and replicates changes using Raft. Tarp handles files on each storage server and can repair limited damage with parity.</p>
-        <p>Enable JavaScript for interactive diagrams and language selection. <a href="https://github.com/anaregdesign/flashlight">Read the documentation on GitHub</a>.</p>
-      </noscript>
-    </article>
+  <main id="main" tabindex="-1">
+    <noscript>
+      <div class="width">
+        <h1>Flashlight documentation</h1>
+        <p>Enable JavaScript for translations and interactive diagrams, or explore the projects on GitHub.</p>
+        <ul>
+          <li><a href="https://github.com/anaregdesign/flashlight">Flashlight</a> stores and searches documents.</li>
+          <li><a href="https://github.com/anaregdesign/flint">Flint</a> handles sign-in.</li>
+          <li><a href="https://github.com/anaregdesign/whistle">Whistle</a> delivers messages to subscribers.</li>
+          <li><a href="https://github.com/anaregdesign/hitch">Hitch</a> distributes and replicates data.</li>
+          <li><a href="https://github.com/anaregdesign/tarp">Tarp</a> manages files inside each Hitch Store.</li>
+        </ul>
+      </div>
+    </noscript>
   </main>
-  <footer class="wrap"></footer>
+  <footer></footer>
+  <dialog aria-labelledby="search-label">
+    <div class="find"><label id="search-label" for="term"></label>
+      <input id="term" type="search" autocomplete="off" autofocus>
+      <button id="close-search"></button>
+    </div>
+    <div id="results"></div>
+  </dialog>
 </body>
 </html>
