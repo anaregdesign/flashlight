@@ -157,15 +157,15 @@ Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the in
 
 ## Prometheus metrics
 
-Flashlight exposes `GET /metrics` on the same private listener as the API. In mTLS mode, [configure Prometheus](docs/mutual-tls.md#prometheus) with a certificate for the metrics role.
+Flashlight exposes `GET /metrics` on the same private listener as the API. See the [shared Prometheus contract](docs/prometheus.md) and [migration queries](docs/operations.md#rpc-metrics-migration). In mTLS mode, [configure Prometheus](docs/mutual-tls.md#prometheus) with a certificate for the metrics role.
 
 | Area | Metrics |
 | --- | --- |
 | RPC traffic and errors | `flashlight_rpc_requests_total` by method and Connect status code. A successful call has `code="ok"`. |
-| RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers handler execution after message decoding. |
+| RPC latency and concurrency | `flashlight_rpc_duration_seconds` and `flashlight_rpc_in_flight` by method. Latency covers Connect handler execution, starting after message decoding for unary calls. |
 | HTTP processing and concurrency | `flashlight_http_document_duration_seconds` and `flashlight_http_document_in_flight` by method. These metrics cover admitted requests through the Connect handler, including decoding and response encoding. |
 | Batch and page size | `flashlight_apply_batch_operations` for decoded batches, and `flashlight_list_documents_returned` and `flashlight_query_documents_returned` for successful pages. |
-| Request admission | `flashlight_rpc_admission_rejections_total` counts requests rejected before decoding by reason. |
+| Request admission | `flashlight_rpc_admission_rejections_total` counts early rejections by pool and reason. `flashlight_rpc_admission_in_flight` and `flashlight_rpc_admission_capacity` give occupied and configured slots for each pool. |
 | BatchGet key slots | `flashlight_batch_get_keys_total` counts requested, duplicate, found, and missing slots on successful calls. |
 | Query work | `flashlight_query_index_entries_examined_total` counts returned covering rows, `flashlight_query_documents_read_total` counts decode attempts, and `flashlight_query_document_bytes_read_total` counts encoded bytes before projection. |
 | Hitch Apply | `flashlight_storage_commit_duration_seconds` times SDK Apply attempts, and `flashlight_storage_commit_outcomes_total` counts `committed`, `not_applied`, and `unknown` outcomes. Attempts include check-only transactions and can outnumber successful RPCs. |

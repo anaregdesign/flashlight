@@ -15,7 +15,7 @@ JOB = '{job="flashlight"}'
 # Keep the original sample timestamp by applying timestamp before filtering.
 SUCCESSFUL_SCRAPE = f'timestamp(up{JOB}) and (up{JOB} == 1)'
 OPENER = build_opener(ProxyHandler({}))
-IN_FLIGHT = {"flashlight_http_document_in_flight", "flashlight_rpc_in_flight"}
+IN_FLIGHT = {"flashlight_http_document_in_flight", "flashlight_rpc_in_flight", "flashlight_rpc_admission_in_flight"}
 ONE_MILLISECOND = Decimal("0.001")
 PROCESS_START = "process_start_time_seconds"
 
@@ -152,7 +152,7 @@ def report(url, output):
 
     # Range selectors omit their left endpoint. Include both boundary scrapes.
     interval_ms = int((Decimal(end) - Decimal(start)) / ONE_MILLISECOND) + 2
-    patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_hitch_keyspace_ready|"
+    patterns = ("up|scrape_duration_seconds|flashlight_.*_in_flight|flashlight_rpc_admission_capacity|flashlight_hitch_keyspace_ready|"
                 ".*_total|go_goroutines|go_memstats_heap_alloc_bytes|process_resident_memory_bytes|"
                 + PROCESS_START)
     timeline_query = '{job="flashlight",__name__=~"' + patterns + '"}' + f"[{interval_ms}ms]"

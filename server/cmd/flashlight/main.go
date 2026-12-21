@@ -75,10 +75,10 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 func serverRoutes(runtime *direct.Runtime, telemetry *metrics.Metrics) httpserver.Routes {
 	path, handler := runtime.Handler(httpserver.Caller, telemetry.Interceptor())
 	return httpserver.Routes{
-		DocumentPath:     path,
-		DocumentHandler:  telemetry.ObserveDocumentHTTP(handler),
-		MetricsHandler:   telemetry.Handler(),
-		Ready:            runtime.Ready,
-		ObserveRejection: telemetry.ObserveAdmissionRejection,
+		DocumentPath:    path,
+		DocumentHandler: telemetry.ObserveDocumentHTTP(handler),
+		MetricsHandler:  telemetry.Handler(),
+		Ready:           runtime.Ready,
+		ObservePool:     telemetry.ObserveAdmissionPool,
 	}
 }

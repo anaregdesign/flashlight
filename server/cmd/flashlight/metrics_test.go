@@ -81,6 +81,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 
 	for range 2 {
 		scrape := request(http.MethodGet, "/metrics", "", http.StatusOK)
+		assertMetricContract(t, []byte(scrape))
 		if strings.Contains(scrape, "private-collection") || strings.Contains(scrape, "private-id") || strings.Contains(scrape, "private-method") {
 			t.Error("scrape contained a collection, document ID, or unknown method")
 		}

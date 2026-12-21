@@ -60,8 +60,9 @@ def hist(prom, name, **labels):
     return count, total
 
 
-def timeline_values(prom, name):
+def timeline_values(prom, name, **labels):
     values = (float(value) for row in prom["timeline"] if row["metric"].get("__name__") == name
+              and all(row["metric"].get(key) == expected for key, expected in labels.items())
               for _, value in row["values"])
     return [value for value in values if math.isfinite(value)]
 
@@ -72,6 +73,18 @@ def ratio(value, denominator, scale=1):
 
 def fmt(value, digits=2):
     return "–" if value is None else f"{value:,.{digits}f}"
+
+
+def admission_rows(run, prom):
+    for pool in ("unary", "watch"):
+        capacity = timeline_values(prom, "flashlight_rpc_admission_capacity", pool=pool)
+        if not capacity:
+            continue
+        occupied = timeline_values(prom, "flashlight_rpc_admission_in_flight", pool=pool)
+        rejections = [delta(prom, "flashlight_rpc_admission_rejections_total", pool=pool, reason=reason)
+                      for reason in ("overloaded", "body_limit", "draining")]
+        yield (run, pool, fmt(max(capacity), 0), fmt(max(occupied, default=None), 0),
+               *(fmt(n, 0) for n in rejections))
 
 
 def captures(path):
@@ -136,6 +149,7 @@ def add_run(path, case, tables):
             method, code = row["labels"]["method"], row["labels"]["code"]
             by_method.setdefault(method, {})[code] = row["delta"]
     scrape = prom["scrape"]
+    tables["admission"].extend(admission_rows(name, prom))
     overload = delta(prom, "flashlight_rpc_admission_rejections_total", reason="overloaded")
     rss = max(timeline_values(prom, "process_resident_memory_bytes"), default=None)
     ready = min(timeline_values(prom, "flashlight_hitch_keyspace_ready"), default=None)
@@ -234,7 +248,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", type=Path, nargs="+", help="one or more run or matrix directories")
     args = parser.parse_args()
-    tables = {name: [] for name in ("provenance", "operations", "resources", "rpc", "transactions", "writes", "queries", "batch_get", "lists")}
+    tables = {name: [] for name in ("provenance", "operations", "resources", "admission", "rpc", "transactions", "writes", "queries", "batch_get", "lists")}
     completed = 0
     for path in args.paths:
         paired = []
@@ -251,6 +265,7 @@ def main():
     table(["Run", "Hitch route", "Runner revision", "Server revision", "SDK benchmark revision"], tables["provenance"])
     table(["Run", "Operation", "Success/s", "p95 ms", "p99 ms", "Docs read/s", "Docs written/s", "Client errors"], tables["operations"])
     table(["Run", "Good scrapes", "Failed scrapes", "Max scrape gap s", "Server CPU cores", "Client CPU cores", "Peak RSS MiB", "Alloc MiB/s", "Alloc B/Document RPC", "Min recorded Hitch readiness", "Overload"], tables["resources"])
+    table(["Run", "Pool", "Capacity", "Peak sampled in flight", "Overloaded", "Body limit", "Draining"], tables["admission"])
     table(["Run", "Method", "SDK direct successes", "Server OK", "Counts", "Server errors"], tables["rpc"])
     table(["Run", "Transaction attempts", "Successful", "Callbacks/attempt", "BatchGet RPCs/attempt", "Apply RPCs/attempt"], tables["transactions"])
     table(["Run", "Committed Hitch attempts", "Not applied", "Unknown", "Mean Hitch Apply ms"], tables["writes"])

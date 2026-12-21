@@ -14,39 +14,54 @@ import (
 // Allow transport framing in addition to the encoded RPC message.
 const httpFramingAllowance = 64 << 10
 
-func limitRPCRequests(lifetime context.Context, next http.Handler, observeRejection func(string), config Config, draining *atomic.Bool) http.Handler {
+// PoolObserver binds an admission pool once and returns its rejection observer.
+type PoolObserver func(name string, capacity int, occupied func() int) func(reason string)
+
+type admissionPool struct {
+	slots    chan struct{}
+	rejected func(string)
+}
+
+func limitRPCRequests(lifetime context.Context, next http.Handler, observePool PoolObserver, config Config, draining *atomic.Bool) http.Handler {
 	// Saturating the long-lived pool must not prevent a unary ACK.
-	unary := make(chan struct{}, config.MaxInFlight)
-	watches := make(chan struct{}, config.MaxInFlight)
+	newPool := func(name string) admissionPool {
+		slots := make(chan struct{}, config.MaxInFlight)
+		p := admissionPool{slots: slots}
+		if observePool != nil {
+			p.rejected = observePool(name, cap(slots), func() int { return len(slots) })
+		}
+		return p
+	}
+	unary, watches := newPool("unary"), newPool("watch")
 	maxHTTPBodyBytes := config.MaxMessageBytes + httpFramingAllowance
 	boundedBody := http.MaxBytesHandler(next, maxHTTPBodyBytes)
 	writer := connect.NewErrorWriter()
-	reject := func(response http.ResponseWriter, request *http.Request, reason string, code connect.Code, message string) {
-		if observeRejection != nil {
-			observeRejection(reason)
+	reject := func(pool admissionPool, response http.ResponseWriter, request *http.Request, reason string, code connect.Code, message string) {
+		if pool.rejected != nil {
+			pool.rejected(reason)
 		}
 		closeEarlyHTTP1(response, request)
 		_ = writer.Write(response, request, connect.NewError(code, errors.New(message)))
 	}
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		if draining.Load() {
-			reject(response, request, "draining", connect.CodeUnavailable, "server is draining")
-			return
-		}
-		if request.ContentLength > maxHTTPBodyBytes {
-			reject(response, request, "body_limit", connect.CodeResourceExhausted, "request body is too large")
-			return
-		}
 		admitted := unary
 		isWatch := request.URL.Path == pbconnect.DocumentServiceWatchChangesProcedure
 		if isWatch {
 			admitted = watches
 		}
+		if draining.Load() {
+			reject(admitted, response, request, "draining", connect.CodeUnavailable, "server is draining")
+			return
+		}
+		if request.ContentLength > maxHTTPBodyBytes {
+			reject(admitted, response, request, "body_limit", connect.CodeResourceExhausted, "request body is too large")
+			return
+		}
 		select {
-		case admitted <- struct{}{}:
-			defer func() { <-admitted }()
+		case admitted.slots <- struct{}{}:
+			defer func() { <-admitted.slots }()
 		default:
-			reject(response, request, "overloaded", connect.CodeResourceExhausted, "too many requests in progress")
+			reject(admitted, response, request, "overloaded", connect.CodeResourceExhausted, "too many requests in progress")
 			return
 		}
 		if isWatch {
@@ -111,7 +126,7 @@ func readiness(ready func(context.Context) bool, draining *atomic.Bool) http.Han
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")
 		if draining.Load() || (ready != nil && !ready(request.Context())) || draining.Load() {
-			http.Error(response, "database is not ready", http.StatusServiceUnavailable)
+			response.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		response.WriteHeader(http.StatusNoContent)
