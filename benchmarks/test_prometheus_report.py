@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from prometheus_report import report
+from summarize_workloads import admission_rows
 
 
 class PrometheusReportTest(unittest.TestCase):
@@ -18,6 +19,12 @@ class PrometheusReportTest(unittest.TestCase):
         timeline = [
             series("up", [(10, 1), (11, 1), (12, 1), (13, 1)]),
             series("go_memstats_alloc_bytes_total", counter),
+            series("flashlight_rpc_admission_capacity", [(10, 8), (13, 8)], pool="unary"),
+            series("flashlight_rpc_admission_capacity", [(10, 8), (13, 8)], pool="watch"),
+            series("flashlight_rpc_admission_in_flight", [(10, 0), (11, 8), (13, 0)], pool="unary"),
+            series("flashlight_rpc_admission_in_flight", [(10, 0), (11, 3), (13, 0)], pool="watch"),
+            series("flashlight_rpc_admission_rejections_total", [(10, 4), (13, 9)], pool="unary", reason="overloaded"),
+            series("flashlight_rpc_admission_rejections_total", [(10, 3), (13, 4)], pool="watch", reason="body_limit"),
             # A new status label has no baseline sample at the first scrape.
             series("flashlight_rpc_requests_total", [(12, 3), (13, 4)], method="Get", code="unavailable"),
         ]
@@ -62,3 +69,11 @@ class PrometheusReportTest(unittest.TestCase):
         self.assertEqual(result["discontinuities"], [])
         new_series = next(item for item in result["counters"] if item["labels"].get("code") == "unavailable")
         self.assertEqual(new_series["delta"], 4)
+
+    def test_admission_slots_and_rejections_by_pool(self):
+        result = self.run_report([(10, 0), (13, 1)])
+        self.assertIn("flashlight_rpc_admission_capacity", result["timeline_query"])
+        self.assertEqual(list(admission_rows("sample", result)), [
+            ("sample", "unary", "8", "8", "5", "0", "0"),
+            ("sample", "watch", "8", "3", "0", "1", "0"),
+        ])

@@ -26,7 +26,9 @@ func testAdmissionConfig() Config {
 
 func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 	rejections := make(map[string]int)
-	observeRejection := func(reason string) { rejections[reason]++ }
+	observePool := func(name string, _ int, _ func() int) func(string) {
+		return func(reason string) { rejections[name+"/"+reason]++ }
+	}
 	limits := testAdmissionConfig()
 	limits.MaxInFlight = 1
 	var draining atomic.Bool
@@ -37,7 +39,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 		close(entered)
 		<-release
 		w.WriteHeader(http.StatusNoContent)
-	}), observeRejection, limits, &draining)
+	}), observePool, limits, &draining)
 	active := make(chan int, 1)
 	go func() {
 		response := httptest.NewRecorder()
@@ -78,7 +80,7 @@ func TestDocumentAdmissionRejectsBeforeDecoding(t *testing.T) {
 		t.Fatalf("admitted request status = %d", result)
 	}
 	for _, reason := range []string{"body_limit", "draining", "overloaded"} {
-		if count := rejections[reason]; count != 1 {
+		if count := rejections["unary/"+reason]; count != 1 {
 			t.Errorf("rejection count for %s = %d, want 1", reason, count)
 		}
 	}
@@ -255,5 +257,62 @@ func TestUnreadyCanRecoverAndShutdownDrainsAdmittedRequest(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("server did not exit after draining")
+	}
+}
+
+func TestProbeContract(t *testing.T) {
+	server := &Server{config: testAdmissionConfig()}
+	var ready bool
+	calls := 0
+	routes := Routes{
+		DocumentPath:    "/service/",
+		DocumentHandler: http.NotFoundHandler(),
+		Ready: func(context.Context) bool {
+			calls++
+			return ready
+		},
+	}
+	handler := server.Handler(routes)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, tc := range []struct {
+			storage, drain bool
+			want           int
+		}{
+			{true, false, http.StatusNoContent},
+			{false, false, http.StatusServiceUnavailable},
+			{false, true, http.StatusServiceUnavailable},
+			{true, true, http.StatusServiceUnavailable},
+			{true, false, http.StatusNoContent},
+		} {
+			ready = tc.storage
+			server.draining.Store(tc.drain)
+			for _, path := range []string{"/livez", "/readyz"} {
+				want, wantCalls := http.StatusNoContent, calls
+				if path == "/readyz" {
+					want = tc.want
+					if !tc.drain {
+						wantCalls++
+					}
+				}
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+				if w.Code != want || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" || calls != wantCalls {
+					t.Fatalf("%s %s (storage=%t, drain=%t): got %d, body %q, cache %q, reads %d. Want %d and %d reads", method, path, ready, tc.drain, w.Code, w.Body, w.Header().Get("Cache-Control"), calls, want, wantCalls)
+				}
+			}
+		}
+	}
+	// Both methods honor the same certificate roles before a readiness check.
+	server.auth = &clientAuth{probe: map[string]struct{}{"spiffe://apps/probe": {}}}
+	handler = server.Handler(routes)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, path := range []string{"/livez", "/readyz"} {
+			before := calls
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+			if w.Code != http.StatusForbidden || calls != before {
+				t.Fatalf("unauthorized %s %s returned %d with %d manifest checks", method, path, w.Code, calls-before)
+			}
+		}
 	}
 }

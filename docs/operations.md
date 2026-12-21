@@ -7,7 +7,8 @@ Flashlight serves one initialized Hitch Keyspace per registered database. Use th
 - Provision the Hitch cluster and [configure its connection](configuration.md#hitch-connection). Run `flashlight-init` for a new, unused Keyspace only. Start the Server with mTLS and authenticate probes with a separate [probe identity](mutual-tls.md).
 - For [change delivery](changes.md), provision matching Store policy before bootstrap. For asynchronous indexes run one static worker per partition or a [managed worker pool](managed.md) per database. Keep the projection Group protected and unfiltered. With timed retention, start external consumers before admitting writes. Use `RequireOrigin` when starting a new Group that needs offset zero. Without it a first subscription can begin at the oldest retained offset after expiry.
 - The Server validates every manifest before binding. An absent, invalid, or inaccessible manifest prevents startup. Configure a supervisor with restart backoff; for repeat failures, inspect the target Keyspace, Hitch route, credentials, Gateway and Store logs. Do not rerun initialization or switch to an empty database as a recovery shortcut.
-- `/readyz` returns 204 while every registered database passed its latest authenticated manifest check and the Server is accepting requests, otherwise 503. Each authenticated probe checks the manifests on demand with up to eight simultaneous reads and a shared 1.5-second deadline. Bursts share results for 500 ms. The readiness metric shows the latest observation. Without probes there are no manifest health reads. This check excludes consumer lag and individual shard health. It does not block Document RPCs on its own. `/livez` reports process liveness independently. Use a known point read and indexed query, routed to representative shards, when diagnosing partial availability.
+- Authorized `GET` and `HEAD` requests to `/livez` and `/readyz` return an empty body and `Cache-Control: no-store`. Liveness returns 204 as long as the process can respond, even during drain.
+- `/readyz` returns 204 while every registered database passed its latest authenticated manifest check and the Server is accepting requests, otherwise 503. Each authenticated probe checks the manifests on demand with up to eight simultaneous reads and a shared 1.5-second deadline. Bursts share results for 500 ms. The readiness metric shows the latest observation. Without probes there are no manifest health reads. This check excludes consumer lag and individual shard health. It does not block Document RPCs on its own. Use a known point read and indexed query, routed to representative shards, when diagnosing partial availability.
 - A transient Hitch outage can make a running Server unready without terminating it. On shutdown it first reports unready and rejects new Document work, then drains admitted requests for up to `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. Keep the orchestrator's stop grace longer than that. Shut down Flashlight before removing Store access during a planned stop.
 
 Bound caller concurrency and deadlines against the [HTTP settings](configuration.md#http-limits-and-deadlines). A report of `CommitOutcomeUnknown`, a lost reply, or a deadline after dispatch requires reconciliation, not automatic replay. On `RESOURCE_EXHAUSTED`, distinguish admission overload from message and transaction limits before retrying or shrinking a batch. Do not split an operation that needs all-or-none semantics.
@@ -23,6 +24,24 @@ Drain terminating Pods as described above. If a response is lost during a rollou
 Use the [Flashlight metrics](../README.md#prometheus-metrics) to separate application RPC latency, admission errors, query decode work, and Hitch SDK Apply outcomes. Watch Store quorum/replica health, unapplied work, and actual filesystem free space using [Hitch's capacity and observability guidance](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/operations.md#store-capacity-preflight). Full covering documents amplify writes and storage for indexed collections; budget for old and new tuples on updates and for each replica. Deleting a document removes synchronous covering rows in the same transaction. Asynchronous rows remain visible until reconciliation. Budget for the projected image, covering rows, counters and pending changes. Each deleted ID retains its key, a nine-byte marker and storage overhead until recreation. Account for these rows when sizing List scans and backups. Do not force Flashlight online compaction; reclamation belongs to Hitch.
 
 Monitor worker exits, pending publications and Group lag by partition. Keep the proxy idle timeout above the 15-second heartbeat with room for network and election delays. Ensure it forwards streaming responses without buffering. Reconnects may land on any healthy Server. Every Server must use the same policy, Keyspace, Group bindings and Hitch principal. On shutdown drain traffic, then allow clients to reopen interrupted watches. Never infer a successful ACK from a closed stream. Timed retention can discard unacknowledged notices. On protected Topics, one stalled Group can eventually block writes. See [retention policy and sizing](changes.md#provision-the-feed) and [gap recovery](changes.md#recover-after-a-gap).
+
+### RPC metrics migration
+
+Server v0.15.0 uses the [shared Prometheus contract](prometheus.md). The admission rejection counter now has a `pool` label. `unary` and `watch` each have their own `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` slots. The `watch` pool serves only `WatchChanges`. Use separate alerts to detect a saturated pool while the other has space.
+
+Both gauges reflect the actual admission semaphore. A slot stays occupied through decoding, handler execution and response writes. The HTTP measurements apply to known Document paths. The Connect handler measurements exclude rejections before dispatch. A watch contributes one completion when the stream ends. Bare context cancellation and deadline errors now report `canceled` and `deadline_exceeded`. The RPC histogram adds finite buckets through 120 seconds. Group latency queries by Server version during a mixed rollout to keep bucket sets consistent.
+
+To keep a per-target rejection rate grouped by reason across versions, sum across pools. `overloaded` means the selected pool was full. `body_limit` reflects an oversized declared body. `draining` means the Server was closing.
+
+```promql
+sum without (pool) (rate(flashlight_rpc_admission_rejections_total[5m]))
+```
+
+Inspect the occupied fraction of each pool on each target.
+
+```promql
+flashlight_rpc_admission_in_flight / flashlight_rpc_admission_capacity
+```
 
 ## Monitoring background work
 

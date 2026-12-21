@@ -36,11 +36,11 @@ type Config struct {
 
 // Routes supplies the application's existing handlers and storage health signal.
 type Routes struct {
-	DocumentPath     string
-	DocumentHandler  http.Handler
-	MetricsHandler   http.Handler
-	Ready            func(context.Context) bool
-	ObserveRejection func(string)
+	DocumentPath    string
+	DocumentHandler http.Handler
+	MetricsHandler  http.Handler
+	Ready           func(context.Context) bool
+	ObservePool     PoolObserver
 }
 
 // Server serves one instance of the Flashlight HTTP endpoint.
@@ -98,7 +98,7 @@ func (s *Server) Handler(routes Routes) http.Handler {
 
 func (s *Server) handler(lifetime context.Context, routes Routes) http.Handler {
 	mux := http.NewServeMux()
-	document := limitRPCRequests(lifetime, routes.DocumentHandler, routes.ObserveRejection, s.config, &s.draining)
+	document := limitRPCRequests(lifetime, routes.DocumentHandler, routes.ObservePool, s.config, &s.draining)
 	mux.Handle(routes.DocumentPath, s.auth.protectDocument(document))
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", s.auth.protectMetrics(routes.MetricsHandler))

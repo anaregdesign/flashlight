@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -52,7 +53,7 @@ func New() *Metrics {
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "flashlight_rpc_duration_seconds",
 			Help:    "RPC handler duration in seconds, including the lifetime of streaming calls.",
-			Buckets: latencyBuckets,
+			Buckets: append(latencyBuckets, 15, 20, 25, 30, 60, 120),
 		}, []string{"method"}),
 		inFlight: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "flashlight_rpc_in_flight",
@@ -88,8 +89,8 @@ func New() *Metrics {
 		}),
 		admission: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flashlight_rpc_admission_rejections_total",
-			Help: "Document requests rejected before decoding by reason.",
-		}, []string{"reason"}),
+			Help: "Document requests rejected before decoding by admission pool and reason.",
+		}, []string{"pool", "reason"}),
 	}
 	m.batchGet = newBatchGetMetrics(m.registry)
 	m.query = newQueryMetrics(m.registry)
@@ -108,9 +109,6 @@ func New() *Metrics {
 	}
 	for _, outcome := range []string{"committed", "not_applied", "unknown"} {
 		m.commitOutcomes.WithLabelValues(outcome)
-	}
-	for _, reason := range []string{"overloaded", "draining", "body_limit"} {
-		m.admission.WithLabelValues(reason)
 	}
 	return m
 }
@@ -134,17 +132,38 @@ func (m *Metrics) observeCall(method string) func(error) {
 		}
 		inFlight.Dec()
 		m.duration.WithLabelValues(method).Observe(elapsed.Seconds())
-		code := "ok"
-		if err != nil {
-			code = connect.CodeOf(err).String()
-		}
-		m.requests.WithLabelValues(method, code).Inc()
+		m.requests.WithLabelValues(method, handlerCode(err)).Inc()
 	}
+}
+
+// Connect translates bare context errors after invoking interceptors. Preserve
+// an explicit Connect status even if its cause is a different context error.
+func handlerCode(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	var rpcErr *connect.Error
+	switch {
+	case errors.As(err, &rpcErr):
+		code := rpcErr.Code()
+		if code >= connect.CodeCanceled && code <= connect.CodeUnauthenticated {
+			return code.String()
+		}
+	case errors.Is(err, context.Canceled):
+		return connect.CodeCanceled.String()
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.CodeDeadlineExceeded.String()
+	}
+	return connect.CodeUnknown.String()
 }
 
 func (m *Metrics) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
-		done := m.observeCall(methodName(request.Spec().Procedure))
+		procedure := request.Spec().Procedure
+		if _, known := m.transport[procedure]; !known {
+			return next(ctx, request)
+		}
+		done := m.observeCall(methodName(procedure))
 		if apply, ok := request.Any().(*pb.ApplyRequest); ok {
 			m.applyBatch.Observe(float64(len(apply.GetBatch())))
 		}
@@ -172,15 +191,37 @@ func (m *Metrics) WrapStreamingClient(next connect.StreamingClientFunc) connect.
 
 func (m *Metrics) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		done := m.observeCall(methodName(conn.Spec().Procedure))
+		procedure := conn.Spec().Procedure
+		if _, known := m.transport[procedure]; !known {
+			return next(ctx, conn)
+		}
+		done := m.observeCall(methodName(procedure))
 		err := next(ctx, conn)
 		done(err)
 		return err
 	}
 }
 
-func (m *Metrics) ObserveAdmissionRejection(reason string) {
-	m.admission.WithLabelValues(reason).Inc()
+// ObserveAdmissionPool binds one Server pool before serving. The scrape reads
+// occupancy from the semaphore itself, including decoding and response writes.
+func (m *Metrics) ObserveAdmissionPool(pool string, capacity int, occupied func() int) func(string) {
+	labels := prometheus.Labels{"pool": pool}
+	limit := prometheus.NewGauge(prometheus.GaugeOpts{
+		Name:        "flashlight_rpc_admission_capacity",
+		Help:        "Configured number of concurrent Document requests per admission pool.",
+		ConstLabels: labels,
+	})
+	limit.Set(float64(capacity))
+	inFlight := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name:        "flashlight_rpc_admission_in_flight",
+		Help:        "Document request slots currently occupied in each admission pool.",
+		ConstLabels: labels,
+	}, func() float64 { return float64(occupied()) })
+	m.registry.MustRegister(limit, inFlight)
+	for _, reason := range []string{"overloaded", "draining", "body_limit"} {
+		m.admission.WithLabelValues(pool, reason)
+	}
+	return func(reason string) { m.admission.WithLabelValues(pool, reason).Inc() }
 }
 
 func (m *Metrics) ObserveHitchCommit(duration time.Duration, outcome string) {
