@@ -26,7 +26,7 @@ Monitor worker exits, pending publications and Group lag by partition. Keep the 
 
 ## Monitoring background work
 
-Enable [background metrics](configuration.md#background-metrics) on each worker, controller and rebuild process. For example, set `FLASHLIGHT_BACKGROUND_METRICS_ADDR=127.0.0.1:9101` on a worker and run `curl --fail http://127.0.0.1:9101/metrics` from a trusted sidecar in its Pod. Keep the endpoint private. Add cluster, database, role and instance labels in the scraper. Watch process exits and collect logs independently because a job can finish or fail between scrapes. Server readiness excludes projection progress.
+Enable [background metrics](configuration.md#background-metrics) on each worker, controller and rebuild process. For example, set `FLASHLIGHT_METRICS_LISTEN_ADDR=127.0.0.1:9101` on a worker and run `curl --fail http://127.0.0.1:9101/metrics` from a trusted sidecar in its Pod. Keep the endpoint private. Add cluster, database, role and instance labels in the scraper. Watch process exits and collect logs independently because a job can finish or fail between scrapes. Server readiness excludes projection progress.
 
 ### Interpreting the metrics
 

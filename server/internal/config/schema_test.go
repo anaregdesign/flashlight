@@ -19,7 +19,7 @@ func lookup(values map[string]string) Lookup {
 
 func databaseEnv() map[string]string {
 	return map[string]string{
-		"FLASHLIGHT_DATABASE": "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
+		"FLASHLIGHT_HITCH_KEYSPACE": "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
 		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
@@ -113,7 +113,7 @@ func TestLoadInitializer(t *testing.T) {
 
 func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 	for name := range databaseEnv() {
-		if name == "FLASHLIGHT_DATABASE" {
+		if name == "FLASHLIGHT_HITCH_KEYSPACE" {
 			continue
 		}
 		values := databaseEnv()

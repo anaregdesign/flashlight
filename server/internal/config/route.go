@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -12,29 +11,18 @@ import (
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
-func parseDatabases(raw string) ([]string, error) {
-	var names []string
-	if err := json.Unmarshal([]byte(raw), &names); err != nil || len(names) == 0 {
-		return nil, errors.New("expected a nonempty JSON array of database names")
-	}
-	seen := make(map[string]bool, len(names))
-	for _, name := range names {
-		if _, err := keyspaceName(name); err != nil {
-			return nil, err
-		}
-		if seen[name] {
-			return nil, errors.New("duplicate database")
-		}
-		seen[name] = true
-	}
-	return names, nil
+type hitchRoute struct {
+	Mode     HitchMode
+	Seeds    []hitch.SeedStore
+	Endpoint string
 }
 
-func keyspaceName(raw string) (string, error) {
-	if !hitch.ValidKeyspace(raw) {
-		return "", errors.New("must be a canonical Hitch keyspace name")
+func readRoute(env *environment) hitchRoute {
+	env.mode = read(env, hitchMode)
+	if env.err == nil && env.mode == Gateway && hitchEndpoint.rule == forbidden {
+		env.err = fmt.Errorf("%s: Gateway is unsupported", hitchMode.name)
 	}
-	return raw, nil
+	return hitchRoute{Mode: env.mode, Seeds: read(env, hitchSeeds), Endpoint: read(env, hitchEndpoint)}
 }
 
 type HitchMode string
@@ -62,7 +50,7 @@ func hitchOrigin(raw string) (*url.URL, error) {
 	if port := endpoint.Port(); port != "" {
 		_, _, splitErr := net.SplitHostPort(endpoint.Host)
 		n, err := strconv.ParseUint(port, 10, 16)
-		if splitErr != nil || err != nil || n == 0 {
+		if splitErr != nil || err != nil || n == 0 || strconv.FormatUint(n, 10) != port {
 			return nil, errors.New("invalid HTTPS host or port")
 		}
 	}

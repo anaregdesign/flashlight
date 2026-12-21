@@ -18,9 +18,9 @@ scripts/check-hitch.sh
 
 The script runs the same suite in Direct and Gateway modes. Only Gateway can reach both Docker networks in the second run. Each run builds Flashlight, creates a private three-Store Hitch cluster, initializes separate Keyspaces, checks database isolation and exercises reads, writes, indexed queries, change delivery across replicas, asynchronous projections, rebuild and restart recovery over mTLS. It removes its disposable resources at exit. To deploy against your own cluster, follow the [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index), [configuration reference](docs/configuration.md), and [mTLS guide](docs/mutual-tls.md).
 
-## Kubernetes with Helm
+## Server configuration
 
-The [flashlight-hitch chart](deploy/helm/flashlight-hitch/README.md) installs a private Flashlight Service and three persistent Hitch Stores on separate nodes. Chart `0.4.1` pins Flashlight Server `v0.13.3` and Hitch `v0.19.0`. Choose `hitch.mode=direct` or set `hitch.mode=gateway` to run two stateless Gateways behind an internal Service. In Gateway mode the Server and initialization Jobs use client certificates and an egress policy limited to DNS and Gateway. Use a CNI that enforces NetworkPolicy. Set `databases` in Helm values. On a fresh install, each database gets its own initialization Job and index definitions. All authorized Document clients share access to the entire list. Prepare mTLS Secrets before installation. To try the packaged chart on a disposable local cluster, run `deploy/helm/kind-smoke.sh`. [Chart verification and OCI releases](deploy/helm/README.md)
+Check the [configuration reference](docs/configuration.md) for every command's environment variables. The [environment contract](docs/environment.md) defines required and forbidden settings. Before upgrading to Server v0.15.0, [rename the single Keyspace and metrics settings](docs/configuration.md#upgrade-to-v0150).
 
 ## API
 
@@ -45,7 +45,7 @@ Every request requires a top-level `database` field. For example, Get accepts `{
 
 ## Node.js and Bun SDK
 
-The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.14.0`.
+The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. Install [`flashlight-sdk@0.1.1`](https://www.npmjs.com/package/flashlight-sdk/v/0.1.1) for Flashlight Server `v0.15.0`.
 
 ```sh
 npm install --save-exact flashlight-sdk@0.1.1
@@ -70,8 +70,8 @@ Import `github.com/anaregdesign/flashlight/sdks/go` for document fields, [typed 
 Initialize each fresh Keyspace separately with [Direct or Gateway connection settings](docs/service-client-release.md#start-the-server-with-an-expiry-index) in the environment.
 
 ```sh
-FLASHLIGHT_DATABASE=blog flashlight-init
-FLASHLIGHT_DATABASE=sns flashlight-init
+FLASHLIGHT_HITCH_KEYSPACE=blog flashlight-init
+FLASHLIGHT_HITCH_KEYSPACE=sns flashlight-init
 FLASHLIGHT_DATABASES='["blog","sns"]' flashlight
 ```
 
@@ -149,7 +149,7 @@ A lost response, deadline, or `*sdk.CommitOutcomeUnknown` detail on `UNAVAILABLE
 
 ## Administration
 
-Set `FLASHLIGHT_DATABASES` on each Server to the same nonempty JSON array of distinct database names. Set `FLASHLIGHT_DATABASE` to one name for each initializer, manager, projection or rebuild process. All registered manifests must be valid for startup and readiness. Never rerun initialization on a populated Keyspace.
+Set `FLASHLIGHT_DATABASES` on each Server to the same nonempty JSON array of distinct database names. Set `FLASHLIGHT_HITCH_KEYSPACE` to one name for each initializer, manager, projection or rebuild process. All registered manifests must be valid for startup and readiness. Never rerun initialization on a populated Keyspace.
 
 Initialize a dedicated, empty Keyspace with `flashlight-init` and declare the indexes and optional feed together. Pause writes and projection workers before a [one-shot or resumable rebuild](docs/rebuild.md) of asynchronous indexes. Flashlight has no Admin RPCs, live catalog changes, local backup format or online compaction commands. Use Hitch's [online backup and restore](docs/operations.md#online-backup) procedure. Preserve the source when [transferring data](docs/admin.md#replace-an-older-format).
 
@@ -188,7 +188,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdks/go/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.14.0) | Go applications |
 | Flashlight Direct Go SDK | [`sdks/go/direct/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.14.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.14.0) | `ghcr.io/anaregdesign/flashlight:v0.14.0` |
+| Flashlight Server | [`server/v0.15.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.15.0) | `ghcr.io/anaregdesign/flashlight:v0.15.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |

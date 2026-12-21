@@ -110,7 +110,7 @@ fixture_start_stores() {
 fixture_flashlight() {
     docker run "${fixture_route[@]}" \
         --mount "type=bind,source=$fixture_dir/$fixture_identity,target=/hitch-tls,readonly" \
-        --env FLASHLIGHT_DATABASES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_DATABASE="$fixture_keyspace" \
+        --env FLASHLIGHT_DATABASES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_HITCH_KEYSPACE="$fixture_keyspace" \
         --env "FLASHLIGHT_HITCH_OPERATION_TIMEOUT=${fixture_timeout:-10s}" \
         --env FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem --env FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/cert.pem \
         --env FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/key.pem "$@"

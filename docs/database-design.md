@@ -165,7 +165,7 @@ All eight DocumentService requests carry a required `database` string. An omitte
 
 Document identities share access to all registered databases. Existing route permissions and change Group bindings still apply across the endpoint. Any shared Group name must be provisioned on each feed where it is used. Only share an endpoint among mutually trusted applications. Database names provide no access control.
 
-Initialize each empty Keyspace separately with `FLASHLIGHT_DATABASE`, its indexes and optional feed. Provision Hitch messaging before cluster bootstrap. Run workers and maintenance commands for one database at a time. To add a database, initialize it, update all replica configurations and restart them before directing traffic to it. Removing a name from the registry leaves its data intact. Preserve source data during cutover and switch matching clients and Servers together.
+Initialize each empty Keyspace separately with `FLASHLIGHT_HITCH_KEYSPACE`, its indexes and optional feed. Provision Hitch messaging before cluster bootstrap. Run workers and maintenance commands for one database at a time. To add a database, initialize it, update all replica configurations and restart them before directing traffic to it. Removing a name from the registry leaves its data intact. Preserve source data during cutover and switch matching clients and Servers together.
 
 ### Storage engine boundary
 

@@ -78,7 +78,7 @@ feed='{"topic":"changes","partitions":1,"collections":["tickets","notes"]}'
 management_job() {
     docker run --rm "${fixture_route[@]}" --entrypoint /usr/local/bin/flashlight-manage \
         --mount "type=bind,source=$fixture_dir/$fixture_admin,target=/operator,readonly" \
-        --env FLASHLIGHT_DATABASE="$fixture_keyspace" \
+        --env FLASHLIGHT_HITCH_KEYSPACE="$fixture_keyspace" \
         --env FLASHLIGHT_HITCH_CA_FILE=/operator/ca.pem --env FLASHLIGHT_HITCH_OPERATOR_CERT_FILE=/operator/cert.pem \
         --env FLASHLIGHT_HITCH_OPERATOR_KEY_FILE=/operator/key.pem --env FLASHLIGHT_CHANGES="$feed" \
         "$@" "$fixture_image"

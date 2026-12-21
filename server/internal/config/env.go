@@ -1,31 +1,71 @@
-// Package config reads Flashlight's process configuration from the environment.
+// Package config reads typed process settings before the host opens resources.
 package config
 
+//go:generate go test -count=1 -run=^TestConfigurationReference -args -write-config-reference
+
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/url"
-	"strconv"
 	"strings"
-	"time"
 )
 
-// Lookup follows os.LookupEnv and distinguishes missing and empty variables.
+// Lookup has os.LookupEnv semantics. Tests can supply an isolated snapshot.
 type Lookup func(string) (string, bool)
-
-type variable[T any] struct {
-	name     string
-	meaning  string
-	parse    func(string) (T, error)
-	fallback T
-	required bool
-}
 
 type environment struct {
 	lookup Lookup
 	err    error
+	mode   HitchMode
+}
+
+type requirement string
+
+const (
+	required  requirement = "required"
+	optional  requirement = "optional"
+	forbidden requirement = "forbidden"
+	inDirect  requirement = "required in Direct, forbidden in Gateway"
+	inGateway requirement = "required in Gateway, forbidden in Direct"
+)
+
+type variable[T any] struct {
+	name, meaning, format, example, scope string
+	rule                                  requirement
+	parse                                 func(string) (T, error)
+	fallback                              *T
+	sensitive                             bool
+}
+
+func ptr[T any](value T) *T { return &value }
+
+// Register a description when the typed declaration is constructed. There is
+// no separate list of keys to keep in sync with the documentation.
+type description struct {
+	name, meaning, format, example, scope string
+	rule                                  requirement
+	fallback                              string
+	sensitive                             bool
+}
+
+var catalog []description
+
+func declare[T any](v variable[T]) variable[T] {
+	d := description{v.name, v.meaning, v.format, v.example, v.scope, v.rule, "", v.sensitive}
+	if v.fallback != nil {
+		d.fallback = fmt.Sprint(*v.fallback)
+	}
+	catalog = append(catalog, d)
+	return v
+}
+
+func (r requirement) forMode(mode HitchMode) requirement {
+	switch r {
+	case inDirect, inGateway:
+		if (r == inDirect && mode == Direct) || (r == inGateway && mode == Gateway) {
+			return required
+		}
+		return forbidden
+	}
+	return r
 }
 
 func read[T any](env *environment, setting variable[T]) T {
@@ -34,71 +74,33 @@ func read[T any](env *environment, setting variable[T]) T {
 		return zero
 	}
 	raw, exists := env.lookup(setting.name)
-	if !exists {
-		if setting.required {
-			env.err = fmt.Errorf("%s is required (%s)", setting.name, setting.meaning)
+	rule := setting.rule.forMode(env.mode)
+	if rule == forbidden {
+		if exists {
+			env.err = fmt.Errorf("%s must be unset (%s)", setting.name, setting.meaning)
 		}
-		return setting.fallback
+		return zero
+	}
+	if !exists {
+		if rule == required {
+			env.err = fmt.Errorf("%s is required (%s)", setting.name, setting.meaning)
+		} else if setting.fallback != nil {
+			return *setting.fallback
+		}
+		return zero
+	}
+	if strings.TrimSpace(raw) == "" {
+		env.err = fmt.Errorf("%s: must not be empty or whitespace", setting.name)
+		return zero
 	}
 	value, err := setting.parse(raw)
 	if err != nil {
-		env.err = fmt.Errorf("%s: %w (%s)", setting.name, err, setting.meaning)
+		if setting.sensitive {
+			env.err = fmt.Errorf("%s: invalid %s", setting.name, setting.format)
+		} else {
+			env.err = fmt.Errorf("%s: %w (%s)", setting.name, err, setting.meaning)
+		}
+		return zero
 	}
 	return value
-}
-
-func nonempty(raw string) (string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return "", errors.New("must not be empty or whitespace")
-	}
-	return raw, nil
-}
-
-func readinessURL(raw string) (*url.URL, error) {
-	value, err := url.Parse(raw)
-	if err != nil || value.Scheme != "https" || value.Hostname() == "" || value.User != nil ||
-		value.EscapedPath() != "/readyz" || value.RawQuery != "" || value.ForceQuery || strings.Contains(raw, "#") {
-		return nil, errors.New("must be an HTTPS URL with a host and /readyz path, without user info, query, or fragment")
-	}
-	return value, nil
-}
-
-func duration(raw string) (time.Duration, error) {
-	value, err := time.ParseDuration(raw)
-	if err != nil || value <= 0 {
-		return 0, errors.New("must be a positive Go duration, such as 15s")
-	}
-	return value, nil
-}
-
-func decimal(minimum, maximum int64) func(string) (int64, error) {
-	return func(raw string) (int64, error) {
-		unsigned, err := strconv.ParseUint(raw, 10, 63)
-		value := int64(unsigned)
-		if err != nil || value < minimum || value > maximum {
-			return 0, fmt.Errorf("must be a decimal integer from %d to %d", minimum, maximum)
-		}
-		return value, nil
-	}
-}
-
-func count(maximum int) func(string) (int, error) {
-	parse := decimal(1, int64(maximum))
-	return func(raw string) (int, error) {
-		value, err := parse(raw)
-		return int(value), err
-	}
-}
-
-func jsonArray[T any](raw string) ([]T, error) {
-	var values []T
-	decoder := json.NewDecoder(strings.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&values); err != nil || values == nil {
-		return nil, errors.New("must be a JSON array with valid entries")
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return nil, errors.New("must contain exactly one JSON array")
-	}
-	return values, nil
 }

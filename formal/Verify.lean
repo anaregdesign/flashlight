@@ -1,4 +1,5 @@
 import Lean
+import Configuration
 import Assignment
 import ClientParity
 import Flashlight
