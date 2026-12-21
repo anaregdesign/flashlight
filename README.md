@@ -56,6 +56,8 @@ Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffi
 
 The [service specification](docs/specification.md) covers document semantics, index consistency and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
 
+The [Namespace proposal](docs/namespace.md) describes the planned breaking replacement for Database. The examples here use the released API.
+
 ## Migration
 
 With Direct v0.15.0 remove outer admission and metrics middleware. The [hosting package](server/hosting) in Server v0.18.0 mounts the same API with product authentication. Hosts can now [run a projection worker](server/hosting#run-a-projection-worker) explicitly for one Keyspace. See the [hosting contract](docs/hosting.md) for limits and shutdown.

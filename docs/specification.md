@@ -28,6 +28,9 @@ The [hosting glossary](hosting.md#glossary) defines the host and shared service 
 | OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness independently after access checks. |
 | DOC-01 to DOC-03 | [Verification](verification.md) | Keep the contract, checks and README navigable in the same order across products. |
 
+[FL-NS-01 to FL-NS-05](namespace.md) define the proposed breaking change to Namespace.
+The released service still uses Database.
+
 ## Accepted and rejected examples
 
 - **Accepted** — A Document caller reads a permitted database. A metrics caller scrapes the Server.
