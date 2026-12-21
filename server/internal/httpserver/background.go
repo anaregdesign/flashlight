@@ -21,7 +21,7 @@ func ServeBackground(ctx context.Context, listener net.Listener, settings Config
 		return err
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", protectClientRoute(handler, grants))
+	mux.Handle("GET /metrics", (&Access{metrics: grants}).ProtectMetrics(handler))
 	server := &http.Server{Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

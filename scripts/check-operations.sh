@@ -2,6 +2,7 @@
 # Run after lake build. A renamed or skipped test must not satisfy the check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/check-hosting.py
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (
@@ -16,3 +17,16 @@ check_contract() {
 }
 check_contract server/cmd/flashlight TestMetricContract
 check_contract server/internal/httpserver TestProbeContract
+check_contract sdks/go/direct TestDocumentAdmissionRejectsBeforeDecoding
+check_contract sdks/go/direct TestWatchSaturationLeavesUnaryACKAvailableAndDrainCancels
+check_contract sdks/go/direct TestSlowWatchWriterHasPerWriteDeadlineAndReleasesSlot
+check_contract sdks/go/direct TestWatchFlushDeadline
+(
+  cd formal
+  lake env leanchecker Hosting
+  lake env lean -DwarningAsError=true --run ../scripts/verify-hosting.lean > "$out/hosting" || { cat "$out/hosting" >&2; exit 1; }
+)
+diff -u server/cmd/flashlight/testdata/hosting.tsv "$out/hosting"
+check_contract server/cmd/flashlight TestHostingConfiguration
+check_contract server/cmd/flashlight TestHostingTrust
+check_contract server/cmd/flashlight TestHostingTrace

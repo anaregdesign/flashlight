@@ -1,0 +1,186 @@
+// Compiled outside the checkout against the public Go modules. This is run
+// only inside the isolated, disposable three-Store Hitch fixture.
+package consumer
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
+	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go"
+	"github.com/anaregdesign/flashlight/server/hosting"
+)
+
+func TestExternalHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	cfg, err := hosting.Load(os.LookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.Keyspaces(), []string{"flashlight", "secondary"}) {
+		t.Fatal(cfg.Keyspaces())
+	}
+	roots := x509.NewCertPool()
+	ca, err := os.ReadFile(cfg.ClientCAFile())
+	if err != nil || !roots.AppendCertsFromPEM(ca) {
+		t.Fatal("client CA", err)
+	}
+	cert := func(dir string) tls.Certificate {
+		pair, err := tls.LoadX509KeyPair(dir+"/cert.pem", dir+"/key.pem")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pair
+	}
+	client := func(dir string) *http.Client {
+		transport := &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{
+			RootCAs: roots, ServerName: "flashlight", Certificates: []tls.Certificate{cert(dir)}, MinVersion: tls.VersionTLS13,
+		}}
+		t.Cleanup(transport.CloseIdleConnections)
+		return &http.Client{Transport: transport, Timeout: 45 * time.Second}
+	}
+	app, monitor := client("/app"), client("/monitor")
+	open := func() (*hosting.Runtime, string) {
+		rt, err := hosting.Open(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { rt.Close() })
+		if !rt.Ready(ctx) {
+			t.Fatal("not ready")
+		}
+		mux := http.NewServeMux()
+		path, handler := rt.Handler()
+		if path != "/flashlight.v1.DocumentService/" {
+			t.Fatal(path)
+		}
+		mux.Handle(path, handler)
+		mux.Handle("GET /metrics", rt.Metrics())
+		server := httptest.NewUnstartedServer(mux)
+		server.EnableHTTP2 = true
+		server.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots, MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert("/tls")}}
+		server.StartTLS()
+		t.Cleanup(func() { rt.Drain(); server.Close() })
+		return rt, server.URL
+	}
+	scrape := func(url string) string {
+		res, err := monitor.Get(url + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		raw, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatal("scrape", res.Status, err)
+		}
+		return string(raw)
+	}
+	rt, url := open()
+	const name = "flashlight"
+	key := sdk.Key{Collection: "notes", ID: "hosted"}
+	db := sdk.NewClient(app, url).Database(name)
+	if _, err := db.Put(ctx, key, `{"status":"hosted"}`, sdk.Exists(false)); err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{url, os.Getenv("FIXTURE_PEER")} {
+		product := sdk.NewClient(app, endpoint).Database(name)
+		if got, err := product.Get(ctx, key); err != nil || got.Fields["status"].GetStringValue() != "hosted" {
+			t.Fatal("Get", got, err)
+		}
+		if got, err := product.BatchGet(ctx, []sdk.Key{key}); err != nil || len(got) != 1 || got[0].Document == nil {
+			t.Fatal("BatchGet", got, err)
+		}
+		if page, err := product.List(ctx, "notes", 10, ""); err != nil || len(page.Documents) == 0 {
+			t.Fatal("List", page, err)
+		}
+		tuple := []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: "resolved"}}}
+		if got, err := product.Count(ctx, "tickets", "by_status", tuple); err != nil || got != 1 {
+			t.Fatal("Count", got, err)
+		}
+		if page, err := product.Query(ctx, sdk.Query{Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true}); err != nil || len(page.Documents) != 1 {
+			t.Fatal("Query", page, err)
+		}
+		if _, err := sdk.NewClient(monitor, endpoint).Database(name).Put(ctx, key, `{"status":"forbidden"}`, nil); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Fatal("metrics grant allowed Apply", err)
+		}
+		if _, err := product.Get(ctx, sdk.Key{Collection: "notes", ID: "absent"}); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatal("missing document", err)
+		}
+		metrics := scrape(endpoint)
+		for _, sample := range []string{`flashlight_rpc_requests_total{code="ok",method="Get"}`, `flashlight_rpc_requests_total{code="not_found",method="Get"}`, `flashlight_rpc_admission_capacity{pool="watch"}`} {
+			if !strings.Contains(metrics, sample) {
+				t.Fatal("missing sample", sample)
+			}
+		}
+	}
+	receive := func(url string) *pb.WatchChangesResponse {
+		api := pbconnect.NewDocumentServiceClient(app, url)
+		watch := func() (*connect.ServerStreamForClient[pb.WatchChangesResponse], error) {
+			return api.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Database: name, Consumer: "ticket-audit"}))
+		}
+		stream, err := watch()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { stream.Close() })
+		for stream.Receive() {
+			m := stream.Msg()
+			if len(m.Changes) == 0 {
+				continue
+			}
+			if len(m.Changes) != 1 || m.Changes[0].Key.Id != "hosted" {
+				t.Fatal(m)
+			}
+			extra, err := watch()
+			if err == nil {
+				defer extra.Close()
+				if extra.Receive() {
+					t.Fatal("second watch admitted")
+				}
+				err = extra.Err()
+			}
+			if connect.CodeOf(err) != connect.CodeResourceExhausted {
+				t.Fatal(err)
+			}
+			if !strings.Contains(scrape(url), `flashlight_rpc_admission_rejections_total{pool="watch",reason="overloaded"} 1`) {
+				t.Fatal("rejection count")
+			}
+			return m
+		}
+		t.Fatalf("watch: %v", stream.Err())
+		return nil
+	}
+	first := receive(url)
+	rt.Drain()
+	if rt.Ready(ctx) {
+		t.Fatal("ready during drain")
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, url = open()
+	again := receive(url)
+	if first.NextOffset != again.NextOffset || !bytes.Equal(first.Changes[0].EventId, again.Changes[0].EventId) {
+		t.Fatal("lost unacknowledged change")
+	}
+	ack, err := pbconnect.NewDocumentServiceClient(app, url).AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: name, Consumer: "ticket-audit", AckToken: again.AckToken}))
+	if err != nil || ack.Msg.NextOffset != again.NextOffset+1 {
+		t.Fatal("ACK during watch saturation", ack, err)
+	}
+}

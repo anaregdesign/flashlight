@@ -14,6 +14,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/connectapi"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/metrics"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -24,18 +25,23 @@ const MaxMessageBytes = connectapi.MaxMessageBytes
 // the registered databases. An empty Group disables WatchChanges and AckChanges.
 // Use independent runtimes and credentials for separate sets of grants.
 type Config struct {
-	Databases []hitchstore.Keyspace
-	Callers   map[string]string
-	Observer  hitchstore.Observer
+	Databases             []hitchstore.Keyspace
+	Callers               map[string]string
+	Observer              hitchstore.Observer
+	Limits                Limits
+	ApplyLatencyOutput    string
+	IncludeProcessMetrics bool
 }
 
 // Runtime holds an immutable registry. The host owns all Hitch clients.
 type Runtime struct {
-	services connectapi.Registry
-	callers  map[string]string
-	ready    func(context.Context) bool
-	lifetime context.Context
-	stop     context.CancelFunc
+	services  connectapi.Registry
+	telemetry *metrics.Metrics
+	admission *admission
+	callers   map[string]string
+	ready     func(context.Context) bool
+	lifetime  context.Context
+	stop      context.CancelFunc
 }
 
 // Open checks every existing manifest before returning a usable runtime.
@@ -52,6 +58,14 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 			return nil, errors.New("invalid caller or change group")
 		}
 	}
+	if err := cfg.Limits.defaults(); err != nil {
+		return nil, err
+	}
+	telemetry := metrics.New()
+	if cfg.IncludeProcessMetrics {
+		telemetry.IncludeProcess()
+	}
+	telemetry.Observer = cfg.Observer
 	services := make(connectapi.Registry, len(cfg.Databases))
 	stores := make(map[string]*hitchstore.Store, len(cfg.Databases))
 	for _, space := range cfg.Databases {
@@ -62,7 +76,7 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		if !hitch.ValidKeyspace(name) || services[name] != nil {
 			return nil, errors.New("invalid or duplicate database")
 		}
-		store, err := hitchstore.Open(ctx, space, cfg.Observer)
+		store, err := hitchstore.Open(ctx, space, telemetry)
 		if err != nil {
 			return nil, fmt.Errorf("database %q: %w", name, err)
 		}
@@ -70,15 +84,34 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		stores[name] = store
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	return &Runtime{services: services, callers: maps.Clone(cfg.Callers), ready: hitchstore.Readiness(stores), lifetime: lifetime, stop: stop}, nil
+	if err := telemetry.PublishApplyLatency(lifetime, cfg.ApplyLatencyOutput); err != nil {
+		stop()
+		return nil, err
+	}
+	return &Runtime{services: services, callers: maps.Clone(cfg.Callers), ready: hitchstore.Readiness(stores),
+		lifetime: lifetime, stop: stop, telemetry: telemetry, admission: newAdmission(cfg.Limits, telemetry)}, nil
 }
 
 // Close prevents new work and requests cancellation of outstanding calls.
 // It is idempotent. Wait for callers to return before closing borrowed clients.
-func (r *Runtime) Close() error { r.stop(); return nil }
+func (r *Runtime) Close() error {
+	r.Drain()
+	r.stop()
+	r.telemetry.Wait()
+	return nil
+}
+
+// Drain rejects new HTTP calls and cancels watches without interrupting
+// admitted unary requests. The host separately stops in-process callers.
+func (r *Runtime) Drain() { r.admission.stop() }
+
+// Metrics returns an unprotected handler. Mount it behind the host's metrics grant.
+func (r *Runtime) Metrics() http.Handler { return r.telemetry.Handler() }
 
 // Ready checks all registered manifests under the given deadline.
-func (r *Runtime) Ready(ctx context.Context) bool { return r.lifetime.Err() == nil && r.ready(ctx) }
+func (r *Runtime) Ready(ctx context.Context) bool {
+	return r.admission.lifetime.Err() == nil && r.ready(ctx) && r.admission.lifetime.Err() == nil
+}
 
 func (r *Runtime) authorize(id string) (string, error) {
 	if r.lifetime.Err() != nil {
@@ -120,10 +153,11 @@ func (r *Runtime) NewClient(id string) (*sdk.Client, error) {
 }
 
 // Handler serves only the DocumentService prefix. The host must supply a
-// verified caller identity for each request and enforce transport admission.
+// verified caller identity. Admission and telemetry run once after authorization.
 // A missing resolver or an empty identity denies the call.
 func (r *Runtime) Handler(identity func(context.Context) string, interceptors ...connect.Interceptor) (string, http.Handler) {
-	path, next := connectapi.NewHandler(r.services, interceptors...)
+	path, rpc := connectapi.NewHandler(r.services, append([]connect.Interceptor{r.telemetry}, interceptors...)...)
+	next := r.admission.handler(r.telemetry.ObserveDocumentHTTP(rpc))
 	writer := connect.NewErrorWriter()
 	return path, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var id string
@@ -132,6 +166,7 @@ func (r *Runtime) Handler(identity func(context.Context) string, interceptors ..
 		}
 		ctx, finish, err := r.begin(req.Context(), id)
 		if err != nil {
+			closeEarlyHTTP1(w, req)
 			if writer.IsSupported(req) {
 				_ = writer.Write(w, req, err)
 			} else {

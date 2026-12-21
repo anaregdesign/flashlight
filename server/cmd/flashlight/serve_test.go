@@ -294,13 +294,17 @@ func testEnv(values map[string]string) config.Lookup {
 }
 
 func TestServeRejectsUninitializedDatabase(t *testing.T) {
+	closed := 0
 	values, _, _ := testServingCredentials(t)
 	err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
 		t.Error("server attempted to listen on an uninitialized keyspace")
 		return nil, errors.New("unexpected listen call")
 	}, func(config.Server) ([]hitchstore.Keyspace, func(), error) {
-		return []hitchstore.Keyspace{hitchtest.New()}, func() {}, nil
+		return []hitchstore.Keyspace{hitchtest.New()}, func() { closed++ }, nil
 	})
+	if closed != 1 {
+		t.Fatalf("storage closed %d times on Open failure", closed)
+	}
 	if !errors.Is(err, hitchstore.ErrUninitialized) {
 		t.Fatalf("open uninitialized database: %v", err)
 	}

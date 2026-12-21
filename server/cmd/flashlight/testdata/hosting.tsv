@@ -1,0 +1,37 @@
+config	missing	missing	32
+config	missing	empty	reject
+config	missing	invalid	reject
+config	missing	valid	1
+config	empty	missing	reject
+config	empty	empty	reject
+config	empty	invalid	reject
+config	empty	valid	reject
+config	invalid	missing	reject
+config	invalid	empty	reject
+config	invalid	invalid	reject
+config	invalid	valid	reject
+config	valid	missing	reject
+config	valid	empty	reject
+config	valid	invalid	reject
+config	valid	valid	reject
+identity	true	app	allowed	permission_denied
+identity	true	metrics	permission_denied	allowed
+identity	true	missing	unauthenticated	unauthenticated
+identity	true	duplicate	unauthenticated	unauthenticated
+identity	false	app	unauthenticated	unauthenticated
+identity	false	metrics	unauthenticated	unauthenticated
+identity	false	missing	unauthenticated	unauthenticated
+identity	false	duplicate	unauthenticated	unauthenticated
+step	watch	ok	0	1	0	true
+step	watch	resource_exhausted	0	1	0	true
+step	unary	ok	1	1	0	true
+step	unary	resource_exhausted	1	1	0	true
+step	finishUnary	ok	0	1	1	true
+step	unary	ok	1	1	1	true
+step	drain	ok	1	1	1	false
+step	finishWatch	ok	1	0	2	false
+step	unary	unavailable	1	0	2	false
+step	watch	unavailable	1	0	2	false
+step	finishUnary	ok	0	0	3	false
+step	close	ok	0	0	3	false
+step	close	ok	0	0	3	false

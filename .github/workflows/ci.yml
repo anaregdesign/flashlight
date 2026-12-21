@@ -85,7 +85,7 @@ jobs:
             sdks/go/go.sum
             sdks/go/direct/go.sum
 
-      - name: Check the Flashlight image with three Hitch Stores
+      - name: Check the Server and disposable external host with three Hitch Stores
         run: scripts/check-hitch.sh "${{ matrix.mode }}"
 
   lean:
@@ -140,7 +140,7 @@ jobs:
       - name: Check environment reference and compare Go with Lean
         run: ../scripts/check-environment.sh
 
-      - name: Check Prometheus and probe contracts
+      - name: Check hosting traces, admission, Prometheus and probes
         run: ../scripts/check-operations.sh
 
       - name: Check specifications and client identities

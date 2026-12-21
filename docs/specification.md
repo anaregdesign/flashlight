@@ -14,10 +14,13 @@ the product prefix and setting scope. [Authentication](authentication.md#glossar
 defines the application identity and grant. [Prometheus](prometheus.md)
 defines handler and admission measurements. [Document and database design](database-design.md) and the [storage glossary](storage-contracts.md#glossary) cover product terms.
 
+The [hosting glossary](hosting.md#glossary) defines the host and shared service boundary.
+
 ## Requirements
 
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
+| FL-HOST-01 to FL-HOST-06 | [Hosting](hosting.md) | Load and mount the authenticated Document API and its metrics. Drain the Runtime before releasing storage. |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |

@@ -27,7 +27,7 @@ Use Remote to call a Flashlight Server over ConnectRPC. Use Direct to run the sa
 | Client | Install |
 | --- | --- |
 | [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.14.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.15.0` |
 | [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.1.1` |
 
 Start with [two databases on one endpoint](#shared-endpoint), [field masks in Go](#firestore-style-field-paths) or [typed reads and writes in Node.js](sdks/node/README.md).
@@ -57,6 +57,8 @@ Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffi
 The [service specification](docs/specification.md) covers document semantics, index consistency and recovery. The [verification record](docs/verification.md) maps these requirements to Lean proofs and executable tests.
 
 ## Migration
+
+With Direct v0.15.0 remove outer admission and metrics middleware. The [hosting package](server/hosting) in Server v0.17.0 mounts the same API with product authentication. See the [hosting contract](docs/hosting.md) for limits and shutdown.
 
 **Flashlight provides no backward compatibility during v0, including patch releases.** Public APIs, RPCs, Protobuf, SDKs, settings, database formats and backup formats can change. Review the [release versions](#go-module-releases) before upgrading.
 
@@ -232,8 +234,8 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdks/go/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.14.0) | Go applications |
-| Flashlight Direct Go SDK | [`sdks/go/direct/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.14.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.16.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.16.0) | `ghcr.io/anaregdesign/flashlight:v0.16.0` |
+| Flashlight Direct Go SDK | [`sdks/go/direct/v0.15.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.15.0) | Trusted Go hosts and Flashlight Server |
+| Flashlight Server | [`server/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.17.0) | `ghcr.io/anaregdesign/flashlight:v0.17.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |

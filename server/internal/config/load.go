@@ -45,30 +45,38 @@ type Server struct {
 	HTTP               httpserver.Config
 }
 
-func LoadServer(lookup Lookup) (Server, error) {
+func LoadServer(lookup Lookup) (Server, error) { return loadServer(lookup, true) }
+
+func loadServer(lookup Lookup, standalone bool) (Server, error) {
 	env := environment{lookup: lookup}
+	var listener httpserver.Config
+	if standalone {
+		listener.Address = read(&env, listenAddr)
+		listener.TLSCertFile = read(&env, tlsCertFile)
+		listener.TLSKeyFile = read(&env, tlsKeyFile)
+		listener.ReadHeaderTimeout = read(&env, readHeaderTimeout)
+		listener.ReadTimeout = read(&env, readTimeout)
+		listener.IdleTimeout = read(&env, idleTimeout)
+		listener.ShutdownTimeout = read(&env, shutdownTimeout)
+		listener.MaxHeaderBytes = read(&env, maxHeaderBytes)
+	} else {
+		for _, key := range []string{listenAddr.name, tlsCertFile.name, tlsKeyFile.name, readHeaderTimeout.name, readTimeout.name, idleTimeout.name, shutdownTimeout.name, maxHeaderBytes.name} {
+			env.reject(key, "an external host")
+		}
+	}
+	listener.ClientCAFile = read(&env, tlsClientCAFile)
+	listener.DocumentClientURIs = read(&env, tlsDocumentURIs)
+	listener.MetricsClientURIs = read(&env, tlsMetricsURIs)
+	listener.ProbeClientURIs = read(&env, tlsProbeURIs)
+	listener.ChangeGroups = read(&env, changeGroups)
+	listener.WriteTimeout = read(&env, writeTimeout)
+	listener.RequestTimeout = read(&env, requestTimeout)
+	listener.MaxInFlight = read(&env, maxInFlight)
 	settings := Server{
 		ApplyLatencyOutput: read(&env, outputFile),
 		Databases:          read(&env, databaseNames),
 		Database:           env.connection(hitchCert, hitchKey),
-		HTTP: httpserver.Config{
-			Address:            read(&env, listenAddr),
-			TLSCertFile:        read(&env, tlsCertFile),
-			TLSKeyFile:         read(&env, tlsKeyFile),
-			ClientCAFile:       read(&env, tlsClientCAFile),
-			DocumentClientURIs: read(&env, tlsDocumentURIs),
-			MetricsClientURIs:  read(&env, tlsMetricsURIs),
-			ProbeClientURIs:    read(&env, tlsProbeURIs),
-			ChangeGroups:       read(&env, changeGroups),
-			ReadHeaderTimeout:  read(&env, readHeaderTimeout),
-			ReadTimeout:        read(&env, readTimeout),
-			WriteTimeout:       read(&env, writeTimeout),
-			IdleTimeout:        read(&env, idleTimeout),
-			RequestTimeout:     read(&env, requestTimeout),
-			ShutdownTimeout:    read(&env, shutdownTimeout),
-			MaxInFlight:        read(&env, maxInFlight),
-			MaxHeaderBytes:     read(&env, maxHeaderBytes),
-		},
+		HTTP:               listener,
 	}
 	if env.err != nil {
 		return Server{}, env.err

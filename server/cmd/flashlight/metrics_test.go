@@ -12,13 +12,12 @@ import (
 	"testing"
 
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
-	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore/hitchtest"
+	"github.com/anaregdesign/flashlight/server/hosting"
 	"github.com/anaregdesign/flashlight/server/internal/config"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
-	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
 // The mux sees the state supplied by the TLS listener. Full handshakes are
@@ -28,28 +27,29 @@ func verifiedPeer(t *testing.T, uri string) *tls.ConnectionState {
 	return &tls.ConnectionState{Version: tls.VersionTLS13, VerifiedChains: [][]*x509.Certificate{{{URIs: []*url.URL{testClientURI(t, uri)}}}}}
 }
 
-func testServerHandler(t *testing.T, space hitchstore.Keyspace, telemetry *metrics.Metrics) http.Handler {
+func testServerHandler(t *testing.T, space hitchstore.Keyspace) http.Handler {
 	t.Helper()
 	values, _, _ := testServingCredentials(t)
 	settings, err := config.LoadServer(testEnv(values))
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.HTTP.MaxMessageBytes = direct.MaxMessageBytes
+
 	server, err := httpserver.New(settings.HTTP)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := direct.Open(t.Context(), direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: server.Callers(), Observer: telemetry})
+	runtime, err := hosting.Open(t.Context(), config.WithDatabases(config.Standalone(settings, server), func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+		return []hitchstore.Keyspace{space}, func() {}, nil
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = runtime.Close() })
-	return server.Handler(serverRoutes(runtime, telemetry))
+	return server.Handler(serverRoutes(runtime))
 }
 
 func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
-	telemetry := metrics.New()
 	space := hitchtest.New()
 	if err := hitchstore.Initialize(t.Context(), space, []document.IndexDefinition{{
 		Collection: "private-collection",
@@ -58,7 +58,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	mux := testServerHandler(t, space, telemetry)
+	mux := testServerHandler(t, space)
 
 	request := func(method, path, body string, status int) string {
 		t.Helper()
@@ -144,22 +144,4 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	if queriedBytes <= 0 {
 		t.Errorf("scrape showed %v Query document bytes, want positive", queriedBytes)
 	}
-}
-
-func TestManifestGaugeRequiresAllDatabases(t *testing.T) {
-	m := metrics.New()
-	m.ObserveHitchReady("blog", false)
-	m.ObserveHitchReady("sns", false)
-	m.ObserveHitchReady("blog", true)
-	check := func(want string) {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if !strings.Contains(rec.Body.String(), "flashlight_hitch_keyspace_ready "+want+"\n") {
-			t.Fatalf("expected aggregate manifest readiness %s", want)
-		}
-	}
-	check("0")
-	m.ObserveHitchReady("sns", true)
-	check("1")
 }

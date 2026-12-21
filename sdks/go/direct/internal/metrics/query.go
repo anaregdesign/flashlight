@@ -28,6 +28,9 @@ func newQueryMetrics(registry prometheus.Registerer) queryMetrics {
 }
 
 func (m *Metrics) ObserveQueryWork(entries, documents, bytes int) {
+	if m.Observer != nil {
+		m.Observer.ObserveQueryWork(entries, documents, bytes)
+	}
 	m.query.entries.Add(float64(entries))
 	m.query.documents.Add(float64(documents))
 	m.query.bytes.Add(float64(bytes))
