@@ -22,7 +22,28 @@ def normalized(term):
     return re.sub(r"[-\s]+", " ", unicodedata.normalize("NFKC", term).casefold())
 
 
-def check(spec):
+def check_spelling(name, text, terms):
+    for number, line in enumerate(text.splitlines(), 1):
+        if name == SPEC and line.startswith("| "):
+            line = line.rsplit("|", 2)[0]  # Exclude the Avoid column.
+        prose = re.sub(r"`[^`]+`", " ", line)
+        # Locate candidates using normalized text, but compare and report
+        # the exact source span. A ligature can expand to several letters.
+        parts = [unicodedata.normalize("NFKC", char) for char in prose]
+        offsets = [index for index, part in enumerate(parts) for _ in part]
+        folded = "".join(parts)
+        for spelling, term in terms.items():
+            pattern = r"\b" + r"[-\s]+".join(spelling.split()) + r"\b"
+            for match in re.finditer(pattern, folded, re.I):
+                start = offsets[match.start()]
+                original = prose[start:offsets[match.end() - 1] + 1]
+                heading = re.fullmatch(r"#+\s+", prose[:start])
+                if original == term or (heading and original == term[0].upper() + term[1:]):
+                    continue
+                raise ValueError(f"{name}:{number}: {original!r}, use {term!r}")
+
+
+def check(spec, references=None):
     terms = {}
     ids = set()
     vocabulary = PROSE.copy()
@@ -52,20 +73,13 @@ def check(spec):
             if word.casefold() not in vocabulary:
                 raise ValueError(f"{SPEC}:{number}: unregistered word {word}")
 
-    for name in (SPEC, *REFERENCES):
-        text = spec if name == SPEC else (DOCS / name).read_text()
-        if name != SPEC and SPEC not in text:
+    check_spelling(SPEC, spec, terms)
+    if references is None:
+        references = {name: (DOCS / name).read_text() for name in REFERENCES}
+    for name, text in references.items():
+        if SPEC not in text:
             raise ValueError(f"{name}: missing link to {SPEC}")
-        for number, line in enumerate(text.splitlines(), 1):
-            if name == SPEC and line.startswith("| "):
-                line = line.rsplit("|", 2)[0]  # Exclude the Avoid column.
-            prose = re.sub(r"`[^`]+`", "", unicodedata.normalize("NFKC", line))
-            for spelling, term in terms.items():
-                pattern = r"\b" + r"[-\s]+".join(spelling.split()) + r"\b"
-                for match in re.finditer(pattern, prose, re.I):
-                    heading = line.startswith("#") and match.group() == term.capitalize()
-                    if match.group() != term and not heading:
-                        raise ValueError(f"{name}:{number}: {match.group()!r}, use {term!r}")
+        check_spelling(name, text, terms)
     return len(ids)
 
 
@@ -75,7 +89,18 @@ if __name__ == "__main__":
         raise ValueError("Register each new contract document before checking terminology")
     print(f"Checked {check(spec)} storage contract terms")
     # Keep literal API names intact, even if their spelling differs from prose.
-    check(spec + "\n`AckChanges` and `ACK`\n")
+    def example(line):
+        return check(spec, {"example.md": f"[contracts]({SPEC})\n{line}"})
+
+    example("## Delivery\n## ACK\n`AckChanges`")
+    for line in ("An ＡＣＫ advances the cursor.", "## Ack"):
+        try:
+            example(line)
+        except ValueError as error:
+            if "example.md:2:" not in str(error) or "use 'ACK'" not in str(error):
+                raise
+        else:
+            raise ValueError(f"Missed noncanonical ACK spelling in {line}")
     for old, new, expected in (
         ("## Apply\n", "## Apply\nwidget\n", "unregistered word"),
         ("## Verification\n", "## Verification\nuncertain Apply outcome\n", "use 'unknown commit outcome'"),
