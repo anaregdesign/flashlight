@@ -185,11 +185,11 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdk/v0.11.1`](https://github.com/anaregdesign/flashlight/releases/tag/sdk/v0.11.1) | Go applications |
-| Flashlight Server | [`server/v0.13.2`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.2) | `ghcr.io/anaregdesign/flashlight:v0.13.2` |
+| Flashlight Server | [`server/v0.13.3`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.3) | `ghcr.io/anaregdesign/flashlight:v0.13.3` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
-| Hitch Go SDK | [`sdk/v0.15.0`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.0) beta | Flashlight Server |
+| Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
-| Hitch Store and Gateway | [`v0.18.0`](https://github.com/anaregdesign/hitch/releases/tag/v0.18.0) beta | Flashlight storage cluster and optional Gateway endpoint |
+| Hitch Store and Gateway | [`v0.19.0`](https://github.com/anaregdesign/hitch/releases/tag/v0.19.0) | Flashlight storage cluster and optional Gateway endpoint |
 
 Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in `sdk/go.mod` and `server/go.mod` before tagging either module. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 

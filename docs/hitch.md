@@ -31,7 +31,7 @@ The settings are mutually exclusive. A missing mode, an invalid origin or both d
 
 ## Authorize the route
 
-For one database named `library`, use matching [Hitch settings](https://github.com/anaregdesign/hitch/blob/v0.18.0/docs/configuration.md) on all Stores. The following example gives separate identities to Flashlight, its worker and its manager. Provision messaging separately for the desired [Topics and Groups](managed.md). Omit the worker and operator grants if they are unused.
+For one database named `library`, use matching [Hitch settings](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/configuration.md) on all Stores. The following example gives separate identities to Flashlight, its worker and its manager. Provision messaging separately for the desired [Topics and Groups](managed.md). Omit the worker and operator grants if they are unused.
 
 ```dotenv
 HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=library,coordinator/projector=library,operator/ops=library
