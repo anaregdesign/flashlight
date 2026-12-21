@@ -145,7 +145,7 @@ var (
 		format: "positive Go duration", example: "10s",
 	})
 	writeTimeout = declare(variable[time.Duration]{
-		name: "FLASHLIGHT_HTTP_WRITE_TIMEOUT", meaning: "Time to write a unary response or each streaming write and flush",
+		name: "FLASHLIGHT_HTTP_WRITE_TIMEOUT", meaning: "Deadline for each stream write and flush. Also sets the unary HTTP write deadline on the standalone Server only",
 		scope: "Server, hosting", rule: optional, parse: duration, fallback: ptr(direct.DefaultWriteTimeout),
 		format: "positive Go duration", example: "20s",
 	})

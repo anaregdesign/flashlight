@@ -45,7 +45,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_TLS_CHANGE_GROUPS` | Change Group assignments for verified Document client URI SANs | Server, hosting | optional | JSON array of bindings | — | `[{"uri":"spiffe://apps/api","group":"billing"}]` | false |
 | `FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT` | Time to read headers, capped by the read timeout | Server | optional | positive Go duration | `5s` | `750ms` | false |
 | `FLASHLIGHT_HTTP_READ_TIMEOUT` | Time to read an HTTP request including the body | Server | optional | positive Go duration | `15s` | `10s` | false |
-| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | Time to write a unary response or each streaming write and flush | Server, hosting | optional | positive Go duration | `30s` | `20s` | false |
+| `FLASHLIGHT_HTTP_WRITE_TIMEOUT` | Deadline for each stream write and flush. Also sets the unary HTTP write deadline on the standalone Server only | Server, hosting | optional | positive Go duration | `30s` | `20s` | false |
 | `FLASHLIGHT_HTTP_IDLE_TIMEOUT` | Idle keep-alive timeout | Server | optional | positive Go duration | `1m0s` | `30s` | false |
 | `FLASHLIGHT_HTTP_REQUEST_TIMEOUT` | Deadline for each admitted unary Document request | Server, hosting | optional | positive Go duration | `20s` | `5s` | false |
 | `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | Grace period for admitted requests during drain | Server | optional | positive Go duration | `10s` | `15s` | false |

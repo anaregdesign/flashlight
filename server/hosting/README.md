@@ -46,6 +46,15 @@ grant. A missing grant denies every scrape. Register Go and process collectors
 only at the host. The standalone Server includes these collectors on its
 own scrape.
 
+The shared listener owns HTTP read deadlines and the unary HTTP write
+deadline. Set these in the host's HTTP server. The Direct SDK applies
+`FLASHLIGHT_HTTP_REQUEST_TIMEOUT` (default 20 seconds) to the admitted
+unary request context. For `WatchChanges` it clears the listener's write
+deadline and applies `FLASHLIGHT_HTTP_WRITE_TIMEOUT` (default 30 seconds)
+afresh to each write and flush. A quiet stream can outlive both timeouts.
+Keep response writers compatible with `http.ResponseController` and
+`http.Flusher` so stream deadlines and flushes reach the underlying writer.
+
 The host owns protected health routes. Call `rt.Ready(ctx)` under a deadline.
 On shutdown call `rt.Drain()` before HTTP shutdown. Allow admitted unary
 requests to finish, close remaining connections on timeout, then call
