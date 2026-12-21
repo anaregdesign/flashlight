@@ -124,14 +124,15 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish "./flashlight-sdk-$VERSION.tgz" --registry="$REGISTRY/" --access public --provenance --ignore-scripts --fetch-retries=0
       - name: Verify public metadata and compare the downloaded archive
-        if: inputs.publish || steps.inventory.outputs.absent != 'true'
+        # A lost publish response may still mean that npm accepted the package.
+        if: "!cancelled() && steps.inventory.outcome == 'success' && (inputs.publish || steps.inventory.outputs.absent != 'true')"
         run: |
+          archive="flashlight-sdk-$VERSION.tgz"
           for attempt in {1..12}; do
             if curl -fsS "$REGISTRY/flashlight-sdk" -o metadata.json &&
               jq -e --arg v "$VERSION" --arg sri "$INTEGRITY" \
-                '."dist-tags".latest == $v and .versions[$v].dist.integrity == $sri' metadata.json; then
-              archive="flashlight-sdk-$VERSION.tgz"
-              curl -fsS --retry 3 "$REGISTRY/flashlight-sdk/-/$archive" -o published.tgz
+                '."dist-tags".latest == $v and .versions[$v].dist.integrity == $sri' metadata.json &&
+              curl -fsS "$REGISTRY/flashlight-sdk/-/$archive" -o published.tgz; then
               cmp "$archive" published.tgz
               exit 0
             fi
