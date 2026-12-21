@@ -1,4 +1,4 @@
-// Package hosting mounts Flashlight without starting a listener or worker.
+// Package hosting mounts Flashlight and explicitly opens its projection workers.
 package hosting
 
 import (

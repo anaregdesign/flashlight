@@ -58,7 +58,7 @@ The [service specification](docs/specification.md) covers document semantics, in
 
 ## Migration
 
-With Direct v0.15.0 remove outer admission and metrics middleware. The [hosting package](server/hosting) in Server v0.17.0 mounts the same API with product authentication. See the [hosting contract](docs/hosting.md) for limits and shutdown.
+With Direct v0.15.0 remove outer admission and metrics middleware. The [hosting package](server/hosting) in Server v0.18.0 mounts the same API with product authentication. Hosts can now [run a projection worker](server/hosting#run-a-projection-worker) explicitly for one Keyspace. See the [hosting contract](docs/hosting.md) for limits and shutdown.
 
 **Flashlight provides no backward compatibility during v0, including patch releases.** Public APIs, RPCs, Protobuf, SDKs, settings, database formats and backup formats can change. Review the [release versions](#go-module-releases) before upgrading.
 
@@ -235,7 +235,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdks/go/v0.14.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.14.0) | Go applications |
 | Flashlight Direct Go SDK | [`sdks/go/direct/v0.15.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.15.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.17.0) | `ghcr.io/anaregdesign/flashlight:v0.17.0` |
+| Flashlight Server | [`server/v0.18.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.18.0) | `ghcr.io/anaregdesign/flashlight:v0.18.0` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |

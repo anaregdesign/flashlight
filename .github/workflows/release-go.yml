@@ -158,9 +158,10 @@ jobs:
             sdks/go/go.sum
             sdks/go/direct/go.sum
 
-      - name: Verify the published image against Hitch
+      - name: Verify the published image and tagged host against Hitch
         env:
           FLASHLIGHT_TEST_IMAGE: ${{ steps.image.outputs.tag }}
+          FLASHLIGHT_HOST_VERSION: ${{ steps.image.outputs.version }}
         run: scripts/check-hitch.sh
 
   release:

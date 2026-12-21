@@ -10,7 +10,6 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 func main() {
@@ -23,15 +22,22 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return command.WithProjection(ctx, db, m, func(_ *hitch.Keyspace, store *hitchstore.Store) error {
-			var last time.Time
-			return store.Rebuild(ctx, hitchstore.RebuildOptions{RunID: opts.RunID, CheckpointFile: opts.CheckpointFile, Resume: opts.Resume, Progress: func(p hitchstore.RebuildProgress) {
-				m.Rebuild(p.Pages, p.Records, p.Done)
-				if p.Done || time.Since(last) >= 10*time.Second {
-					slog.Info("projection rebuild", "pages", p.Pages, "records", p.Records, "complete", p.Done)
-					last = time.Now()
-				}
-			}})
-		})
+		limits, err := config.LoadGovernor(os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		_, store, closeStore, err := command.OpenProjectionStore(ctx, db, limits, m)
+		if err != nil {
+			return err
+		}
+		defer closeStore()
+		var last time.Time
+		return store.Rebuild(ctx, hitchstore.RebuildOptions{RunID: opts.RunID, CheckpointFile: opts.CheckpointFile, Resume: opts.Resume, Progress: func(p hitchstore.RebuildProgress) {
+			m.Rebuild(p.Pages, p.Records, p.Done)
+			if p.Done || time.Since(last) >= 10*time.Second {
+				slog.Info("projection rebuild", "pages", p.Pages, "records", p.Records, "complete", p.Done)
+				last = time.Now()
+			}
+		}})
 	})
 }

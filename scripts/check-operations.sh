@@ -24,9 +24,15 @@ check_contract sdks/go/direct TestWatchFlushDeadline
 (
   cd formal
   lake env leanchecker Hosting
+  lake env lean -DwarningAsError=true --run ../scripts/verify-projection.lean > "$out/projection" || { cat "$out/projection" >&2; exit 1; }
   lake env lean -DwarningAsError=true --run ../scripts/verify-hosting.lean > "$out/hosting" || { cat "$out/hosting" >&2; exit 1; }
 )
 diff -u server/cmd/flashlight/testdata/hosting.tsv "$out/hosting"
 check_contract server/cmd/flashlight TestHostingConfiguration
 check_contract server/cmd/flashlight TestHostingTrust
 check_contract server/cmd/flashlight TestHostingTrace
+diff -u server/hosting/testdata/projection.tsv "$out/projection"
+check_contract server/hosting TestProjectionValidation
+check_contract server/hosting TestProjectionContract
+check_contract server/hosting TestProjectionCloseWaitsForFailure
+check_contract server/hosting TestProjectionStartCloseRace

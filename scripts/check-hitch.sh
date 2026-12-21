@@ -208,6 +208,7 @@ fixture_flashlight --rm --entrypoint /embed \
     --env FLASHLIGHT_DIRECT_FIXTURE=disposable "$fixture_image" -test.v -test.run '^TestLiveDirect$'
 go test -mod=readonly -count=1 -run '^TestLiveReadDirectWrite$' -v ./server/integration
 
+manage hosted-projector
 # The test binary imports public packages only and hosts the API on loopback.
 # Remove the image's standalone listener defaults from its environment.
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" scripts/build-host-consumer.sh "$fixture_dir/consumer"
@@ -225,6 +226,8 @@ fixture_flashlight --rm --entrypoint /consumer \
     --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem --env "FLASHLIGHT_TLS_CHANGE_GROUPS=$groups_json" \
     --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
     --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \
+    --env FLASHLIGHT_PROJECTION_PRINCIPAL=flashlight-fixture --env FLASHLIGHT_PROJECTION_CONSUMER=hosted-projector \
     --env "FIXTURE_PEER=https://$fixture_name-server:8080" "$fixture_image" -test.v -test.run '^TestExternalHost$' \
     | tee "$fixture_dir/consumer.log"
 grep -q '^--- PASS: TestExternalHost ' "$fixture_dir/consumer.log"
+grep -q '^    --- PASS: TestExternalHost/projection ' "$fixture_dir/consumer.log"
