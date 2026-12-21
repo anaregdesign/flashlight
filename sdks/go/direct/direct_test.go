@@ -310,3 +310,24 @@ func TestMalformedGoValues(t *testing.T) {
 		t.Fatal("malformed value reached storage")
 	}
 }
+
+func TestCanceledBeforeCall(t *testing.T) {
+	_, local, remote := clients(t, initialized(t))
+	for _, expired := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		cause, code := context.Canceled, connect.CodeCanceled
+		if expired {
+			ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			defer cancel()
+			cause, code = context.DeadlineExceeded, connect.CodeDeadlineExceeded
+		}
+		for _, db := range []*sdk.Database{remote, local} {
+			_, err := db.Get(ctx, sdk.Key{Collection: "orders", ID: "canceled"})
+			if !errors.Is(err, cause) {
+				t.Fatalf("expected %v, got %v", cause, err)
+			}
+			requireCode(t, err, code)
+		}
+	}
+}

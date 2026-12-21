@@ -97,7 +97,11 @@ func (r *Runtime) begin(ctx context.Context, id string) (context.Context, func()
 		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		code := connect.CodeCanceled
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = connect.CodeDeadlineExceeded
+		}
+		return nil, nil, connect.NewError(code, err)
 	}
 	ctx, cancel := context.WithCancel(connectapi.WithGroup(ctx, group))
 	stop := context.AfterFunc(r.lifetime, cancel)
