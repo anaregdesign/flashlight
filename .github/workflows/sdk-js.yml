@@ -89,7 +89,9 @@ jobs:
     needs: verify
     concurrency: flashlight-sdk-npm
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    outputs:
+      verified: ${{ steps.public_package.outcome }}
     permissions:
       contents: read
       id-token: write
@@ -124,11 +126,13 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish "./flashlight-sdk-$VERSION.tgz" --registry="$REGISTRY/" --access public --provenance --ignore-scripts --fetch-retries=0
       - name: Verify public metadata and compare the downloaded archive
+        id: public_package
         # A lost publish response may still mean that npm accepted the package.
         if: "!cancelled() && steps.inventory.outcome == 'success' && (inputs.publish || steps.inventory.outputs.absent != 'true')"
         run: |
           archive="flashlight-sdk-$VERSION.tgz"
-          for attempt in {1..12}; do
+          # New packages can take several minutes to finish npm processing.
+          for attempt in {1..60}; do
             if curl -fsS "$REGISTRY/flashlight-sdk" -o metadata.json &&
               jq -e --arg v "$VERSION" --arg sri "$INTEGRITY" \
                 '."dist-tags".latest == $v and .versions[$v].dist.integrity == $sri' metadata.json &&
@@ -138,12 +142,13 @@ jobs:
             fi
             sleep 5
           done
+          echo "Timed out waiting for the public version, latest tag and matching archive."
           exit 1
 
   consumer:
     name: Install from npm on Node.js and Bun
     needs: release
-    if: inputs.publish
+    if: needs.release.outputs.verified == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
