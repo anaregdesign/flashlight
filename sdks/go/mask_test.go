@@ -35,14 +35,14 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 	}
 	_, handler := pbconnect.NewDocumentServiceHandler(projectedServer{
 		get: func(req *pb.GetRequest) *pb.GetResponse {
-			want := &pb.GetRequest{Database: "test", Key: foundKey, Mask: wireMask}
+			want := &pb.GetRequest{Namespace: "test", Key: foundKey, Mask: wireMask}
 			if !proto.Equal(req, want) {
 				t.Errorf("Get = %v, want %v", req, want)
 			}
 			return &pb.GetResponse{Document: doc}
 		},
 		batchGet: func(req *pb.BatchGetRequest) *pb.BatchGetResponse {
-			want := &pb.BatchGetRequest{Database: "test", Keys: []*pb.DocumentKey{foundKey, missingKey, foundKey}, Mask: wireMask}
+			want := &pb.BatchGetRequest{Namespace: "test", Keys: []*pb.DocumentKey{foundKey, missingKey, foundKey}, Mask: wireMask}
 			if !proto.Equal(req, want) {
 				t.Errorf("BatchGet = %v, want %v", req, want)
 			}
@@ -55,7 +55,7 @@ func TestGetAndBatchGetPassMasksAndPreserveResultOrder(t *testing.T) {
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 
 	got, err := client.Get(t.Context(), found, mask)
 	if err != nil || got.Key != found || !got.Fields["active"].GetBooleanValue() || !got.CreateTime.Equal(testTime(0)) ||
@@ -92,7 +92,7 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 		"sensor.reading": {Kind: &pb.Value_DoubleValue{DoubleValue: 30.5}},
 	}}
 	mask := sdk.DocumentMask{"active", "`retired.field`"}
-	want := &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{
+	want := &pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{
 		{
 			Key:             &pb.DocumentKey{Collection: "items", Id: "update"},
 			CurrentDocument: wireExists(true),
@@ -123,7 +123,7 @@ func TestApplySendsPatchMaskAndOptionalPreconditions(t *testing.T) {
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 	patch, err := sdk.PatchOperation(key, `{"active":false}`, mask, sdk.Exists(true))
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 		{name: "empty mask", mask: sdk.DocumentMask{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			want := &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{{
+			want := &pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{{
 				Key:             &pb.DocumentKey{Collection: "items", Id: "numbers"},
 				CurrentDocument: wireUpdatedAt(testTime(1)),
 				Change: &pb.Operation_Put{Put: &pb.Put{
@@ -185,7 +185,7 @@ func TestClientPatchPreservesPreciseNestedJSON(t *testing.T) {
 			})
 			server := httptest.NewServer(handler)
 			t.Cleanup(server.Close)
-			client := sdk.NewClient(server.Client(), server.URL).Database("test")
+			client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 			updated, err := client.Patch(t.Context(), key, bodyJSON, test.mask, sdk.UpdatedAt(testTime(1)))
 			if err != nil || !updated.Equal(testTime(2)) {
 				t.Fatalf("Patch = %v, %v, want %v", updated, err, testTime(2))
@@ -200,7 +200,7 @@ func TestMalformedDocumentMasksFailBeforeRPC(t *testing.T) {
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		requests.Add(1)
 		return nil, errors.New("unexpected RPC for an invalid document mask")
-	})}, "http://example.invalid").Database("test")
+	})}, "http://example.invalid").Namespace("test")
 
 	for _, test := range []struct {
 		name string

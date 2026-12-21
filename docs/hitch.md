@@ -16,7 +16,7 @@ flowchart LR
   H --> T[Tarp on each Store]
 ```
 
-Choose the route in process configuration. The Document API and the database contents are identical. The service, initializer, projection workers, rebuild and subscription manager all use the same settings. The health probe contacts only Flashlight.
+Choose the route in process configuration. The Document API and the namespace contents are identical. The service, initializer, projection workers, rebuild and subscription manager all use the same settings. The health probe contacts only Flashlight.
 
 | Setting | Direct | Gateway |
 | --- | --- | --- |
@@ -31,25 +31,25 @@ The settings are mutually exclusive. A missing mode, an invalid origin or both d
 
 ## Authorize the route
 
-For one database named `library`, use matching [Hitch settings](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/configuration.md) on all Stores. The following example gives separate identities to Flashlight, its worker and its manager. Provision messaging separately for the desired [Topics and Groups](managed.md). Omit the worker and operator grants if they are unused.
+For one namespace named `library`, use matching [Hitch settings](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/configuration.md) on all Stores. The following example gives separate identities to Flashlight, its worker and its manager. Provision messaging separately for the desired [Topics and Groups](managed.md). Omit the worker and operator grants if they are unused.
 
 ```dotenv
-HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=library,coordinator/projector=library,operator/ops=library
+HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=flashlight.library,coordinator/projector=flashlight.library,operator/ops=flashlight.library
 ```
 
 In Direct mode the data processes hold their own coordinator keys. In Gateway mode they carry client keys. Each Gateway authenticates the caller's certificate and selects a corresponding Store-facing identity by role and ID. For this example, configure the following JSON as `HITCH_GATEWAY_PRINCIPALS` on each replica.
 
 ```json
 [
-  {"role":"client","id":"server","keyspaces":["library"],"cert_file":"/server/cert.pem","key_file":"/server/key.pem"},
-  {"role":"client","id":"projector","keyspaces":["library"],"cert_file":"/projector/cert.pem","key_file":"/projector/key.pem"},
-  {"role":"operator","id":"ops","keyspaces":["library"],"cert_file":"/ops/cert.pem","key_file":"/ops/key.pem"}
+  {"role":"client","id":"server","keyspaces":["flashlight.library"],"cert_file":"/server/cert.pem","key_file":"/server/key.pem"},
+  {"role":"client","id":"projector","keyspaces":["flashlight.library"],"cert_file":"/projector/cert.pem","key_file":"/projector/key.pem"},
+  {"role":"operator","id":"ops","keyspaces":["flashlight.library"],"cert_file":"/ops/cert.pem","key_file":"/ops/key.pem"}
 ]
 ```
 
 The two data bindings load coordinator certificates for `server` and `projector`. The operator binding loads a separate operator certificate for `ops`. Set `HITCH_GATEWAY_SIGNING_KEY_FILE` to a protected file holding exactly 32 random bytes. Keep the same key on every replica and after restart. Configure `HITCH_GATEWAY_ID` to match the Gateway leaf URI `hitch://gateway/<id>`, set `HITCH_STORE_SEEDS` to the three Catalog origins and include the client and Store issuers in `HITCH_TLS_CA_FILE`. Keep Store credentials inside the storage network. Restrict the manager to its operator binding and use dedicated credentials for administration. Use a private network and a CA with controlled issuance. With a shared CA, anyone holding an operator certificate and network access to a Store could contact its privileged RPCs.
 
-The names in the Store's publishing and Group policies are coordinator IDs. Use the same IDs for Gateway client certificates and the same `FLASHLIGHT_PROJECTION_PRINCIPAL` on the manager and workers. Flashlight separately authenticates Document clients. They share access to **all** databases registered on that endpoint. Use separate deployments and Hitch grants for separate trust domains.
+The names in the Store's publishing and Group policies are coordinator IDs. Use the same IDs for Gateway client certificates and the same `FLASHLIGHT_PROJECTION_PRINCIPAL` on the manager and workers. Flashlight separately authenticates Document clients. They share access to **all** namespaces registered on that endpoint. Use separate deployments and Hitch grants for separate trust domains.
 
 ## What a write and a watch do
 
@@ -101,4 +101,4 @@ Each write commits its publication obligations in the same decision as the docum
 
 ## Verify a deployment
 
-Run `scripts/check-hitch.sh` for both routes, or pass `direct` or `gateway` for one run. Each run uses a fresh three-Store cluster. In Gateway mode a dedicated internal Docker network contains only the three Stores and Gateway, and Flashlight containers receive no seed list. The same integration tests exercise database isolation, conditional writes, queries, change streams, projection rebuild, managed reassignment, replay expiry, denials outside data and operator grants, Store outage and reopen. After recovery the tests consume pending changes through the restarted replica, acknowledge on its peer and repeatedly cancel and reopen the watch beyond the stream admission limit. The Gateway run also stops and restarts Gateway while Flashlight stays up. If Docker has exhausted its address pools, choose two unused private subnets for `HITCH_FIXTURE_SUBNET` and `HITCH_FIXTURE_STORE_SUBNET`. Keep the source cluster and its volumes intact during deployment. For a new installation initialize empty, dedicated Keyspaces once and validate readiness, point reads, indexed writes and Group progress before directing traffic.
+Run `scripts/check-hitch.sh` for both routes, or pass `direct` or `gateway` for one run. Each run uses a fresh three-Store cluster. In Gateway mode a dedicated internal Docker network contains only the three Stores and Gateway, and Flashlight containers receive no seed list. The same integration tests exercise namespace isolation, conditional writes, queries, change streams, projection rebuild, managed reassignment, replay expiry, denials outside data and operator grants, Store outage and reopen. After recovery the tests consume pending changes through the restarted replica, acknowledge on its peer and repeatedly cancel and reopen the watch beyond the stream admission limit. The Gateway run also stops and restarts Gateway while Flashlight stays up. If Docker has exhausted its address pools, choose two unused private subnets for `HITCH_FIXTURE_SUBNET` and `HITCH_FIXTURE_STORE_SUBNET`. Keep the source cluster and its volumes intact during deployment. For a new installation initialize empty, dedicated Keyspaces once and validate readiness, point reads, indexed writes and Group progress before directing traffic.

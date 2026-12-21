@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
@@ -75,60 +74,24 @@ func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscr
 
 // The durable token already carries the ACK fence across replicas. Only the
 // stream needs an Inspect to pin its generation across transparent reconnects.
-func (s *Store) openStream(ctx context.Context, sub document.Subscription, start *uint64, pin *string) (messaging, hitch.Subscription, deliveryStream, error) {
+func (s *Store) openStream(ctx context.Context, sub document.Subscription, start *uint64) (deliveryStream, error) {
 	m, h, err := s.subscription(sub)
 	if err != nil {
-		return nil, h, nil, err
-	}
-	classifyDelivery := deliveryError
-	if pin != nil {
-		h.ClusterIncarnation = []byte(*pin)
-		classifyDelivery = projectionDeliveryError
+		return nil, err
 	}
 	state, err := m.Inspect(ctx, h)
 	if err != nil {
-		// An aborted Inspect can mean that a restore replaced the history.
-		// Only delivery aborts can be retried as ordinary lease conflicts.
-		if pin != nil && connect.CodeOf(err) == connect.CodeAborted {
-			return nil, h, nil, document.ErrChangeFeedNotReady
-		}
-		return nil, h, nil, classifyDelivery(err)
+		return nil, deliveryError(err)
 	}
 	if !state.GetExists() || len(state.Incarnation) == 0 || state.Partitions != s.feed.Partitions {
-		return nil, h, nil, document.ErrChangeFeedNotReady
+		return nil, document.ErrChangeFeedNotReady
 	}
 	h.Generation, h.ClusterIncarnation = state.Generation, state.Incarnation
-	count, credit := uint32(changeEvents), uint32(changeCredit)
-	if pin != nil {
-		if *pin != "" && *pin != string(state.Incarnation) {
-			return nil, h, nil, document.ErrChangeFeedNotReady
-		}
-		if state.OffsetExpired || state.NextOffset < state.OldestOffset || state.NextOffset > state.EndOffset {
-			return nil, h, nil, document.ErrOffsetExpired
-		}
-		p := state.Policy
-		if !p.GetProtected() || p.MaxNacks != 0 || len(p.KeyPrefix) > 0 || p.Kind != hitch.ClusterEventKind_EVENT_KIND_UNSPECIFIED || state.DeadLetterInfo != nil {
-			return nil, h, nil, document.ErrChangeFeedNotReady
-		}
-		if sub.ClusterIncarnation != "" {
-			if sub.Generation != state.Generation || state.Assignment.GetConsumer() != sub.Consumer {
-				return nil, h, nil, document.ErrConflict
-			}
-		} else if state.Assignment != nil || sub.Generation != 0 {
-			return nil, h, nil, document.ErrChangeFeedNotReady
-		}
-		if sub.ClusterIncarnation == "" {
-			s.telemetry.InspectAt(h.Partition, state, time.Now())
-		}
-		*pin = string(state.Incarnation)
-		h.MaxInFlight = projectionRanges
-		count, credit = uint32(s.projectionCredit()), projectionBytes
-	}
-	stream, err := m.subscribe(ctx, h, start, count, credit)
+	stream, err := m.subscribe(ctx, h, start, changeEvents, changeCredit)
 	if err != nil {
-		return nil, h, nil, classifyDelivery(err)
+		return nil, deliveryError(err)
 	}
-	return m, h, stream, nil
+	return stream, nil
 }
 
 func deliveryError(err error) error {
@@ -160,7 +123,7 @@ func (s *Store) WatchChanges(ctx context.Context, sub document.Subscription, ori
 	if origin {
 		start = new(uint64)
 	}
-	_, _, stream, err := s.openStream(ctx, sub, start, nil)
+	stream, err := s.openStream(ctx, sub, start)
 	if err != nil {
 		return err
 	}
@@ -259,4 +222,16 @@ func (s *Store) AckChanges(ctx context.Context, sub document.Subscription, token
 		return 0, deliveryError(err)
 	}
 	return next, nil
+}
+
+func validateProjection(state *hitch.ClusterInspectResponse) error {
+	if state.OffsetExpired || state.NextOffset < state.OldestOffset || state.NextOffset > state.EndOffset {
+		return document.ErrOffsetExpired
+	}
+	p := state.Policy
+	if !p.GetProtected() || p.MaxNacks != 0 || len(p.KeyPrefix) > 0 || p.Kind != hitch.ClusterEventKind_EVENT_KIND_UNSPECIFIED || state.DeadLetterInfo != nil {
+		return document.ErrChangeFeedNotReady
+	}
+
+	return nil
 }

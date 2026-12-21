@@ -1,12 +1,12 @@
-# Flashlight Database Design
+# Flashlight Namespace Design
 
-Flashlight serves typed documents over ConnectRPC. Each Server uses the public Hitch Go SDK to access one dedicated Keyspace per registered database on a shared Hitch Store cluster. The Server does not open or own a local database.
+Flashlight serves typed documents over ConnectRPC. Each Server uses the public Hitch Go SDK to access one dedicated Keyspace per registered namespace on a shared Hitch Store cluster. The Server does not open or own a local namespace.
 
 **Flashlight maintains no backward compatibility in any `v0.*.*` release, including patch releases.** The application contract, Protobuf schema, storage encoding, and recovery artifacts can change in every release.
 
 ## 1. Document model
 
-One Flashlight Keyspace is one logical database. Every request selects exactly one [database](#database-routing). The tuple `(database, collection, id)` identifies a document. Collection and ID are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
+One Flashlight Keyspace is one logical namespace. Every request selects exactly one [namespace](#namespace-routing). The tuple `(namespace, collection, id)` identifies a document. Collection and ID are case-sensitive ASCII strings made up of letters, digits, periods, underscores, tildes, and hyphens. Clients assign IDs. A successful `Put` implicitly establishes the collection if needed.
 
 `Document` carries its key, `create_time`, `update_time`, and a map of field names to typed `Value` messages. Each value selects one Protobuf `oneof` member. The server assigns both timestamps in UTC with microsecond precision.
 
@@ -21,11 +21,11 @@ One Flashlight Keyspace is one logical database. Every request selects exactly o
 
 The Go SDK accepts one JSON object as a string for document writes and converts it to typed values before sending the RPC. Malformed JSON, duplicate keys, and trailing values return `INVALID_ARGUMENT` locally. Integer literals use signed 64-bit when possible, then unsigned 64-bit. Other number literals become exact decimals. JSON strings remain strings. Use typed operations for fields that require an explicit Date, Timestamp, or numeric type. [Go SDK write methods](service-client-release.md#write-and-patch-with-json)
 
-On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time` on a live document. Compare times only for the same key in one uninterrupted database history. Different keys can have equal times or advance in different orders. Do not use them as a change feed cursor, transaction identifier or database-wide ordering.
+On creation, the two timestamps are equal. An update preserves `create_time` and advances `update_time`. Recreating a deleted key assigns a new creation time. An update-time precondition matches the exact stored `update_time` on a live document. Compare times only for the same key in one uninterrupted namespace history. Different keys can have equal times or advance in different orders. Do not use them as a change feed cursor, transaction identifier or namespace-wide ordering.
 
 | Limit | Initial value |
 | --- | --- |
-| Database name | 1 to 64 ASCII bytes matching `^[0-9A-Za-z][0-9A-Za-z._/-]{0,63}$` |
+| Namespace name | 1 to 64 ASCII bytes matching `^[0-9A-Za-z][0-9A-Za-z._/-]{0,63}$` |
 | Collection name | 1 to 64 bytes |
 | Document ID | 1 to 256 bytes |
 | Document fields | 256 KiB encoded as a Protobuf MapValue, with at most 32 levels of containers |
@@ -60,11 +60,11 @@ Flashlight maintains the generated contract in its independent `pb` module. The 
 
 ### Pagination
 
-Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty, even on an empty page. List examines at most the requested page size in physical document rows. It consumes deletion markers without returning documents, so its token can encode the ID of a deleted key. It resumes strictly after the last consumed ID, leaving any live row that exceeded the response budget for the next call. Query resumes after the last returned tuple and ID. `List` tokens are scoped to a database and collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
+Each `List` or `Query` call skips any leading empty Hitch scan pages and returns rows from at most one nonempty shard page. A shard boundary or either response byte limit can end a page early. Continue while the token is nonempty, even on an empty page. List examines at most the requested page size in physical document rows. It consumes deletion markers without returning documents, so its token can encode the ID of a deleted key. It resumes strictly after the last consumed ID, leaving any live row that exceeded the response budget for the next call. Query resumes after the last returned tuple and ID. `List` tokens are scoped to a Namespace, its initialization history and collection; `Query` tokens bind the Keyspace name, manifest, and encoded predicate bounds. Treat both as opaque and discard them on cutover or restore. There is no snapshot across pages. Concurrent changes may cause a walk to miss a document or see it twice if its sort key changes. See [Query and secondary indexes](query.md).
 
 ### Field masks
 
-A field mask selects paths from a document's fields. In the Go SDK, use Firestore-style field paths in `sdk.DocumentMask`. Separate path segments with dots. Unquoted segments match `[A-Za-z_][A-Za-z0-9_]*`. Use backticks around other field names, including names containing a dot. Within a quoted segment, `\\` represents a backslash and `` \` `` represents a backtick. An empty path string is invalid. The SDK returns `INVALID_ARGUMENT` for malformed paths before sending a request. [Firestore field path syntax](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases.documents#Document)
+A field mask selects paths from a document's fields. In the Go SDK, use Firestore-style field paths in `sdk.DocumentMask`. Separate path segments with dots. Unquoted segments match `[A-Za-z_][A-Za-z0-9_]*`. Use backticks around other field names, including names containing a dot. Within a quoted segment, `\\` represents a backslash and `` \` `` represents a backtick. An empty path string is invalid. The SDK returns `INVALID_ARGUMENT` for malformed paths before sending a request. [Firestore field path syntax](https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.namespaces.documents#Document)
 
 ```go
 sdk.DocumentMask{"profile.name", "`profile.name`", "metadata.`risk.score`", "``"}
@@ -130,7 +130,7 @@ Keep dependency direction toward the application core. The document layer owns s
 | `04`, same suffix as the primary key | Last projected live document, absent after reconciliation of a deletion |
 | `05`, same index and typed tuple as a covering key without the ID | Positive unsigned 64-bit big-endian materialized count, absent for zero |
 
-Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 3 and valid index and feed definitions. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
+Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 4 and valid index and feed definitions. Each initializer generates a fresh random history identifier persisted in that manifest. List and Query bind continuations to that initialized history across replicas. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
 
 ### Independent writes and document history
 
@@ -157,15 +157,15 @@ Each synchronous index mutation removes the prior tuple if it changed or ceased 
 
 An enrolled mutation attaches an explicit publication using the encoded primary key. The nine-byte payload is a deletion flag (zero for Put, one for Delete) followed by the document's signed microsecond update time in big-endian order. Hitch supplies identity, partition offsets and durable Group progress. The projection worker uses each notice as a request to read current state. It validates the primary, shadow and affected counters together and updates the asynchronous covering rows, shadow and counts in a guarded decision per batch of distinct documents. All changes for each document stay together. See [projection invariants](projection-engine.md) and [the managed pipeline](projection-pipeline.md).
 
-### Database routing
+### Namespace routing
 
-The Server reads `FLASHLIGHT_DATABASES` once. Names match Hitch Keyspaces exactly. An empty array, duplicate, invalid name, unavailable Keyspace or invalid manifest prevents startup before the listener opens. Each replica opens the same set using one shared Hitch SDK client. It constructs one document service per manifest. Readiness and the manifest health gauge require successful checks for every registered database.
+The Server reads `FLASHLIGHT_NAMESPACES` once. Logical names follow the [Namespace contract](namespace.md). For example, `flint` resolves to `flashlight.flint`. An empty array, duplicate, invalid name, unavailable Keyspace or invalid manifest prevents startup before the listener opens. Each replica opens the same set using one shared Hitch SDK client. It constructs one document service per manifest. Readiness and the manifest health gauge require successful checks for every registered namespace.
 
-All eight DocumentService requests carry a required `database` string. An omitted or empty name returns `INVALID_ARGUMENT`. Any nonempty name outside the registry returns `NOT_FOUND`. Requests never initialize storage. There is no default, wildcard or cross-database BatchGet, Apply, transaction, query or watch. Document keys are relative to the selected database. Reuse page tokens and acknowledgements only in their original database and scope. Pagination and shard reads do not share a snapshot. Never replay a batch with an unknown commit outcome.
+All eight DocumentService requests carry a required `namespace` string. An omitted, empty or malformed name returns `INVALID_ARGUMENT`. Any valid name outside the registry returns `NOT_FOUND`. Requests never initialize storage. There is no default, wildcard or cross-namespace BatchGet, Apply, transaction, query or watch. Document keys are relative to the selected namespace. Reuse page tokens and acknowledgements only in their original namespace and scope. Pagination and shard reads do not share a snapshot. Never replay a batch with an unknown commit outcome.
 
-Document identities share access to all registered databases. Existing route permissions and change Group bindings still apply across the endpoint. Any shared Group name must be provisioned on each feed where it is used. Only share an endpoint among mutually trusted applications. Database names provide no access control.
+Document identities share access to all registered namespaces. Existing route permissions and change Group bindings still apply across the endpoint. Any shared Group name must be provisioned on each feed where it is used. Only share an endpoint among mutually trusted applications. Namespace names provide no access control.
 
-Initialize each empty Keyspace separately with `FLASHLIGHT_HITCH_KEYSPACE`, its indexes and optional feed. Provision Hitch messaging before cluster bootstrap. Run workers and maintenance commands for one database at a time. To add a database, initialize it, update all replica configurations and restart them before directing traffic to it. Removing a name from the registry leaves its data intact. Preserve source data during cutover and switch matching clients and Servers together.
+Initialize each empty Keyspace separately with `FLASHLIGHT_NAMESPACE`, its indexes and optional feed. Provision Hitch messaging before cluster bootstrap. Use a shared worker pool for all registered Namespaces. Scope each maintenance command to a single Namespace. To add a namespace, initialize it, update all replica configurations and restart them before directing traffic to it. Removing a name from the registry leaves its data intact.
 
 ### Storage engine boundary
 
@@ -182,7 +182,7 @@ Application metrics distinguish RPC duration from time and outcomes inside the S
 
 ## 4. Deployment and recovery
 
-The Server binds to loopback by default and requires [mutual TLS](mutual-tls.md) on every address. For separate application hosts, configure the listener through the [environment](configuration.md) and restrict network access to authorized hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the database and backup directories.
+The Server binds to loopback by default and requires [mutual TLS](mutual-tls.md) on every address. For separate application hosts, configure the listener through the [environment](configuration.md) and restrict network access to authorized hosts. Keep document bodies, document identifiers, and credentials out of logs. Limit operating-system access to the namespace and backup directories.
 
 Run `flashlight-init` against a new, empty Keyspace. The Server opens that manifest and revalidates it on readiness probes. A transient Hitch outage need not terminate the Server. Readiness is not a proof that every shard is healthy. Use the [operations guide](operations.md) for safe cutover, Hitch online backup and restore, and application checks. Flashlight has no online Admin service and no local backup or compaction commands.
 

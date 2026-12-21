@@ -56,13 +56,13 @@ done
 cd -- "$repo"
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
 fixture_start_stores --env 'HITCH_STORE_MESSAGING=[
-  {"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+  {"keyspace":"flashlight.flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
    "groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},
    "retention_bytes":1048576,"retain_until_ack":true},
-  {"keyspace":"secondary","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
-   "groups":{"flashlight-projections":["flashlight-fixture"]},
+  {"keyspace":"flashlight.secondary","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+   "groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},
    "retention_bytes":1048576,"retain_until_ack":true},
-  {"keyspace":"replay","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
+  {"keyspace":"flashlight.replay","id":"changes","partitions":1,"publishers":["flashlight-fixture"],
    "groups":{"audit":["flashlight-fixture"]},"protected_groups":["audit"],
    "retention_bytes":1048576,"retention_millis":2000}
 ]'
@@ -78,7 +78,7 @@ feed='{"topic":"changes","partitions":1,"collections":["tickets","notes"]}'
 management_job() {
     docker run --rm "${fixture_route[@]}" --entrypoint /usr/local/bin/flashlight-manage \
         --mount "type=bind,source=$fixture_dir/$fixture_admin,target=/operator,readonly" \
-        --env FLASHLIGHT_HITCH_KEYSPACE="$fixture_keyspace" \
+        --env FLASHLIGHT_NAMESPACE="$fixture_keyspace" \
         --env FLASHLIGHT_HITCH_CA_FILE=/operator/ca.pem --env FLASHLIGHT_HITCH_OPERATOR_CERT_FILE=/operator/cert.pem \
         --env FLASHLIGHT_HITCH_OPERATOR_KEY_FILE=/operator/key.pem --env FLASHLIGHT_CHANGES="$feed" \
         "$@" "$fixture_image"
@@ -94,7 +94,7 @@ fixture_init '[
   {"collection":"orders","name":"status_4","fields":[{"path":["status"],"type":"string"}]},
   {"collection":"tickets","name":"by_status","async":true,"count":true,"fields":[{"path":["status"],"type":"string"}]}
 ]' --env FLASHLIGHT_CHANGES="$feed" > "$fixture_dir/init.log" 2>&1
-fixture_keyspace=secondary fixture_init '[]'
+fixture_keyspace=secondary fixture_init '[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]' --env FLASHLIGHT_CHANGES="$feed"
 # Both Keyspaces have a configured projection Group. The data identity can
 # initialize secondary, but the operator is only granted flashlight and replay.
 if fixture_keyspace=secondary manage forbidden >"$fixture_dir/admin-denied.log" 2>&1 ||
@@ -103,8 +103,8 @@ if fixture_keyspace=secondary manage forbidden >"$fixture_dir/admin-denied.log" 
     exit 1
 fi
 groups_json='[{"uri":"spiffe://flashlight-fixture/document","group":"external"}]'
-fixture_start_server server --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
-fixture_start_server peer --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
+fixture_start_server server --env 'FLASHLIGHT_NAMESPACES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
+fixture_start_server peer --env 'FLASHLIGHT_NAMESPACES=["flashlight","secondary"]' --env FLASHLIGHT_TLS_CHANGE_GROUPS="$groups_json"
 
 if [[ $fixture_mode == gateway ]]; then
     # Only Gateway may be present on both networks. Docker's isolated
@@ -222,7 +222,7 @@ fixture_flashlight --rm --entrypoint /consumer \
     --mount "type=bind,source=$fixture_dir/prometheus,target=/monitor,readonly" \
     --env FLASHLIGHT_LISTEN_ADDR --env FLASHLIGHT_HTTP_READ_TIMEOUT --env FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT \
     --env FLASHLIGHT_HTTP_IDLE_TIMEOUT --env FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT --env FLASHLIGHT_HTTP_MAX_HEADER_BYTES \
-    --env 'FLASHLIGHT_DATABASES=["flashlight","secondary"]' --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT=1 \
+    --env 'FLASHLIGHT_NAMESPACES=["flashlight","secondary"]' --env FLASHLIGHT_HTTP_MAX_IN_FLIGHT=1 \
     --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem --env "FLASHLIGHT_TLS_CHANGE_GROUPS=$groups_json" \
     --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
     --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \

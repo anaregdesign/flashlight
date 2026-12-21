@@ -29,7 +29,7 @@ func TestHandlerCode(t *testing.T) {
 	}
 }
 
-func TestManifestGaugeRequiresAllDatabases(t *testing.T) {
+func TestManifestGaugeRequiresAllNamespaces(t *testing.T) {
 	m := New()
 	m.ObserveHitchReady("blog", false)
 	m.ObserveHitchReady("sns", false)

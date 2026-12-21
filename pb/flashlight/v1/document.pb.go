@@ -511,9 +511,9 @@ func (*Value_DateValue) isValue_Kind() {}
 func (*Value_TimestampValue) isValue_Kind() {}
 
 type GetRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Database string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
-	Key      *DocumentKey           `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Key       *DocumentKey           `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// An omitted mask returns all fields. An empty mask returns metadata only.
 	Mask          *DocumentMask `protobuf:"bytes,2,opt,name=mask,proto3" json:"mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -550,9 +550,9 @@ func (*GetRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *GetRequest) GetDatabase() string {
+func (x *GetRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -616,9 +616,9 @@ func (x *GetResponse) GetDocument() *Document {
 }
 
 type BatchGetRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Database string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
-	Keys     []*DocumentKey         `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Keys      []*DocumentKey         `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// An omitted mask returns all fields. An empty mask returns metadata only.
 	Mask          *DocumentMask `protobuf:"bytes,2,opt,name=mask,proto3" json:"mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -655,9 +655,9 @@ func (*BatchGetRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *BatchGetRequest) GetDatabase() string {
+func (x *BatchGetRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -851,7 +851,7 @@ func (x *DocumentMask) GetFieldPaths() []*FieldPath {
 
 type ListRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
-	Database   string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	Namespace  string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Collection string                 `protobuf:"bytes,1,opt,name=collection,proto3" json:"collection,omitempty"`
 	// Zero selects the server default.
 	PageSize  uint32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
@@ -892,9 +892,9 @@ func (*ListRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *ListRequest) GetDatabase() string {
+func (x *ListRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -984,7 +984,7 @@ func (x *ListResponse) GetNextPageToken() string {
 
 type QueryRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
-	Database   string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	Namespace  string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Collection string                 `protobuf:"bytes,1,opt,name=collection,proto3" json:"collection,omitempty"`
 	Index      string                 `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`
 	// Fixes zero or more leading index fields by equality, in index order.
@@ -1032,9 +1032,9 @@ func (*QueryRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *QueryRequest) GetDatabase() string {
+func (x *QueryRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -1399,8 +1399,8 @@ func (x *QueryResponse) GetNextPageToken() string {
 }
 
 type ApplyRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Database string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// Checks and mutations are evaluated against the same committed state.
 	// All operations succeed or none are applied. Each key may appear once.
 	// Batches that cannot fit one Hitch transaction are rejected before submission.
@@ -1439,9 +1439,9 @@ func (*ApplyRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{17}
 }
 
-func (x *ApplyRequest) GetDatabase() string {
+func (x *ApplyRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -1864,7 +1864,7 @@ func (*CommitOutcomeUnknown) Descriptor() ([]byte, []int) {
 // Read a materialized, eventually consistent count by complete index tuple.
 type CountRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Database      string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	Namespace     string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Collection    string                 `protobuf:"bytes,1,opt,name=collection,proto3" json:"collection,omitempty"`
 	Index         string                 `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`
 	Tuple         []*Scalar              `protobuf:"bytes,3,rep,name=tuple,proto3" json:"tuple,omitempty"`
@@ -1902,9 +1902,9 @@ func (*CountRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{25}
 }
 
-func (x *CountRequest) GetDatabase() string {
+func (x *CountRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -2053,8 +2053,8 @@ func (x *DocumentChange) GetDeleted() bool {
 }
 
 type WatchChangesRequest struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Database string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// The verified client certificate selects the group.
 	Consumer  string `protobuf:"bytes,1,opt,name=consumer,proto3" json:"consumer,omitempty"`
 	Partition uint32 `protobuf:"varint,2,opt,name=partition,proto3" json:"partition,omitempty"`
@@ -2094,9 +2094,9 @@ func (*WatchChangesRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{28}
 }
 
-func (x *WatchChangesRequest) GetDatabase() string {
+func (x *WatchChangesRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -2211,7 +2211,7 @@ func (x *WatchChangesResponse) GetOffsetExpired() bool {
 
 type AckChangesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Database      string                 `protobuf:"bytes,20,opt,name=database,proto3" json:"database,omitempty"`
+	Namespace     string                 `protobuf:"bytes,21,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Consumer      string                 `protobuf:"bytes,1,opt,name=consumer,proto3" json:"consumer,omitempty"`
 	Partition     uint32                 `protobuf:"varint,2,opt,name=partition,proto3" json:"partition,omitempty"`
 	AckToken      []byte                 `protobuf:"bytes,3,opt,name=ack_token,json=ackToken,proto3" json:"ack_token,omitempty"`
@@ -2249,9 +2249,9 @@ func (*AckChangesRequest) Descriptor() ([]byte, []int) {
 	return file_flashlight_v1_document_proto_rawDescGZIP(), []int{30}
 }
 
-func (x *AckChangesRequest) GetDatabase() string {
+func (x *AckChangesRequest) GetNamespace() string {
 	if x != nil {
-		return x.Database
+		return x.Namespace
 	}
 	return ""
 }
@@ -2365,16 +2365,16 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"date_value\x18\n" +
 	" \x01(\v2\x11.google.type.DateH\x00R\tdateValue\x12E\n" +
 	"\x0ftimestamp_value\x18\v \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x0etimestampValueB\x06\n" +
-	"\x04kind\"\x87\x01\n" +
+	"\x04kind\"\x89\x01\n" +
 	"\n" +
-	"GetRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12,\n" +
+	"GetRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12,\n" +
 	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12/\n" +
 	"\x04mask\x18\x02 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\"B\n" +
 	"\vGetResponse\x123\n" +
-	"\bdocument\x18\x01 \x01(\v2\x17.flashlight.v1.DocumentR\bdocument\"\x8e\x01\n" +
-	"\x0fBatchGetRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12.\n" +
+	"\bdocument\x18\x01 \x01(\v2\x17.flashlight.v1.DocumentR\bdocument\"\x90\x01\n" +
+	"\x0fBatchGetRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12.\n" +
 	"\x04keys\x18\x01 \x03(\v2\x1a.flashlight.v1.DocumentKeyR\x04keys\x12/\n" +
 	"\x04mask\x18\x02 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\"K\n" +
 	"\x10BatchGetResponse\x127\n" +
@@ -2385,9 +2385,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x06result\"O\n" +
 	"\fDocumentMask\x129\n" +
 	"\vfield_paths\x18\x02 \x03(\v2\x18.flashlight.v1.FieldPathR\n" +
-	"fieldPathsJ\x04\b\x01\x10\x02\"\xb6\x01\n" +
-	"\vListRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12\x1e\n" +
+	"fieldPathsJ\x04\b\x01\x10\x02\"\xb8\x01\n" +
+	"\vListRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
 	"collection\x12\x1b\n" +
@@ -2397,9 +2397,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x04mask\x18\x04 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\x04mask\"m\n" +
 	"\fListResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xeb\x02\n" +
-	"\fQueryRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12\x1e\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xed\x02\n" +
+	"\fQueryRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
 	"collection\x12\x14\n" +
@@ -2430,9 +2430,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x05upper\x18\x02 \x01(\v2\x15.flashlight.v1.ScalarR\x05upper\"n\n" +
 	"\rQueryResponse\x125\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x17.flashlight.v1.DocumentR\tdocuments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"l\n" +
-	"\fApplyRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12.\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"n\n" +
+	"\fApplyRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12.\n" +
 	"\x05batch\x18\x02 \x03(\v2\x18.flashlight.v1.OperationR\x05batchJ\x04\b\x01\x10\x02R\n" +
 	"operations\"\x92\x02\n" +
 	"\tOperation\x12,\n" +
@@ -2456,9 +2456,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\rApplyResponse\x12;\n" +
 	"\vupdate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTimeJ\x04\b\x01\x10\x02R\fupdate_times\"\x16\n" +
-	"\x14CommitOutcomeUnknown\"\x8d\x01\n" +
-	"\fCountRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12\x1e\n" +
+	"\x14CommitOutcomeUnknown\"\x8f\x01\n" +
+	"\fCountRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12\x1e\n" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
 	"collection\x12\x14\n" +
@@ -2472,9 +2472,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x03key\x18\x03 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12;\n" +
 	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12\x18\n" +
-	"\adeleted\x18\x05 \x01(\bR\adeleted\"\x92\x01\n" +
-	"\x13WatchChangesRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12\x1a\n" +
+	"\adeleted\x18\x05 \x01(\bR\adeleted\"\x94\x01\n" +
+	"\x13WatchChangesRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12\x1a\n" +
 	"\bconsumer\x18\x01 \x01(\tR\bconsumer\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\rR\tpartition\x12%\n" +
 	"\x0erequire_origin\x18\x03 \x01(\bR\rrequireOrigin\"\xf8\x01\n" +
@@ -2486,9 +2486,9 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\roldest_offset\x18\x04 \x01(\x04R\foldestOffset\x12\x1d\n" +
 	"\n" +
 	"end_offset\x18\x05 \x01(\x04R\tendOffset\x12%\n" +
-	"\x0eoffset_expired\x18\x06 \x01(\bR\roffsetExpired\"\x86\x01\n" +
-	"\x11AckChangesRequest\x12\x1a\n" +
-	"\bdatabase\x18\x14 \x01(\tR\bdatabase\x12\x1a\n" +
+	"\x0eoffset_expired\x18\x06 \x01(\bR\roffsetExpired\"\x88\x01\n" +
+	"\x11AckChangesRequest\x12\x1c\n" +
+	"\tnamespace\x18\x15 \x01(\tR\tnamespace\x12\x1a\n" +
 	"\bconsumer\x18\x01 \x01(\tR\bconsumer\x12\x1c\n" +
 	"\tpartition\x18\x02 \x01(\rR\tpartition\x12\x1b\n" +
 	"\tack_token\x18\x03 \x01(\fR\backToken\"5\n" +

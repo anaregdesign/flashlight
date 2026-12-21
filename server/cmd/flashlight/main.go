@@ -18,7 +18,7 @@ func main() {
 }
 
 func serve(ctx context.Context, lookup config.Lookup, listen func(string, string) (net.Listener, error),
-	open config.OpenDatabases) error {
+	open config.OpenNamespaces) error {
 	settings, err := config.LoadServer(lookup)
 	if err != nil {
 		return err
@@ -27,7 +27,7 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 	if err != nil {
 		return err
 	}
-	runtime, err := hosting.Open(ctx, config.WithDatabases(config.Standalone(settings, server), open))
+	runtime, err := hosting.Open(ctx, config.WithNamespaces(config.Standalone(settings, server), open))
 	if err != nil {
 		return err
 	}

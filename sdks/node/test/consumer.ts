@@ -4,7 +4,7 @@ import {
 } from "flashlight-sdk";
 
 async function example(options: ClientOptions, key: Key, signal: AbortSignal) {
-  const db = new Client(options).database("blog");
+  const db = new Client(options).namespace("blog");
   const updateTime: Timestamp = await db.put(key, {
     visits: 1n, rating: double(4), balance: decimal("1.10"), id: uint64(15n),
     birth: date(2000, 2, 29), seen: timestamp(1700000000n, 123456789),

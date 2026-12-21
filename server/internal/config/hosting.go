@@ -2,7 +2,7 @@ package config
 
 import (
 	"errors"
-	"slices"
+	"github.com/anaregdesign/flashlight/sdks/go"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
@@ -14,10 +14,10 @@ type Product struct {
 	settings   Server
 	access     *httpserver.Access
 	standalone bool
-	open       OpenDatabases
+	open       OpenNamespaces
 }
 
-type OpenDatabases func(Server) ([]hitchstore.Keyspace, func(), error)
+type OpenNamespaces func(Server) ([]hitchstore.Keyspace, func(), error)
 
 func LoadHosted(lookup Lookup) (Product, error) {
 	if lookup == nil {
@@ -38,17 +38,25 @@ func Standalone(s Server, listener *httpserver.Server) Product {
 	return Product{settings: s, access: listener.Access(), standalone: true}
 }
 
-func WithDatabases(p Product, open OpenDatabases) Product {
+func WithNamespaces(p Product, open OpenNamespaces) Product {
 	p.open = open
 	return p
 }
 
-func Unpack(p Product) (Server, *httpserver.Access, bool, OpenDatabases) {
+func Unpack(p Product) (Server, *httpserver.Access, bool, OpenNamespaces) {
 	return p.settings, p.access, p.standalone, p.open
 }
 
-// Keyspaces returns an independent copy of the registered database names.
-func (p Product) Keyspaces() []string { return slices.Clone(p.settings.Databases) }
+// Keyspaces returns the exact storage reservations before opening any clients.
+func (p Product) Keyspaces() []string { return reservations(p.settings.Namespaces) }
+
+func reservations(names []string) []string {
+	keys := make([]string, len(names))
+	for i, name := range names {
+		keys[i], _ = sdk.NamespaceKeyspace(name)
+	} // validated by parseNamespaces
+	return keys
+}
 
 // ClientCAFile names the inbound client trust bundle for the host's listener.
 func (p Product) ClientCAFile() string { return p.settings.HTTP.ClientCAFile }

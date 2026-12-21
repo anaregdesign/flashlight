@@ -16,7 +16,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		admin, err := command.OpenAdmin(settings.Database)
+		admin, err := command.OpenAdmin(settings.Namespace)
 		if err != nil {
 			return err
 		}

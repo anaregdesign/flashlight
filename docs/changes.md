@@ -2,7 +2,7 @@
 
 [Flashlight #87](https://github.com/anaregdesign/flashlight/issues/87) adds an optional feed for selected collections. Use it to wake an external consumer, move secondary index maintenance off the primary write path, or both. Leave `FLASHLIGHT_CHANGES` unset and omit `async` and `count` for ordinary synchronous indexes. Keep synchronous indexes when a successful write must be immediately visible to a subsequent Query.
 
-The Go examples use `client := connection.Database("flashlight")`. Use the same database handle for WatchChanges and AckChanges. Each database has its own manifest and optional feed. The endpoint shares mTLS identities and Group bindings across databases.
+The Go examples use `client := connection.Namespace("flashlight")`. Use the same namespace handle for WatchChanges and AckChanges. Each namespace has its own manifest and optional feed. The endpoint shares mTLS identities and Group bindings across namespaces.
 
 ## Provision the feed
 
@@ -11,7 +11,7 @@ Choose the Topic, partition count, retention limits and bootstrap Groups **befor
 The [live check](../scripts/check-hitch.sh) runs two Flashlight Servers and a filtered reader against three Hitch v0.19.0 Stores with the protected policy below. It verifies redelivery and ACK across Servers, stale reads before worker startup, convergence after updates and deletes, rebuild after a worker stop, and reclamation after both Groups acknowledge the backlog. Set the same environment on every Store. The example uses coordinator ID `flashlight-fixture`. In Gateway mode the certificate `hitch://client/flashlight-fixture` maps to that same coordinator. [Configure Keyspace grants](hitch.md#authorize-the-route) before replacing the IDs with your own.
 
 ```sh
-export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
+export HITCH_STORE_MESSAGING='[{"keyspace":"flashlight.flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"],"external":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 ```
 
 - **Timed replay** can lose unacknowledged history when either time or byte retention runs out. For a replay reader alongside projections, replace `"retain_until_ack":true` with `"retention_millis":3600000,"protected_groups":["flashlight-projections"]`. This changes the external Group to bounded replay. Protect every additional reader that needs complete history. One hour is then an upper bound. A busy partition can use 1 MiB much sooner. A new Group that does not request offset zero begins at the oldest retained event, even if earlier events have already expired.
@@ -24,8 +24,8 @@ The Store policy is static. Do not change it in place or during restore. Keep th
 With the [Hitch connection variables](configuration.md#hitch-connection) set, run the initializer once on an empty Keyspace. The feed and index catalog are immutable. The example adds one asynchronous index and a materialized count per status.
 
 ```sh
-export FLASHLIGHT_HITCH_KEYSPACE=flashlight
-export FLASHLIGHT_DATABASES='["flashlight"]'
+export FLASHLIGHT_NAMESPACE=flashlight
+export FLASHLIGHT_NAMESPACES='["flashlight"]'
 FLASHLIGHT_CHANGES='{"topic":"changes","partitions":1,"collections":["tickets"]}' \
 FLASHLIGHT_INDEXES='[{"collection":"tickets","name":"by_status","fields":[{"path":["status"],"type":"string"}],"async":true,"count":true}]' \
 flashlight-init
@@ -62,7 +62,7 @@ Watch each partition separately. Hitch maps the encoded primary key by the first
 [Flashlight #90](https://github.com/anaregdesign/flashlight/issues/90) uses a server stream for `WatchChanges` and a separate unary `AckChanges`. The [Go SDK](../sdks/go/changes.go) can handle the ACK for you. Run one watch per partition with a unique consumer name per worker. This example uses partition zero.
 
 ```go
-func consume(ctx context.Context, client *sdk.Database, requireOrigin bool,
+func consume(ctx context.Context, client *sdk.Namespace, requireOrigin bool,
 	handle func(context.Context, sdk.Change) error) error {
 	return client.Watch(ctx, sdk.Subscription{
 		Partition: 0, Consumer: "tickets-audit-0", RequireOrigin: requireOrigin,
@@ -77,7 +77,7 @@ Return success only after recording the effect durably with its event ID or comp
 Use `client.WatchChanges` for explicit control. It validates local arguments and returns a `*sdk.ChangeStream`. The first `Receive` opens the RPC. Read from one goroutine and call `Close` to interrupt a blocked receive or reconnect. The following example accepts a function that durably processes a batch. It uses `context`, `fmt`, `time` and the Flashlight `sdk`. With manual ACKs, set your own deadline.
 
 ```go
-func consumeBatches(ctx context.Context, client *sdk.Database, sub sdk.Subscription,
+func consumeBatches(ctx context.Context, client *sdk.Namespace, sub sdk.Subscription,
 	process func(context.Context, []sdk.Change) error) error {
 	stream, err := client.WatchChanges(ctx, sub)
 	if err != nil {
@@ -131,7 +131,7 @@ The projection worker uses the Hitch SDK stream directly. It closes a failed sub
 Use `AllowEventual: true` (Connect JSON `allowEventual`) on every asynchronous Query. Otherwise the Server returns `FAILED_PRECONDITION`. Count explicitly requests an eventually consistent counter for one complete typed tuple, in declared order, on an index with `count: true`. It has no range, page or field mask. An absent counter means zero. For the example above, use the [same imports as the service client](service-client-release.md#query-and-apply-update-time-checks).
 
 ```go
-func openTickets(ctx context.Context, client *sdk.Database) (sdk.Page, uint64, error) {
+func openTickets(ctx context.Context, client *sdk.Namespace) (sdk.Page, uint64, error) {
 	tuple := []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: "open"}}}
 	page, err := client.Query(ctx, sdk.Query{
 		Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true,
@@ -144,7 +144,7 @@ func openTickets(ctx context.Context, client *sdk.Database) (sdk.Page, uint64, e
 }
 ```
 
-The worker [pipelines up to four ranges](projection-pipeline.md), re-reads each distinct projected primary and shadow, and combines counter deltas per tuple. Each guarded transaction replaces a batch of projected images, covering rows and affected counters together. Updates to documents in one source batch can become visible separately. Query and Count are separate reads and can observe different progress. Count includes all matching projected documents, even if Query returns a short page. Keep write preconditions on primary documents. See the [projection invariants and verification](projection-engine.md).
+The worker [processes one range per Step](projection-pipeline.md), re-reads each distinct projected primary and shadow, and combines counter deltas per tuple. Each guarded transaction replaces a batch of projected images, covering rows and affected counters together. Updates to documents in one source batch can become visible separately. Query and Count are separate reads and can observe different progress. Count includes all matching projected documents, even if Query returns a short page. Keep write preconditions on primary documents. See the [projection invariants and verification](projection-engine.md).
 
 ## Recover after a gap
 
@@ -158,4 +158,4 @@ flashlight-rebuild
 
 The command scans each asynchronously indexed collection in pages of up to eight primary records, including persistent deletion markers. It reconciles current primaries against the last projected images using the worker's guarded updates. Verify representative tuples, covering bodies and counts before resuming. For [checkpointing and resume](rebuild.md), keep the same source and pause writers and workers across interruptions. A sweep has no shared snapshot. After intervening writes start a fresh sweep. Rebuild assumes an internally consistent projection and retained markers. It cannot repair arbitrary corruption, recreate event history, replay external effects or advance a Group cursor.
 
-**An expired durable cursor remains expired after rebuild.** Flashlight has no skip or reset API. For an external consumer, reconcile missing effects and provision a fresh subscription with the required policy. The projection Group name is fixed. If that Group is expired, plan a [controlled transfer](admin.md#replace-an-older-format) to a fresh Keyspace and Topic with fresh Group state and worker streams established before transfer. Account for publications caused by the copy. After a [restore](operations.md#restore-drill-and-cutover), discard old tokens and reconcile external effects with the restored cut before resuming consumers.
+**An expired durable cursor remains expired after rebuild.** Flashlight has no skip or reset API. For an external consumer, reconcile missing effects and provision a fresh subscription with the required policy. The projection Group name is fixed. An expired projection Group stops the worker. After a [restore](operations.md#restore-drill-and-cutover), discard old tokens and reconcile external effects with the restored cut before resuming consumers.

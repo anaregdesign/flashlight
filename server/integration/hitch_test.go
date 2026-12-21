@@ -74,7 +74,7 @@ func updated(at *timestamppb.Timestamp) *pb.Precondition {
 
 func apply(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, ops ...*pb.Operation) *timestamppb.Timestamp {
 	t.Helper()
-	res, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: liveDatabase(ctx), Batch: ops}))
+	res, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: liveNamespace(ctx), Batch: ops}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func apply(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceCl
 
 func read(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, id string) *pb.Document {
 	t.Helper()
-	res, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "flashlight", Key: orderKey(id)}))
+	res, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "flashlight", Key: orderKey(id)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func requireCode(t *testing.T, err error, code connect.Code) {
 }
 
 func statusRange() *pb.QueryRequest {
-	return &pb.QueryRequest{Database: "flashlight", Collection: "orders", Index: "by_status", PageSize: 100,
+	return &pb.QueryRequest{Namespace: "flashlight", Collection: "orders", Index: "by_status", PageSize: 100,
 		NextRange: &pb.Range{Lower: &pb.Scalar{Value: &pb.Scalar_StringValue{StringValue: "a"}}}}
 }
 
@@ -133,7 +133,7 @@ func TestLiveHitch(t *testing.T) {
 		t.Fatalf("check-only batch returned an update time: %v", stamp)
 	}
 
-	batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Database: "flashlight",
+	batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Namespace: "flashlight",
 		Keys: []*pb.DocumentKey{orderKey("z"), orderKey("missing"), orderKey("a"), orderKey("z")},
 	}))
 	if err != nil {
@@ -147,7 +147,7 @@ func TestLiveHitch(t *testing.T) {
 		t.Fatalf("wrong cross-shard BatchGet results: %v", rows)
 	}
 
-	list := &pb.ListRequest{Database: "flashlight", Collection: "orders", PageSize: 100}
+	list := &pb.ListRequest{Namespace: "flashlight", Collection: "orders", PageSize: 100}
 	for _, want := range []string{"a", "z"} {
 		res, err := client.List(ctx, connect.NewRequest(list))
 		if err != nil || !slices.Equal(ids(res.Msg.GetDocuments()), []string{want}) {
@@ -178,9 +178,9 @@ func TestLiveHitch(t *testing.T) {
 		!proto.Equal(row.GetCreateTime(), first) {
 		t.Fatalf("unchanged tuple returned a stale covering record: %v", row)
 	}
-	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "flashlight", Batch: []*pb.Operation{order("missing", "apple", ""), checks[0]}}))
+	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "flashlight", Batch: []*pb.Operation{order("missing", "apple", ""), checks[0]}}))
 	requireCode(t, err, connect.CodeAborted)
-	_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "flashlight", Key: orderKey("missing")}))
+	_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "flashlight", Key: orderKey("missing")}))
 	requireCode(t, err, connect.CodeNotFound)
 
 	// Each Put requires a guard, a document and four covering rows.
@@ -196,16 +196,16 @@ func TestLiveHitch(t *testing.T) {
 			Change:          &pb.Operation_Check{Check: &pb.Check{}},
 		})
 	}
-	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "flashlight", Batch: count}))
+	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "flashlight", Batch: count}))
 	requireCode(t, err, connect.CodeResourceExhausted)
 	large := make([]*pb.Operation, 5)
 	for i := range large {
 		large[i] = order(fmt.Sprintf("wire-%02d", i), "large", strings.Repeat("x", 220<<10))
 	}
-	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "flashlight", Batch: large}))
+	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "flashlight", Batch: large}))
 	requireCode(t, err, connect.CodeResourceExhausted)
 	for _, op := range append(count, large...) {
-		_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "flashlight", Key: op.Key}))
+		_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "flashlight", Key: op.Key}))
 		requireCode(t, err, connect.CodeNotFound)
 	}
 	// Remove just one check. All 21 Puts must commit at the 128-entry limit.
@@ -217,7 +217,7 @@ func TestLiveHitch(t *testing.T) {
 	for i := range keys {
 		keys[i] = count[i].Key
 	}
-	committed, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Database: "flashlight", Keys: keys}))
+	committed, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Namespace: "flashlight", Keys: keys}))
 	if err != nil || len(committed.Msg.GetResults()) != len(keys) {
 		t.Fatalf("read 128-entry batch: %v, %v", committed, err)
 	}
@@ -257,7 +257,7 @@ func checkConcurrentOrders(t *testing.T, ctx context.Context, client pbconnect.D
 		for i, op := range []*pb.Operation{a, b} {
 			wg.Go(func() {
 				<-start
-				_, errs[i] = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "flashlight", Batch: []*pb.Operation{op}}))
+				_, errs[i] = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "flashlight", Batch: []*pb.Operation{op}}))
 			})
 		}
 		close(start)
@@ -294,16 +294,47 @@ func TestLiveHitchPeer(t *testing.T) {
 	ctx, first := liveClient(t)
 	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
 	created := apply(t, ctx, first, order("peer", "early", "original"))
-	_, err := first.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "secondary", Batch: []*pb.Operation{order("peer", "other", "isolated")}}))
+	_, err := first.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "secondary", Batch: []*pb.Operation{order("peer", "other", "isolated")}}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	isolated, err := peer.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "secondary", Key: orderKey("peer")}))
+	isolated, err := peer.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "secondary", Key: orderKey("peer")}))
 	if err != nil || isolated.Msg.Document.GetFields()["payload"].GetStringValue() != "isolated" {
-		t.Fatalf("secondary database: %v %v", isolated, err)
+		t.Fatalf("secondary namespace: %v %v", isolated, err)
 	}
 	if read(t, ctx, first, "peer").GetFields()["payload"].GetStringValue() != "original" {
-		t.Fatal("secondary write changed primary database")
+		t.Fatal("secondary write changed primary namespace")
+	}
+	// Both Namespaces expose the same collection and index. Replicas can
+	// continue a page within its original Namespace only.
+	list := &pb.ListRequest{Namespace: "flashlight", Collection: "orders", PageSize: 1}
+	page, e := first.List(ctx, connect.NewRequest(list))
+	if e != nil || page.Msg.NextPageToken == "" {
+		t.Fatal("List token", page, e)
+	}
+	list.PageToken = page.Msg.NextPageToken
+	if _, e = peer.List(ctx, connect.NewRequest(list)); e != nil {
+		t.Fatal("List replica", e)
+	}
+	list.Namespace = "secondary"
+	if _, e = peer.List(ctx, connect.NewRequest(list)); connect.CodeOf(e) != connect.CodeInvalidArgument {
+		t.Fatal("List crossed Namespace", e)
+	}
+	q := statusRange()
+	q.PageSize = 1
+	q.PageToken = query(t, ctx, first, q).NextPageToken
+	if q.PageToken == "" {
+		t.Fatal("missing Query token")
+	}
+	query(t, ctx, peer, q)
+	q.Namespace = "secondary"
+	if _, e = peer.Query(ctx, connect.NewRequest(q)); connect.CodeOf(e) != connect.CodeInvalidArgument {
+		t.Fatal("Query crossed Namespace", e)
+	}
+	q.PageToken = ""
+	rows := query(t, ctx, peer, q).Documents
+	if len(rows) != 1 || rows[0].GetFields()["payload"].GetStringValue() != "isolated" {
+		t.Fatal("secondary index", rows)
 	}
 	move := order("peer", "shifted", "changed")
 	move.CurrentDocument = updated(created)
@@ -322,7 +353,7 @@ func TestLiveHitchPeer(t *testing.T) {
 		t.Fatalf("stale patch after peer update: %v", doc)
 	}
 	byStatus := func(status string) []*pb.Document {
-		return query(t, ctx, peer, &pb.QueryRequest{Database: "flashlight", Collection: "orders", Index: "by_status",
+		return query(t, ctx, peer, &pb.QueryRequest{Namespace: "flashlight", Collection: "orders", Index: "by_status",
 			EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: status}}}}).GetDocuments()
 	}
 	if old := byStatus("early"); len(old) != 0 {
@@ -346,13 +377,13 @@ const deletedID = "0-deleted" // Sorts before the first live document, "a".
 func checkDeletedOrder(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, prior *timestamppb.Timestamp) {
 	t.Helper()
 	key := orderKey(deletedID)
-	_, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "flashlight", Key: key}))
+	_, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "flashlight", Key: key}))
 	requireCode(t, err, connect.CodeNotFound)
-	batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Database: "flashlight", Keys: []*pb.DocumentKey{key}}))
+	batch, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Namespace: "flashlight", Keys: []*pb.DocumentKey{key}}))
 	if err != nil || len(batch.Msg.GetResults()) != 1 || !proto.Equal(batch.Msg.GetResults()[0].GetMissing(), key) {
 		t.Fatalf("BatchGet of deleted key after restart: %v, %v", batch, err)
 	}
-	list := &pb.ListRequest{Database: "flashlight", Collection: "orders", PageSize: 1}
+	list := &pb.ListRequest{Namespace: "flashlight", Collection: "orders", PageSize: 1}
 	page, err := client.List(ctx, connect.NewRequest(list))
 	if err != nil || len(page.Msg.GetDocuments()) != 0 || page.Msg.GetNextPageToken() == "" {
 		t.Fatalf("expected an empty page with a continuation for the deletion marker: %v, %v", page, err)
@@ -362,14 +393,14 @@ func checkDeletedOrder(t *testing.T, ctx context.Context, client pbconnect.Docum
 	if err != nil || !slices.Equal(ids(page.Msg.GetDocuments()), []string{"a"}) {
 		t.Fatalf("List did not advance past the marker: %v, %v", page, err)
 	}
-	deleted := &pb.QueryRequest{Database: "flashlight", Collection: "orders", Index: "by_status",
+	deleted := &pb.QueryRequest{Namespace: "flashlight", Collection: "orders", Index: "by_status",
 		EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "gone"}}}}
 	if got := query(t, ctx, client, deleted); len(got.GetDocuments()) != 0 || got.GetNextPageToken() != "" {
 		t.Fatalf("deleted covering row survived restart: %v", got)
 	}
 	stale := order(deletedID, "gone", "stale")
 	stale.CurrentDocument = updated(prior)
-	req := &pb.ApplyRequest{Database: "flashlight", Batch: []*pb.Operation{stale}}
+	req := &pb.ApplyRequest{Namespace: "flashlight", Batch: []*pb.Operation{stale}}
 	_, err = client.Apply(ctx, connect.NewRequest(req))
 	requireCode(t, err, connect.CodeNotFound)
 	stamp := apply(t, ctx, client, order(deletedID, "reborn", "new"))
@@ -411,7 +442,7 @@ func TestLiveHitchReopen(t *testing.T) {
 
 type replayKey struct{}
 
-func liveDatabase(ctx context.Context) string {
+func liveNamespace(ctx context.Context) string {
 	if ctx.Value(replayKey{}) != nil {
 		return "replay"
 	}

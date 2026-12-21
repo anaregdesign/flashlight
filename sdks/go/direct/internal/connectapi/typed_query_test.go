@@ -51,7 +51,7 @@ func TestTypedDateAndTimestampQuery(t *testing.T) {
 			first := initEvent("first", dateValue, lower)
 			updateTime := apply(t, client, first, initEvent("upper", dateValue, upper),
 				initEvent("string", &pb.Value{Kind: &pb.Value_StringValue{StringValue: "2024-02-29"}}, lower))
-			query := &pb.QueryRequest{Database: "test",
+			query := &pb.QueryRequest{Namespace: "test",
 				Collection:  "events",
 				Index:       "schedule",
 				EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_DateValue{DateValue: eventDate}}},

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
@@ -20,7 +21,7 @@ import (
 
 func workerSettings() map[string]string {
 	return map[string]string{
-		"FLASHLIGHT_HITCH_KEYSPACE":      "alpha",
+		"FLASHLIGHT_NAMESPACES":          `["alpha"]`,
 		"FLASHLIGHT_HITCH_MODE":          "gateway",
 		"FLASHLIGHT_HITCH_ENDPOINT":      "https://gateway:8443",
 		"FLASHLIGHT_HITCH_CERT_FILE":     "/client.pem",
@@ -49,8 +50,8 @@ func TestProjectionValidation(t *testing.T) {
 	}
 	keys := cfg.Keyspaces()
 	keys[0] = "changed"
-	values["FLASHLIGHT_HITCH_KEYSPACE"] = "beta"
-	if !slices.Equal(cfg.Keyspaces(), []string{"alpha"}) {
+	values["FLASHLIGHT_NAMESPACES"] = `["beta"]`
+	if !slices.Equal(cfg.Keyspaces(), []string{"flashlight.alpha"}) {
 		t.Fatal(cfg.Keyspaces())
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -61,7 +62,7 @@ func TestProjectionValidation(t *testing.T) {
 	if _, err := OpenProjection(t.Context(), cfg); err == nil {
 		t.Fatal("missing credentials")
 	}
-	for k, v := range map[string]string{"FLASHLIGHT_PROJECTION_CONCURRENCY": "0", "FLASHLIGHT_HITCH_KEYSPACE": "", "FLASHLIGHT_PROJECTION_CONSUMER": ""} {
+	for k, v := range map[string]string{"FLASHLIGHT_PROJECTION_CONCURRENCY": "0", "FLASHLIGHT_NAMESPACES": "", "FLASHLIGHT_PROJECTION_CONSUMER": ""} {
 		bad := workerSettings()
 		bad["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
 		bad[k] = v
@@ -83,18 +84,18 @@ func (s namedSpace) Name() string { return s.name }
 func compareAccess(t *testing.T, row []string) {
 	t.Helper()
 	owner, caller, db, group := row[1], row[2], row[3], row[4]
-	space := namedSpace{hitchtest.New(), owner}
+	space := namedSpace{hitchtest.New(), "flashlight." + owner}
 	if err := hitchstore.Initialize(t.Context(), space.Space, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	r, err := direct.Open(t.Context(), direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: map[string]string{owner: group}})
+	r, err := direct.Open(t.Context(), direct.Config{Namespaces: []hitchstore.Keyspace{space}, Callers: map[string]string{owner: group}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
 	c, err := r.NewClient(caller)
 	if err == nil {
-		_, err = c.Database(db).List(t.Context(), "notes", 1, "")
+		_, err = c.Namespace(db).List(t.Context(), "notes", 1, "")
 		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			t.Fatal(row, err)
 		}
@@ -274,5 +275,42 @@ func TestProjectionStartCloseRace(t *testing.T) {
 		if runs.Load() != accepted.Load() || accepted.Load() > 1 || releases.Load() != 1 {
 			t.Fatal(runs.Load(), accepted.Load(), releases.Load())
 		}
+	}
+}
+
+func TestBorrowedPoolDrainPreservesUnknown(t *testing.T) {
+	lifetime, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered := make(chan struct{})
+	var released atomic.Bool
+	p := &Projection{lifetime: lifetime, cancel: cancel, release: func() { released.Store(true) }}
+	p.tasks = []workerpool.Task{p.track(workerpool.Task{ID: "flashlight.alpha/0", Path: []string{"alpha", "flashlight", "0"}, Step: func(ctx context.Context) workerpool.Result {
+		close(entered)
+		<-ctx.Done()
+		if released.Load() {
+			t.Error("client released before completion")
+		}
+		return workerpool.Result{Err: document.ErrUnknownCommit}
+	}})}
+	pool, err := workerpool.New(workerpool.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RegisterWorkers(pool); err != nil {
+		t.Fatal(err)
+	}
+	if p.RegisterWorkers(pool) == nil || p.RunWorkers(t.Context()) == nil {
+		t.Fatal("reused worker registration")
+	}
+	result := make(chan error, 1)
+	go func() { result <- pool.Run(t.Context()) }()
+	<-entered
+	pool.Drain()
+	<-result
+	if err := p.Close(); !errors.Is(err, document.ErrUnknownCommit) || !released.Load() {
+		t.Fatal(err, released.Load())
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

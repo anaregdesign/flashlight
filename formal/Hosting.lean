@@ -160,8 +160,8 @@ theorem at_most_once (s : Stage) (es : List Action) :
     cases s <;> cases e <;> simp [starts, advance] at h ⊢ <;> omega
 
 -- Document access is scoped by the selected Runtime. A Group only affects watches.
-def permits (callers databases : List String) (caller db _group : String) : Bool :=
-  callers.contains caller && databases.contains db
+def permits (callers namespaces : List String) (caller db _group : String) : Bool :=
+  callers.contains caller && namespaces.contains db
 
 theorem access_iff (cs ds : List String) (c d g : String) :
     permits cs ds c d g = true ↔ c ∈ cs ∧ d ∈ ds := by simp [permits]

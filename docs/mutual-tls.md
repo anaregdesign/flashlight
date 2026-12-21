@@ -54,8 +54,8 @@ With the [Hitch connection](configuration.md#hitch-connection) settings already 
 
 ```sh
 go build -o "$dev/bin/" ./server/cmd/...
-FLASHLIGHT_HITCH_KEYSPACE=blog "$dev/bin/flashlight-init"
-FLASHLIGHT_DATABASES='["blog"]' \
+FLASHLIGHT_NAMESPACE=blog "$dev/bin/flashlight-init"
+FLASHLIGHT_NAMESPACES='["blog"]' \
 FLASHLIGHT_TLS_CERT_FILE="$dev/server/current/tls.crt" \
 FLASHLIGHT_TLS_KEY_FILE="$dev/server/current/tls.key" \
 FLASHLIGHT_TLS_CLIENT_CA_FILE="$dev/server/current/client-ca.pem" \
@@ -92,7 +92,7 @@ Mount inbound server, client trust, probe, and outbound Hitch material separatel
 
 For Kubernetes, use short-lived certificates from a restricted issuer, such as cert-manager with `privateKey.rotationPolicy: Always`. Create the inbound server certificate for the Service DNS name and the IP or name used by the local probe. Issue client certificates with `client auth` and the approved URI SAN. Restrict Secret access, enable encryption at rest, and allow connections only from intended callers and to the advertised Hitch origins. End-to-end mTLS preserves the caller identity; a terminating proxy that opens a new connection supplies its own identity.
 
-Run `flashlight-init` as a one-time Job per database with `FLASHLIGHT_HITCH_KEYSPACE`, the Hitch settings and optional `FLASHLIGHT_INDEXES` and `FLASHLIGHT_CHANGES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. For asynchronous indexes, run [separate workers](changes.md#initialize-and-run) with outbound Hitch credentials. The Deployment needs no PVC. Set `FLASHLIGHT_DATABASES` on the Deployment and select one `FLASHLIGHT_HITCH_KEYSPACE` per worker. Keep credentials on separate mounts. All Document identities can access all registered databases. With the four [probe variables](configuration.md#https-readiness-probe) set in the container, configure:
+Run `flashlight-init` as a one-time Job per namespace with `FLASHLIGHT_NAMESPACE`, the Hitch settings and optional `FLASHLIGHT_INDEXES` and `FLASHLIGHT_CHANGES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. For asynchronous indexes, run [separate workers](changes.md#initialize-and-run) with outbound Hitch credentials. The Deployment needs no PVC. Set `FLASHLIGHT_NAMESPACES` on the Deployment and select one `FLASHLIGHT_NAMESPACE` per worker. Keep credentials on separate mounts. All Document identities can access all registered namespaces. With the four [probe variables](configuration.md#https-readiness-probe) set in the container, configure:
 
 ```yaml
 startupProbe:

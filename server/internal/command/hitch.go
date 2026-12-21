@@ -14,7 +14,7 @@ import (
 // Both data and operator clients resolve the configured transport here.
 // Constructors enforce the distinct mTLS roles. No client can fall back
 // to a different endpoint or role on a connection or authorization error.
-func open[T any](settings config.Database, direct func(hitch.DirectConfig) (*T, error), gateway func(hitch.GatewayConfig) (*T, error)) (*T, error) {
+func open[T any](settings config.Namespace, direct func(hitch.DirectConfig) (*T, error), gateway func(hitch.GatewayConfig) (*T, error)) (*T, error) {
 	cert, err := tls.LoadX509KeyPair(settings.CertificateFile, settings.KeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("load Hitch client certificate: %w", err)
@@ -38,15 +38,15 @@ func open[T any](settings config.Database, direct func(hitch.DirectConfig) (*T, 
 	}
 }
 
-func OpenAdmin(settings config.Database) (*hitch.MessagingAdmin, error) {
+func OpenAdmin(settings config.Namespace) (*hitch.MessagingAdmin, error) {
 	return open(settings, hitch.NewDirectMessagingAdmin, hitch.NewGatewayMessagingAdmin)
 }
 
-func NewHitch(settings config.Database) (*hitch.Client, error) {
+func NewHitch(settings config.Namespace) (*hitch.Client, error) {
 	return open(settings, hitch.NewDirectClient, hitch.NewGatewayClient)
 }
 
-func OpenHitch(settings config.Database) (*hitch.Client, *hitch.Keyspace, error) {
+func OpenHitch(settings config.Namespace) (*hitch.Client, *hitch.Keyspace, error) {
 	client, err := NewHitch(settings)
 	if err != nil {
 		return nil, nil, err

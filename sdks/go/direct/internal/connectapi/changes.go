@@ -10,7 +10,7 @@ import (
 )
 
 func (h *handler) Count(ctx context.Context, req *connect.Request[pb.CountRequest]) (*connect.Response[pb.CountResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -45,7 +45,7 @@ func (h *handler) WatchChanges(ctx context.Context, req *connect.Request[pb.Watc
 }
 
 func (h *handler) watch(ctx context.Context, req *connect.Request[pb.WatchChangesRequest], send func(*pb.WatchChangesResponse) error) error {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return resolveErr
 	}
@@ -73,7 +73,7 @@ func (h *handler) watch(ctx context.Context, req *connect.Request[pb.WatchChange
 }
 
 func (h *handler) AckChanges(ctx context.Context, req *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

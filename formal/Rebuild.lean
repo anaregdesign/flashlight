@@ -40,7 +40,7 @@ theorem unknown_blocks_checkpoint (n : Nat) (results : List Outcome) (effect : B
 
 /-!
 The run identifies one uninterrupted maintenance window. Incarnation
-distinguishes a restored database with an otherwise identical manifest.
+distinguishes a restored namespace with an otherwise identical manifest.
 -/
 
 structure Scope where

@@ -79,7 +79,7 @@ and checkpoint directories.
 
 Every five seconds the Server takes the nearest-rank p95 of at most
 the latest 1,024 completed Apply handlers since the previous sample,
-including errors, across all local databases. The sample end is the
+including errors, across all local namespaces. The sample end is the
 time of capture. The Server skips empty windows and logs publication
 failures. A previous file can remain visible until the reader considers
 it stale. No handler performs file I/O. This sample covers only the

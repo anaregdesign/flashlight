@@ -28,7 +28,7 @@ const (
 // fresh reads. The callback must tolerate repeated calls and should avoid
 // external side effects. A successful commit returns the shared update time,
 // or nil when the transaction contains no Put.
-func (c *Database) RunTransaction(
+func (c *Namespace) RunTransaction(
 	ctx context.Context,
 	keys []Key,
 	write func(context.Context, []BatchGetResult) ([]Operation, error),
@@ -150,7 +150,7 @@ func checkTransactionPrecondition(given, guard *pb.Precondition) error {
 	return errors.New("precondition does not match the transaction observation")
 }
 
-func (c *Database) retryTransaction(err error) bool {
+func (c *Namespace) retryTransaction(err error) bool {
 	if !c.documents.ServiceError(err) {
 		return false
 	}

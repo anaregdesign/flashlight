@@ -7,6 +7,8 @@ use (
 	./server
 )
 
-replace github.com/anaregdesign/flashlight/sdks/go v0.14.0 => ./sdks/go
+replace github.com/anaregdesign/flashlight/sdks/go v0.15.0 => ./sdks/go
 
-replace github.com/anaregdesign/flashlight/sdks/go/direct v0.15.0 => ./sdks/go/direct
+replace github.com/anaregdesign/flashlight/sdks/go/direct v0.16.0 => ./sdks/go/direct
+
+replace github.com/anaregdesign/flashlight/pb v0.11.0 => ./pb

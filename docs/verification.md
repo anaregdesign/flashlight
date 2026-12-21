@@ -88,7 +88,7 @@ after joining. The Go race test pauses the worker during that interval.
 | Contract | Proven in Hosting.Worker | Tested in Go | Assumed | Unverified by this model |
 | --- | --- | --- | --- | --- |
 | FL-EVT-01 | `exclusive`, `start_iff`, `at_most_once` and `closed` characterize assignments, single use and final release. | `TestProjectionValidation`, `TestProjectionContract`, `TestProjectionStartCloseRace` and `TestProjectionCloseWaitsForFailure` cover invalid settings, shutdown during work, concurrent close and unknown commit propagation. | The existing [assignment](../formal/Assignment.lean) and [processing](../formal/Pipeline.lean) rules still apply. | Thread scheduling, cancellation latency and unbounded retries. |
-| FL-EVT-02 | `access_iff` and `group_independent` require the caller and database to belong to the same Runtime regardless of Group. | `TestProjectionContract` varies caller, database and Group across two registries. `TestHostingTrust` checks the inbound identities. | The host selects the correct Runtime and distinct Hitch credentials. | Deployed operator grants. |
+| FL-EVT-02 | `access_iff` and `group_independent` require the caller and namespace to belong to the same Runtime regardless of Group. | `TestProjectionContract` varies caller, namespace and Group across two registries. `TestHostingTrust` checks the inbound identities. | The host selects the correct Runtime and distinct Hitch credentials. | Deployed operator grants. |
 | FL-EVT-03 | The [runner](../scripts/verify-projection.lean) checks the above signatures and emits [45 observations](../server/hosting/testdata/projection.tsv). | The operations gate compares 16 assignment pairs, 16 access cases and 13 steps across three traces. `TestExternalHost/projection` checks two stopped-worker writes, managed catch-up, context cancellation, close and reopen with three Stores on both routes. | Hitch persists the protected Group. | Crash at every possible ACK boundary. |
 
 Run `python3 scripts/check-hosting.py --inventory` to classify the entire
@@ -97,3 +97,17 @@ Run the [module checks](../scripts/check-modules.sh) for race detection.
 For a published Server tag the image job sets `FLASHLIGHT_HOST_VERSION`
 to the module version and repeats both fixture runs with a fresh external
 consumer. Its module graph must contain no replacements.
+
+### Namespace evidence
+
+[FL-NS-01 to FL-NS-05](namespace.md) use the Flashlight-specific
+[Lean model](../formal/Namespace.lean). Run `scripts/check-environment.sh`
+after building the models. The CI gate replays the module with
+`leanchecker`, regenerates both oracles and checks production Go paths.
+
+| Scope | Evidence | Boundary |
+| --- | --- | --- |
+| FL-NS-01 and FL-NS-02 | `encode_exact`, `exact_bytes`, `no_collision`, `distinct` and `selected_iff` establish the exact ASCII encoding, 64-byte bound, injectivity and registry lookup in Lean. `TestNamespaceOracle` compares 81 inputs with Go. | The proof is about logical strings and accepted declarations. Generated Protobuf, TypeScript and Go transports are tested. |
+| FL-NS-03 | The live peer and public host tests check same-ID isolation, indexes, replica continuations, crossed List and Query tokens and rejection of a crossed change ACK with durable redelivery. | Hitch enforces token and assignment fences. No proof of the transport or Hitch implementation. |
+| FL-NS-04 | `ack_iff` and 24 oracle cases check the ACK gate. `TestProjectionRechecksOwnership` changes principal, consumer, generation, history and policy. `TestNamespacePoolBounds` compares one and ten registrations using a fake clock. Both observe one receive goroutine, one stream, one control, zero idle and one busy worker, a queue limit of one and 21,233,664 reserved bytes. Cancellation returns all active charges to zero. | The test uses an in-memory feed. One shared client per projection handle and deadlines scoped to active Steps are construction properties. Actual connection counts, timer allocations, byte-level RSS, throughput and fairness under arbitrary failures are unverified. |
+| FL-NS-05 | `scripts/check-hitch.sh` exercises fresh initialization, refusal of populated or inaccessible destinations, durable restart, worker replacement, rebuild and external hosting against three Stores on each route. | Recovery assumes durable Hitch state. The server checks the manifest's feed definition. The projection principal checks the protected Group policy and cursor on opening. |

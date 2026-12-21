@@ -96,7 +96,7 @@ func document(key *pb.DocumentKey, mask *pb.DocumentMask) (*pb.Document, error) 
 }
 
 func (*service) Get(_ context.Context, req *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error) {
-	if req.Msg.Database != "blog" {
+	if req.Msg.Namespace != "blog" {
 		return nil, invalid()
 	}
 	if req.Msg.Key.GetId() == "missing" {
@@ -107,7 +107,7 @@ func (*service) Get(_ context.Context, req *connect.Request[pb.GetRequest]) (*co
 }
 
 func (*service) BatchGet(_ context.Context, req *connect.Request[pb.BatchGetRequest]) (*connect.Response[pb.BatchGetResponse], error) {
-	if req.Msg.Database != "blog" {
+	if req.Msg.Namespace != "blog" {
 		return nil, invalid()
 	}
 	res := &pb.BatchGetResponse{}
@@ -127,8 +127,8 @@ func (*service) BatchGet(_ context.Context, req *connect.Request[pb.BatchGetRequ
 	return connect.NewResponse(res), nil
 }
 
-func page(database, collection, pageToken string, mask *pb.DocumentMask) ([]*pb.Document, string, error) {
-	if database != "blog" {
+func page(namespace, collection, pageToken string, mask *pb.DocumentMask) ([]*pb.Document, string, error) {
+	if namespace != "blog" {
 		return nil, "", invalid()
 	}
 	if pageToken == "next" {
@@ -140,7 +140,7 @@ func page(database, collection, pageToken string, mask *pb.DocumentMask) ([]*pb.
 
 func (*service) List(_ context.Context, req *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error) {
 	m := req.Msg
-	docs, next, err := page(m.Database, m.Collection, m.PageToken, m.Mask)
+	docs, next, err := page(m.Namespace, m.Collection, m.PageToken, m.Mask)
 	return connect.NewResponse(&pb.ListResponse{Documents: docs, NextPageToken: next}), err
 }
 
@@ -150,12 +150,12 @@ func (*service) Query(_ context.Context, req *connect.Request[pb.QueryRequest]) 
 		m.NextRange.GetLower().GetIntegerValue() != 1 || m.NextRange.GetUpper().GetIntegerValue() != 2 {
 		return nil, invalid()
 	}
-	docs, next, err := page(m.Database, m.Collection, m.PageToken, m.Mask)
+	docs, next, err := page(m.Namespace, m.Collection, m.PageToken, m.Mask)
 	return connect.NewResponse(&pb.QueryResponse{Documents: docs, NextPageToken: next}), err
 }
 
 func (s *service) Apply(_ context.Context, req *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error) {
-	if req.Msg.Database != "blog" || len(req.Msg.Batch) == 0 {
+	if req.Msg.Namespace != "blog" || len(req.Msg.Batch) == 0 {
 		return nil, invalid()
 	}
 	if b := req.Msg.Batch; b[0].Key.GetId() == "guard" {
@@ -198,7 +198,7 @@ func (s *service) Apply(_ context.Context, req *connect.Request[pb.ApplyRequest]
 
 func (*service) Count(_ context.Context, req *connect.Request[pb.CountRequest]) (*connect.Response[pb.CountResponse], error) {
 	m := req.Msg
-	if m.Database != "blog" || m.Collection != "users" || m.Index != "names" || len(m.Tuple) != 1 || m.Tuple[0].GetStringValue() != "Aki" {
+	if m.Namespace != "blog" || m.Collection != "users" || m.Index != "names" || len(m.Tuple) != 1 || m.Tuple[0].GetStringValue() != "Aki" {
 		return nil, invalid()
 	}
 	return connect.NewResponse(&pb.CountResponse{Count: large}), nil
@@ -206,7 +206,7 @@ func (*service) Count(_ context.Context, req *connect.Request[pb.CountRequest]) 
 
 func (*service) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchChangesRequest], stream *connect.ServerStream[pb.WatchChangesResponse]) error {
 	m := req.Msg
-	if m.Database != "blog" || m.Partition != 1 {
+	if m.Namespace != "blog" || m.Partition != 1 {
 		return invalid()
 	}
 	switch m.Consumer {
@@ -238,7 +238,7 @@ func (*service) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchC
 
 func (*service) AckChanges(_ context.Context, req *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error) {
 	m := req.Msg
-	if m.Database != "blog" || m.Consumer != "test" || m.Partition != 1 || !bytes.Equal(m.AckToken, token) {
+	if m.Namespace != "blog" || m.Consumer != "test" || m.Partition != 1 || !bytes.Equal(m.AckToken, token) {
 		return nil, invalid()
 	}
 	return connect.NewResponse(&pb.AckChangesResponse{NextOffset: large}), nil

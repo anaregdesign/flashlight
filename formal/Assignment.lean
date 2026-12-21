@@ -111,7 +111,7 @@ theorem partial_keeps_cursor (c : Control Key) (s : Scan n) (v : Fin n → Obser
 
 The per-partition supervisor is the only writer of the task state. An
 ownership read can be stale by the time the current subscription exits.
-Cancellation requests a drain. Joining waits for RunProjection to return
+Cancellation requests a drain. Joining waits for a running Step to return
 and requires a new observation before starting another subscription.
 -/
 

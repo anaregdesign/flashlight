@@ -12,7 +12,7 @@ esac
 fixture_seeds=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 fixture_keyspace=flashlight
 # Split orders IDs at m, separate document and index records, then split by_status at m.
-fixture_splits=flashlight:01066f72646572736d,flashlight:03,flashlight:03066f72646572730962795f7374617475736d
+fixture_splits=flashlight.flashlight:01066f72646572736d,flashlight.flashlight:03,flashlight.flashlight:03066f72646572730962795f7374617475736d
 fixture_store_cpus=${HITCH_FIXTURE_STORE_CPUS:-2}
 fixture_gateway_cpus=${HITCH_FIXTURE_GATEWAY_CPUS:-2}
 
@@ -85,7 +85,7 @@ fixture_start_stores() {
             --mount "type=volume,source=$fixture_name-store-$id,target=/var/lib/hitch" \
             --mount "type=bind,source=$fixture_dir/store-$id,target=/tls,readonly" \
             --env HITCH_STORE_ID="$id" --env HITCH_STORE_DATA_DIR=/var/lib/hitch \
-            --env HITCH_STORE_KEYSPACE_GRANTS=coordinator/flashlight-fixture=flashlight,coordinator/flashlight-fixture=secondary,coordinator/flashlight-fixture=replay,operator/ops=flashlight,operator/ops=replay \
+            --env HITCH_STORE_KEYSPACE_GRANTS=coordinator/flashlight-fixture=flashlight.flashlight,coordinator/flashlight-fixture=flashlight.secondary,coordinator/flashlight-fixture=flashlight.replay,operator/ops=flashlight.flashlight,operator/ops=flashlight.replay \
             --env HITCH_STORE_SEEDS="$fixture_seeds" --env HITCH_STORE_BOOTSTRAP=true \
             --env HITCH_CLUSTER_INCARNATION="$incarnation" --env HITCH_STORE_SPLITS="$fixture_splits" \
             --env HITCH_TLS_CA_FILE=/tls/ca.pem --env HITCH_TLS_CERT_FILE=/tls/cert.pem \
@@ -101,7 +101,7 @@ fixture_start_stores() {
             --env HITCH_GATEWAY_ID=edge --env HITCH_STORE_SEEDS="$fixture_seeds" \
             --env HITCH_TLS_CA_FILE=/tls/ca.pem --env HITCH_TLS_CERT_FILE=/tls/cert.pem \
             --env HITCH_TLS_KEY_FILE=/tls/key.pem --env HITCH_GATEWAY_SIGNING_KEY_FILE=/tls/signing-key \
-            --env 'HITCH_GATEWAY_PRINCIPALS=[{"role":"client","id":"flashlight-fixture","keyspaces":["flashlight","secondary","replay"],"cert_file":"/data-client/cert.pem","key_file":"/data-client/key.pem"},{"role":"operator","id":"ops","keyspaces":["flashlight","replay"],"cert_file":"/admin/cert.pem","key_file":"/admin/key.pem"}]' \
+            --env 'HITCH_GATEWAY_PRINCIPALS=[{"role":"client","id":"flashlight-fixture","keyspaces":["flashlight.flashlight","flashlight.secondary","flashlight.replay"],"cert_file":"/data-client/cert.pem","key_file":"/data-client/key.pem"},{"role":"operator","id":"ops","keyspaces":["flashlight.flashlight","flashlight.replay"],"cert_file":"/admin/cert.pem","key_file":"/admin/key.pem"}]' \
             "$fixture_gateway_image" >/dev/null
         docker network connect --alias gateway "$fixture_name" "$fixture_name-gateway"
     fi
@@ -110,7 +110,7 @@ fixture_start_stores() {
 fixture_flashlight() {
     docker run "${fixture_route[@]}" \
         --mount "type=bind,source=$fixture_dir/$fixture_identity,target=/hitch-tls,readonly" \
-        --env FLASHLIGHT_DATABASES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_HITCH_KEYSPACE="$fixture_keyspace" \
+        --env FLASHLIGHT_NAMESPACES="[\"$fixture_keyspace\"]" --env FLASHLIGHT_NAMESPACE="$fixture_keyspace" \
         --env "FLASHLIGHT_HITCH_OPERATION_TIMEOUT=${fixture_timeout:-10s}" \
         --env FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem --env FLASHLIGHT_HITCH_CERT_FILE=/hitch-tls/cert.pem \
         --env FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/key.pem "$@"

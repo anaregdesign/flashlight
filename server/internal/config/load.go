@@ -10,7 +10,8 @@ import (
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
-type Database struct {
+type Namespace struct {
+	Names            []string // logical registrations for a projection process
 	Mode             HitchMode
 	Endpoint         string
 	Keyspace         string
@@ -21,15 +22,16 @@ type Database struct {
 	OperationTimeout time.Duration
 }
 
-func (env *environment) database() Database {
+func (env *environment) namespace() Namespace {
 	settings := env.connection(hitchCert, hitchKey)
-	settings.Keyspace = read(env, hitchKeyspace)
+	name := read(env, namespaceSetting)
+	settings.Keyspace, _ = keyspaceName(name)
 	return settings
 }
 
-func (env *environment) connection(cert, key variable[string]) Database {
+func (env *environment) connection(cert, key variable[string]) Namespace {
 	route := readRoute(env)
-	settings := Database{Mode: route.Mode, Seeds: route.Seeds, Endpoint: route.Endpoint}
+	settings := Namespace{Mode: route.Mode, Seeds: route.Seeds, Endpoint: route.Endpoint}
 	settings.CAFile = read(env, hitchCA)
 	settings.CertificateFile = read(env, cert)
 	settings.KeyFile = read(env, key)
@@ -40,8 +42,8 @@ func (env *environment) connection(cert, key variable[string]) Database {
 
 type Server struct {
 	ApplyLatencyOutput string
-	Databases          []string
-	Database           Database
+	Namespaces         []string
+	Namespace          Namespace
 	HTTP               httpserver.Config
 }
 
@@ -74,8 +76,8 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 	listener.MaxInFlight = read(&env, maxInFlight)
 	settings := Server{
 		ApplyLatencyOutput: read(&env, outputFile),
-		Databases:          read(&env, databaseNames),
-		Database:           env.connection(hitchCert, hitchKey),
+		Namespaces:         read(&env, namespaceNames),
+		Namespace:          env.connection(hitchCert, hitchKey),
 		HTTP:               listener,
 	}
 	if env.err != nil {
@@ -84,9 +86,9 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 	return settings, nil
 }
 
-func LoadInitializer(lookup Lookup) (Database, []document.IndexDefinition, *document.ChangeFeed, error) {
+func LoadInitializer(lookup Lookup) (Namespace, []document.IndexDefinition, *document.ChangeFeed, error) {
 	env := environment{lookup: lookup}
-	settings := env.database()
+	settings := env.namespace()
 	definitions := read(&env, indexes)
 	feed := read(&env, changes)
 	return settings, definitions, feed, env.err
@@ -109,9 +111,10 @@ type Worker struct {
 	Principal string
 }
 
-func LoadWorker(lookup Lookup) (Database, Worker, error) {
+func LoadWorker(lookup Lookup) (Namespace, Worker, error) {
 	env := environment{lookup: lookup}
-	db := env.database()
+	db := env.connection(hitchCert, hitchKey)
+	db.Names = read(&env, namespaceNames)
 	sub := Worker{Principal: read(&env, workerPrincipal)}
 	sub.Group, sub.Consumer = document.ProjectionGroup, read(&env, workerConsumer)
 	if sub.Principal == "" {
@@ -122,23 +125,23 @@ func LoadWorker(lookup Lookup) (Database, Worker, error) {
 	return db, sub, env.err
 }
 
-func LoadRebuild(lookup Lookup) (Database, error) {
+func LoadRebuild(lookup Lookup) (Namespace, error) {
 	env := environment{lookup: lookup}
-	db := env.database()
+	db := env.namespace()
 	return db, env.err
 }
 
 type Management struct {
-	Database Database
+	Namespace Namespace
 	management.Config
 }
 
 func LoadManagement(lookup Lookup) (Management, error) {
 	env := environment{lookup: lookup}
 	m := Management{
-		Database: env.connection(operatorCert, operatorKey),
+		Namespace: env.connection(operatorCert, operatorKey),
 		Config: management.Config{
-			Keyspace:  read(&env, hitchKeyspace),
+			Namespace: read(&env, namespaceSetting),
 			Feed:      read(&env, changes),
 			Principal: read(&env, workerPrincipal),
 			Workers:   read(&env, workerRoster),
@@ -146,7 +149,7 @@ func LoadManagement(lookup Lookup) (Management, error) {
 			Groups:    read(&env, externalGroups),
 		},
 	}
-	m.Database.Keyspace = m.Keyspace
+	m.Namespace.Keyspace, _ = keyspaceName(m.Config.Namespace)
 	if env.err != nil {
 		return Management{}, env.err
 	}

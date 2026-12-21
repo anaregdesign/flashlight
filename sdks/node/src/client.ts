@@ -82,7 +82,7 @@ function pem(data: string | Uint8Array): string | Buffer {
 
 type DocumentService = RpcClient<typeof pb.DocumentService>;
 
-/** One verified mTLS transport shared by the selected databases. */
+/** One verified mTLS transport shared by the selected namespaces. */
 export class Client {
   readonly #rpc: DocumentService;
 
@@ -103,9 +103,9 @@ export class Client {
     this.#rpc = createClient(pb.DocumentService, transport);
   }
 
-  database(name: string): Database {
-    if (!name) throw new TypeError("database name is required");
-    return new Database(this.#rpc, name);
+  namespace(name: string): Namespace {
+    if (typeof name !== "string" || name.length > 53 || !/^[a-z][a-z0-9-]*$/.test(name)) throw new TypeError("valid namespace name is required");
+    return new Namespace(this.#rpc, name);
   }
 }
 
@@ -140,7 +140,7 @@ function validateSubscription({ consumer, partition }: Subscription) {
   }
 }
 
-export class Database {
+export class Namespace {
   readonly #rpc: DocumentService;
   readonly #name: string;
 
@@ -150,13 +150,13 @@ export class Database {
   }
 
   async get(key: Key, options: ReadOptions = {}): Promise<Document> {
-    const response = await this.#rpc.get({ database: this.#name, key, mask: readMask(options) }, options);
+    const response = await this.#rpc.get({ namespace: this.#name, key, mask: readMask(options) }, options);
     return decodeDocument(response.document);
   }
 
   /** Results preserve duplicates and order. Reads need not share a snapshot. */
   async batchGet(keys: readonly Key[], options: ReadOptions = {}): Promise<BatchGetResult[]> {
-    const request = { database: this.#name, keys: [...keys], mask: readMask(options) };
+    const request = { namespace: this.#name, keys: [...keys], mask: readMask(options) };
     const { results } = await this.#rpc.batchGet(request, options);
     if (results.length !== keys.length) throw new Error("unexpected BatchGet result count");
     return results.map(({ result }, i) => {
@@ -172,14 +172,14 @@ export class Database {
   async list(collection: string, options: PageOptions = {}): Promise<Page> {
     const { pageSize, pageToken } = options;
     return decodePage(await this.#rpc.list({
-      database: this.#name, collection, pageSize, pageToken, mask: readMask(options),
+      namespace: this.#name, collection, pageSize, pageToken, mask: readMask(options),
     }, options));
   }
 
   async query(query: Query): Promise<Page> {
     const { collection, index, equalPrefix, nextRange, pageSize, pageToken, allowEventual } = query;
     return decodePage(await this.#rpc.query({
-      database: this.#name, collection, index, pageSize, pageToken, allowEventual,
+      namespace: this.#name, collection, index, pageSize, pageToken, allowEventual,
       equalPrefix: equalPrefix?.map(encodeScalar),
       nextRange: nextRange && {
         lower: nextRange.lower === undefined ? undefined : encodeScalar(nextRange.lower),
@@ -192,7 +192,7 @@ export class Database {
   /** Read the eventually consistent count for a complete index tuple. */
   async count(collection: string, index: string, tuple: readonly Scalar[], options?: CallOptions): Promise<bigint> {
     const response = await this.#rpc.count({
-      database: this.#name, collection, index, tuple: tuple.map(encodeScalar),
+      namespace: this.#name, collection, index, tuple: tuple.map(encodeScalar),
     }, options);
     return response.count;
   }
@@ -201,7 +201,7 @@ export class Database {
   async apply(operations: readonly Operation[], options?: CallOptions): Promise<Timestamp | undefined> {
     if (operations.length < 1 || operations.length > 32) throw new TypeError("expected 1 to 32 operations");
     const batch = Array.from(operations, encodeOperation);
-    const { updateTime } = await this.#rpc.apply({ database: this.#name, batch }, options);
+    const { updateTime } = await this.#rpc.apply({ namespace: this.#name, batch }, options);
     if (batch.some(op => op.change.case === "put")) return checkedTime(updateTime);
     if (updateTime) throw new Error("unexpected update time for batch without puts");
     return undefined;
@@ -224,7 +224,7 @@ export class Database {
   async *watchChanges(sub: Subscription, options: CallOptions = {}): AsyncGenerator<Delivery> {
     validateSubscription(sub);
     const { consumer, partition, requireOrigin } = sub;
-    const request = { database: this.#name, consumer, partition, requireOrigin };
+    const request = { namespace: this.#name, consumer, partition, requireOrigin };
     const stream = this.#rpc.watchChanges(request, { signal: options.signal, timeoutMs: options.timeoutMs ?? 0 });
     for await (const frame of stream) {
       if (frame.offsetExpired) {
@@ -243,7 +243,7 @@ export class Database {
     validateSubscription(sub);
     if (ackToken.length !== 32) throw new TypeError("expected a 32-byte acknowledgment token");
     const { consumer, partition } = sub;
-    const response = await this.#rpc.ackChanges({ database: this.#name, consumer, partition, ackToken }, options);
+    const response = await this.#rpc.ackChanges({ namespace: this.#name, consumer, partition, ackToken }, options);
     return response.nextOffset;
   }
 }

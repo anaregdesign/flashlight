@@ -1,3 +1,4 @@
+import Namespace
 import Hosting
 import Lean
 import Authentication
@@ -38,7 +39,9 @@ run_cmd do
   for m in models do
     unless imported.contains m do
       throwError "Unverified model source {m}"
-  for required in #[`Hosting.access, `Hosting.settings, `Hosting.safe_trace, `Hosting.preserved,
+  for required in #[`Flashlight.Naming.encode_exact, `Flashlight.Naming.distinct,
+      `Flashlight.Naming.exact_bytes, `Flashlight.Naming.selected_iff,
+      `Flashlight.Naming.ack_iff, `Hosting.access, `Hosting.settings, `Hosting.safe_trace, `Hosting.preserved,
       `Hosting.unary_available, `Hosting.watch_available, `Hosting.rejected, `Hosting.finish_watch,
       `Hosting.drain_blocks, `Hosting.cleanup, `Hosting.recovered,
       `Hosting.Worker.exclusive, `Hosting.Worker.start_iff, `Hosting.Worker.closed,

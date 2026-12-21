@@ -22,7 +22,7 @@ var (
 	ErrAlreadyExists   = errors.New("document already exists")
 	ErrNotFound        = errors.New("document not found")
 	ErrConflict        = errors.New("document update time does not match")
-	ErrUnavailable     = errors.New("database unavailable")
+	ErrUnavailable     = errors.New("namespace unavailable")
 	ErrUnknownCommit   = errors.New("commit outcome is unknown")
 )
 

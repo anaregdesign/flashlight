@@ -8,7 +8,7 @@ import (
 )
 
 func TestListenAddress(t *testing.T) {
-	values := databaseEnv()
+	values := namespaceEnv()
 	for _, addr := range []string{"127.0.0.1:1", "[::1]:65535", ":8080"} {
 		values[listenAddr.name] = addr
 		if got, err := LoadServer(lookup(values)); err != nil || got.HTTP.Address != addr {
@@ -24,23 +24,23 @@ func TestListenAddress(t *testing.T) {
 }
 
 func TestSingleKeyspaceAndServerRegistry(t *testing.T) {
-	values := databaseEnv()
-	values["FLASHLIGHT_HITCH_KEYSPACE"] = "blog"
-	values["FLASHLIGHT_DATABASES"] = `["blog","sns"]`
+	values := namespaceEnv()
+	values["FLASHLIGHT_NAMESPACE"] = "blog"
+	values["FLASHLIGHT_NAMESPACES"] = `["blog","sns"]`
 	values["SEARCHLIGHT_HITCH_MODE"] = "gateway"
 	values["WHISTLE_HITCH_KEYSPACE"] = "other"
 	db, _, _, err := LoadInitializer(lookup(values))
-	if err != nil || db.Keyspace != "blog" || db.Mode != Direct {
+	if err != nil || db.Keyspace != "flashlight.blog" || db.Mode != Direct {
 		t.Fatalf("initializer: %v, %v", db, err)
 	}
-	delete(values, "FLASHLIGHT_HITCH_KEYSPACE")
-	if _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), hitchKeyspace.name) {
+	delete(values, "FLASHLIGHT_NAMESPACE")
+	if _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), namespaceSetting.name) {
 		t.Fatalf("missing Keyspace: %v", err)
 	}
-	values["FLASHLIGHT_HITCH_KEYSPACE"] = ""
+	values["FLASHLIGHT_NAMESPACE"] = ""
 	values["FLASHLIGHT_METRICS_LISTEN_ADDR"] = "invalid"
 	server, err := LoadServer(lookup(values))
-	if err != nil || !slices.Equal(server.Databases, []string{"blog", "sns"}) || server.Database.Keyspace != "" {
+	if err != nil || !slices.Equal(server.Namespaces, []string{"blog", "sns"}) || server.Namespace.Keyspace != "" {
 		t.Fatalf("Server registry: %v, %v", server, err)
 	}
 }

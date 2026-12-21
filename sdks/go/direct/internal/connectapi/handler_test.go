@@ -36,7 +36,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	account := &pb.DocumentKey{Collection: "accounts", Id: "account"}
 	session := &pb.DocumentKey{Collection: "sessions", Id: "session"}
 	created := apply(t, client, putIfAbsent(account, body))
-	accountDoc, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: account}))
+	accountDoc, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: account}))
 	if err != nil || !proto.Equal(documenttest.Fields(accountDoc.Msg.Document), documenttest.Object(body)) {
 		t.Fatalf("Get did not preserve the typed document: %v, %v", accountDoc, err)
 	}
@@ -48,11 +48,11 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	}
 
 	stale := staleUpdateTime(created)
-	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{
+	_, err = client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{
 		putIfAbsent(session, "{}"), putIfUpdateTimeMatches(account, stale, "{}"),
 	}}))
 	requireCode(t, err, connect.CodeAborted)
-	_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: session}))
+	_, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: session}))
 	requireCode(t, err, connect.CodeNotFound)
 
 	updateTime := apply(t, client, putIfAbsent(session, "{}"), putIfUpdateTimeMatches(account, created, "{\"active\":true}"))
@@ -62,7 +62,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	results := make(chan error, 8)
 	for range cap(results) {
 		go func() {
-			_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "test",
+			_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "test",
 				Batch: []*pb.Operation{putIfUpdateTimeMatches(session, updateTime, "{\"used\":true}")},
 			}))
 			results <- err
@@ -81,7 +81,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 	}
 
 	client = testClient(openTestStore(t, space))
-	accountDoc, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "test", Key: account}))
+	accountDoc, err = client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: account}))
 	if err != nil || !proto.Equal(updateTime, accountDoc.Msg.Document.GetUpdateTime()) {
 		t.Fatalf("acknowledged batch did not survive reopen: %v, %v", accountDoc, err)
 	}
@@ -97,7 +97,7 @@ func TestConditionalApplyAndReopen(t *testing.T) {
 		putIfUpdateTimeMatches(account, updateTime, "{}"),
 		deleteOperation(account, updateTime),
 	} {
-		_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{op}}))
+		_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{op}}))
 		requireCode(t, err, connect.CodeAborted)
 	}
 }
@@ -122,7 +122,7 @@ func TestApplyReturnsSharedPutUpdateTime(t *testing.T) {
 				t.Fatalf("invalid update time: %v", newUpdateTime)
 			}
 			for _, key := range []*pb.DocumentKey{first, second} {
-				response, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
+				response, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: key}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -130,9 +130,9 @@ func TestApplyReturnsSharedPutUpdateTime(t *testing.T) {
 					t.Errorf("update time does not match %v", key)
 				}
 			}
-			_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: items}))
+			_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: items}))
 			requireCode(t, err, connect.CodeNotFound)
-			checked, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: guard}))
+			checked, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: guard}))
 			if err != nil || !proto.Equal(checked.Msg.GetDocument().GetUpdateTime(), old) || !proto.Equal(documenttest.Fields(checked.Msg.GetDocument()), documenttest.Object(`{"enabled":true}`)) {
 				t.Fatalf("Apply changed the checked document: %v, %v", checked, err)
 			}
@@ -155,7 +155,7 @@ func TestListCursor(t *testing.T) {
 	}
 	apply(t, client, putIfAbsent(&pb.DocumentKey{Collection: "items2", Id: "a"}, "{}"))
 
-	request := &pb.ListRequest{Database: "test", Collection: "items", PageSize: 1}
+	request := &pb.ListRequest{Namespace: "test", Collection: "items", PageSize: 1}
 	for i, want := range []string{"a", "a-", "z"} {
 		page, err := client.List(ctx, connect.NewRequest(request))
 		if err != nil || len(page.Msg.Documents) != 1 || page.Msg.Documents[0].Key.Id != want {
@@ -166,7 +166,7 @@ func TestListCursor(t *testing.T) {
 			t.Fatalf("unexpected continuation after %q", want)
 		}
 		if i == 0 {
-			_, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Database: "test",
+			_, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Namespace: "test",
 				Collection: "items2", PageToken: request.PageToken,
 			}))
 			requireCode(t, err, connect.CodeInvalidArgument)
@@ -205,7 +205,7 @@ func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
 				options = append(options, connect.WithProtoJSON())
 			}
 			client := testClient(store, options...)
-			request := &pb.ListRequest{Database: "test", Collection: collection, PageSize: count}
+			request := &pb.ListRequest{Namespace: "test", Collection: collection, PageSize: count}
 			seen := 0
 			for {
 				response, err := client.List(t.Context(), connect.NewRequest(request))
@@ -221,7 +221,7 @@ func TestListResponseLimitPreservesOrderAcrossPages(t *testing.T) {
 					if next == "" {
 						t.Fatal("expected a continuation for a result larger than the message limit")
 					}
-					metadata := &pb.ListRequest{Database: "test", Collection: collection, Mask: &pb.DocumentMask{}, PageToken: next}
+					metadata := &pb.ListRequest{Namespace: "test", Collection: collection, Mask: &pb.DocumentMask{}, PageToken: next}
 					tail, err := client.List(t.Context(), connect.NewRequest(metadata))
 					if err != nil || tail.Msg.GetNextPageToken() != "" || len(tail.Msg.GetDocuments()) != count-len(docs) {
 						t.Fatalf("metadata continuation: %v, %v", tail, err)
@@ -268,12 +268,12 @@ func TestApplyRejectsInvalidTypedObjects(t *testing.T) {
 	} {
 		op := putIfAbsent(key, "{}")
 		op.GetPut().Body = body
-		_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test",
+		_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test",
 			Batch: []*pb.Operation{op},
 		}))
 		requireCode(t, err, connect.CodeInvalidArgument)
 	}
-	_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
+	_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: key}))
 	requireCode(t, err, connect.CodeNotFound)
 }
 
@@ -312,11 +312,11 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 		{"stale checked update time", []*pb.Operation{checkUpdateTime(key, stale)}, connect.CodeAborted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: test.operations}))
+			_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: test.operations}))
 			requireCode(t, err, test.code)
 		})
 	}
-	doc, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
+	doc, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: key}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestApplyConditionsAndStatus(t *testing.T) {
 
 func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 	_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", newTestStore(t))})
-	body := `{"database":"test","batch":[{"key":{"collection":"items","id":"doc"},"put":{"body":{}},"currentDocument":{"exists":false,"updateTime":"2024-01-01T00:00:00Z"}}]}`
+	body := `{"namespace":"test","batch":[{"key":{"collection":"items","id":"doc"},"put":{"body":{}},"currentDocument":{"exists":false,"updateTime":"2024-01-01T00:00:00Z"}}]}`
 	request := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Connect-Protocol-Version", "1")
@@ -339,7 +339,7 @@ func TestApplyJSONRejectsMultipleConditions(t *testing.T) {
 }
 
 // A reserved field must never substitute for batch, even on a valid
-// database. Reject the request before touching a document.
+// namespace. Reject the request before touching a document.
 func TestApplyRejectsReservedBatchField(t *testing.T) {
 	store := newTestStore(t)
 	client := testClient(store)
@@ -350,16 +350,16 @@ func TestApplyRejectsReservedBatchField(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request := &pb.ApplyRequest{Database: "test"}
+		request := &pb.ApplyRequest{Namespace: "test"}
 		request.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), encoded))
 		_, err = client.Apply(t.Context(), connect.NewRequest(request))
 		requireCode(t, err, connect.CodeInvalidArgument)
-		_, err = client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
+		_, err = client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: key}))
 		requireCode(t, err, connect.CodeNotFound)
 	})
 	t.Run("ProtoJSON", func(t *testing.T) {
 		_, handler := connectapi.NewHandler(connectapi.Registry{"test": document.NewService("test", store)})
-		body := `{"database":"test","operations":[{"key":{"collection":"items","id":"new"},"put":{"body":{}},"currentDocument":{"exists":false}}]}`
+		body := `{"namespace":"test","operations":[{"key":{"collection":"items","id":"new"},"put":{"body":{}},"currentDocument":{"exists":false}}]}`
 		request := httptest.NewRequest(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Connect-Protocol-Version", "1")
@@ -368,7 +368,7 @@ func TestApplyRejectsReservedBatchField(t *testing.T) {
 		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"invalid_argument"`) {
 			t.Fatalf("Apply returned HTTP %d: %s", response.Code, response.Body)
 		}
-		_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: key}))
+		_, err := client.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: key}))
 		requireCode(t, err, connect.CodeNotFound)
 	})
 }
@@ -391,7 +391,7 @@ func TestApplyAndListLimits(t *testing.T) {
 		{putIfUpdateTimeMatches(key, updateTime, largeFixtureBody(1)), connect.CodeResourceExhausted},
 		{putIfUpdateTimeMatches(key, updateTime, `{"v":`+deepBody+`}`), connect.CodeResourceExhausted},
 	} {
-		_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{test.operation}}))
+		_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{test.operation}}))
 		requireCode(t, err, test.code)
 	}
 
@@ -400,14 +400,14 @@ func TestApplyAndListLimits(t *testing.T) {
 		key := &pb.DocumentKey{Collection: collection, Id: fmt.Sprintf("id-%02d", i)}
 		batch[i] = putIfAbsent(key, `{}`)
 	}
-	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: batch}))
+	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: batch}))
 	requireCode(t, err, connect.CodeResourceExhausted)
 	apply(t, client, batch[:document.MaxOperations]...)
-	_, err = client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: collection, PageSize: document.MaxPageSize}))
+	_, err = client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Namespace: "test", Collection: collection, PageSize: document.MaxPageSize}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: collection, PageSize: document.MaxPageSize + 1}))
+	_, err = client.List(t.Context(), connect.NewRequest(&pb.ListRequest{Namespace: "test", Collection: collection, PageSize: document.MaxPageSize + 1}))
 	requireCode(t, err, connect.CodeResourceExhausted)
 }
 
@@ -415,7 +415,7 @@ func TestApplyEncodedRequestLimit(t *testing.T) {
 	store := &applyCounter{}
 	client := testClient(store)
 	body := largeFixtureBody(0)
-	request := &pb.ApplyRequest{Database: "test"}
+	request := &pb.ApplyRequest{Namespace: "test"}
 	for i := range connectapi.MaxMessageBytes / document.MaxBodyBytes {
 		key := &pb.DocumentKey{Collection: "items", Id: fmt.Sprintf("id-%02d", i)}
 		request.Batch = append(request.Batch, putIfAbsent(key, body))
@@ -460,7 +460,7 @@ func largeFixtureBody(extra int) string {
 func TestApplyReportsUnknownCommit(t *testing.T) {
 	client := testClient(unknownCommitStore{})
 	key := &pb.DocumentKey{Collection: "items", Id: "doc"}
-	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{putIfAbsent(key, `{}`)}}))
+	_, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{putIfAbsent(key, `{}`)}}))
 	connectErr, ok := err.(*connect.Error)
 	if !ok || connectErr.Code() != connect.CodeUnavailable {
 		t.Fatalf("got %v, want an unavailable Connect error", err)
@@ -518,7 +518,7 @@ func (transport handlerTransport) RoundTrip(req *http.Request) (*http.Response, 
 
 func apply(t *testing.T, client pbconnect.DocumentServiceClient, operations ...*pb.Operation) *timestamppb.Timestamp {
 	t.Helper()
-	response, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: operations}))
+	response, err := client.Apply(t.Context(), connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: operations}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +584,7 @@ func requireCode(t *testing.T, err error, want connect.Code) {
 	}
 }
 
-func TestDatabaseIsolation(t *testing.T) {
+func TestNamespaceIsolation(t *testing.T) {
 	ctx := t.Context()
 	registry := connectapi.Registry{}
 	for _, name := range []string{"blog", "sns"} {
@@ -594,11 +594,11 @@ func TestDatabaseIsolation(t *testing.T) {
 	client := pbconnect.NewDocumentServiceClient(&http.Client{Transport: handlerTransport{handler: handler}}, "http://flashlight.test")
 	key := &pb.DocumentKey{Collection: "users", Id: "one"}
 	for name, code := range map[string]connect.Code{"": connect.CodeInvalidArgument, "missing": connect.CodeNotFound} {
-		_, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Database: name}))
+		_, err := client.BatchGet(ctx, connect.NewRequest(&pb.BatchGetRequest{Namespace: name}))
 		requireCode(t, err, code)
 	}
 	for name := range registry {
-		_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: name, Batch: []*pb.Operation{
+		_, err := client.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: name, Batch: []*pb.Operation{
 			putIfAbsent(key, fmt.Sprintf(`{"owner":%q}`, name)),
 			putIfAbsent(&pb.DocumentKey{Collection: "users", Id: "two"}, "{}"),
 		}}))
@@ -607,15 +607,15 @@ func TestDatabaseIsolation(t *testing.T) {
 		}
 	}
 	for name := range registry {
-		result, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: name, Key: key}))
+		result, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: name, Key: key}))
 		if err != nil || !proto.Equal(documenttest.Fields(result.Msg.Document), documenttest.Object(fmt.Sprintf(`{"owner":%q}`, name))) {
 			t.Fatalf("read %s: %v %v", name, result, err)
 		}
 	}
-	page, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Database: "blog", Collection: "users", PageSize: 1}))
+	page, err := client.List(ctx, connect.NewRequest(&pb.ListRequest{Namespace: "blog", Collection: "users", PageSize: 1}))
 	if err != nil || page.Msg.NextPageToken == "" {
 		t.Fatalf("first page: %v %v", page, err)
 	}
-	_, err = client.List(ctx, connect.NewRequest(&pb.ListRequest{Database: "sns", Collection: "users", PageToken: page.Msg.NextPageToken}))
+	_, err = client.List(ctx, connect.NewRequest(&pb.ListRequest{Namespace: "sns", Collection: "users", PageToken: page.Msg.NextPageToken}))
 	requireCode(t, err, connect.CodeInvalidArgument)
 }

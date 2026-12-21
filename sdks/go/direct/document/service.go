@@ -26,12 +26,12 @@ type Store interface {
 }
 
 type Service struct {
-	database string
-	store    Store
+	namespace string
+	store     Store
 }
 
-func NewService(database string, store Store) *Service {
-	return &Service{database: database, store: store}
+func NewService(namespace string, store Store) *Service {
+	return &Service{namespace: namespace, store: store}
 }
 
 func (s *Service) Get(ctx context.Context, key Key) (*Document, error) {
@@ -61,7 +61,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 	if err != nil {
 		return Page{}, err
 	}
-	after, err := readPageToken(s.database+"/"+collection, pageToken)
+	after, err := readPageToken(s.namespace+"/"+collection, pageToken)
 	if err != nil {
 		return Page{}, err
 	}
@@ -71,7 +71,7 @@ func (s *Service) List(ctx context.Context, collection, pageToken string, pageSi
 		return Page{}, err
 	}
 	if last != "" {
-		page.NextToken = encodePageToken(s.database+"/"+collection, last)
+		page.NextToken = encodePageToken(s.namespace+"/"+collection, last)
 	}
 	return page, nil
 }

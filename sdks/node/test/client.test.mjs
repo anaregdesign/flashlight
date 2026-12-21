@@ -18,7 +18,7 @@ before(async () => {
   assert.ok(value, "Go fixture exited before serving");
   options = JSON.parse(value);
   client = new Client(options);
-  db = client.database("blog");
+  db = client.namespace("blog");
 }, { timeout: 120_000 });
 
 after(async () => {
@@ -30,12 +30,12 @@ after(async () => {
 test("mTLS rejects a server outside the configured trust roots", async () => {
   assert.throws(() => new Client({ ...options, baseUrl: "http://localhost" }), TypeError);
   assert.throws(() => new Client({ ...options, cert: "" }), TypeError);
-  const untrusted = new Client({ ...options, ca: options.cert }).database("blog");
+  const untrusted = new Client({ ...options, ca: options.cert }).namespace("blog");
   await assert.rejects(untrusted.get(key), /certificate/i);
 });
 
-test("Get sends the database and distinguishes absent, empty and selected masks", async () => {
-  await assert.rejects(client.database("other").get(key), { code: Code.InvalidArgument });
+test("Get sends the namespace and distinguishes absent, empty and selected masks", async () => {
+  await assert.rejects(client.namespace("other").get(key), { code: Code.InvalidArgument });
   await assert.rejects(db.get(missing), { code: Code.NotFound });
   const doc = await db.get(key);
   assert.equal(doc.key.id, key.id);
@@ -134,4 +134,13 @@ test("WatchChanges reports expired offsets and cancels pending reads", async () 
   const pending = idle.next();
   controller.abort();
   await assert.rejects(pending, { code: Code.Canceled });
+});
+
+test("Namespace uses the exact logical ASCII spelling", () => {
+  for (const name of ["", ".flint", "flashlight.flint", "A", "1a", "a_b", "é", "a ", "a\n", "x".repeat(54), null, ["a"]]) {
+    assert.throws(() => client.namespace(name), TypeError);
+  }
+  for (const name of ["a", "a--b2", "x".repeat(53)]) {
+    assert.doesNotThrow(() => client.namespace(name));
+  }
 });

@@ -4,10 +4,13 @@ package hitchstore
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	sdk "github.com/anaregdesign/flashlight/sdks/go"
 	"iter"
+	"strings"
 	"time"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
@@ -18,7 +21,7 @@ import (
 )
 
 const (
-	manifestVersion = 3
+	manifestVersion = 4
 	maxHitchEntries = 128
 	maxHitchMessage = 4 << 20
 	maxHitchKey     = 16 << 10
@@ -51,6 +54,7 @@ type Observer interface {
 
 type Store struct {
 	space     Keyspace
+	history   string
 	catalog   []byte
 	indexes   indexCatalog
 	feed      *document.ChangeFeed
@@ -63,19 +67,37 @@ type Store struct {
 }
 
 type manifest struct {
+	History string                     `json:"history"`
 	Feed    *document.ChangeFeed       `json:"feed,omitempty"`
 	Version int                        `json:"version"`
 	Indexes []document.IndexDefinition `json:"indexes"`
 }
 
+// NamespaceName accepts only a canonical borrowed Flashlight Keyspace.
+func NamespaceName(space Keyspace) (string, error) {
+	if ks, ok := space.(*hitch.Keyspace); space == nil || ok && ks == nil {
+		return "", document.ErrInvalidArgument
+	}
+	key := space.Name()
+	name := strings.TrimPrefix(key, "flashlight.")
+	expected, err := sdk.NamespaceKeyspace(name)
+	if err != nil || key != expected {
+		return "", document.ErrInvalidArgument
+	}
+	return name, nil
+}
+
 func Initialize(ctx context.Context, space Keyspace, definitions []document.IndexDefinition, feed *document.ChangeFeed) error {
+	if _, err := NamespaceName(space); err != nil {
+		return err
+	}
 	if err := feed.Validate(definitions); err != nil {
 		return err
 	}
 	if _, err := buildCatalog(definitions); err != nil {
 		return err
 	}
-	data, err := json.Marshal(manifest{Feed: feed, Version: manifestVersion, Indexes: definitions})
+	data, err := json.Marshal(manifest{History: rand.Text(), Feed: feed, Version: manifestVersion, Indexes: definitions})
 	if err != nil {
 		return err
 	}
@@ -117,6 +139,9 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 }
 
 func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error) {
+	if _, err := NamespaceName(space); err != nil {
+		return nil, err
+	}
 	response, err := space.Get(ctx, &hitch.GetRequest{Key: catalogKey})
 	if err != nil {
 		return nil, storageError(err)
@@ -126,7 +151,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		return nil, ErrUninitialized
 	}
 	var m manifest
-	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion {
+	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion || len(m.History) != 26 || bytes.ContainsAny([]byte(m.History), ":/") {
 		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
 	}
 	if err := m.Feed.Validate(m.Indexes); err != nil {
@@ -140,7 +165,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
+	s := &Store{history: m.History, gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if keyspace, ok := space.(*hitch.Keyspace); ok && m.Feed != nil {
 		s.messages = hitchMessages{keyspace}
@@ -232,3 +257,7 @@ func validateBatch(request *hitch.ApplyRequest) error {
 	}
 	return nil
 }
+
+// ListScope binds List continuations to the exact provisioned history.
+// Replicas derive the same value from the persisted manifest.
+func (s *Store) ListScope() string { return s.space.Name() + "/" + s.history }

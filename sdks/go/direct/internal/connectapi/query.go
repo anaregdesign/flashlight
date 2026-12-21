@@ -9,7 +9,7 @@ import (
 )
 
 func (h *handler) Query(ctx context.Context, request *connect.Request[pb.QueryRequest]) (*connect.Response[pb.QueryResponse], error) {
-	service, resolveErr := h.services.resolve(request.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(request.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

@@ -53,7 +53,7 @@ func TestHitchClientRoles(t *testing.T) {
 	}
 }
 
-func credentials(t *testing.T, role string) config.Database {
+func credentials(t *testing.T, role string) config.Namespace {
 	t.Helper()
 	dir := t.TempDir()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
@@ -82,5 +82,5 @@ func credentials(t *testing.T, role string) config.Database {
 		return path
 	}
 	path := write("client.pem", "CERTIFICATE", cert)
-	return config.Database{CertificateFile: path, CAFile: path, KeyFile: write("key.pem", "PRIVATE KEY", der)}
+	return config.Namespace{CertificateFile: path, CAFile: path, KeyFile: write("key.pem", "PRIVATE KEY", der)}
 }

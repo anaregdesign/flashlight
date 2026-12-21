@@ -20,7 +20,7 @@ var (
 	eventTypes    = [...]string{"page_viewed", "item_viewed", "checkout_started", "purchase_completed"}
 )
 
-func prepareFixture(ctx context.Context, c options, client *sdk.Database, stderr io.Writer) error {
+func prepareFixture(ctx context.Context, c options, client *sdk.Namespace, stderr io.Writer) error {
 	if c.scenario == "batch-ingest" {
 		return nil
 	}

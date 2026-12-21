@@ -10,10 +10,10 @@ DOC = ROOT / "docs/hosting.md"
 SDK = runpy.run_path(str(ROOT / "scripts/check-client-contract.py"))
 GLOSSARY = {"G10", "G11", "G15", "G16", "G18", "G22", "G38", "G39", "G17", "G19", "G24", "G41"}
 # Keep exact identifiers, protocol names and measured units distinct from prose.
-LITERALS = {"29dc467", "RunWorkers", "Close", "e77bab7", "WatchChanges", "AckChanges", "Runtime.NewClient", "resource_exhausted", "unavailable"}
+LITERALS = {"29dc467", "RegisterWorkers", "RunWorkers", "Close", "e77bab7", "WatchChanges", "AckChanges", "Runtime.NewClient", "resource_exhausted", "unavailable"}
 FIXED = SDK["FIXED"] | set("Apply CA Carabiner Connect Document Group KiB MiB RPC RPCs SAN SANs TLS URI".split())
 # Product vocabulary from the linked identity, Prometheus and Go contracts.
-EXTERNAL = set("Keyspace Keyspaces assignment assignments asynchronous credentials deliveries delivery feed grants managed manifest partition principal progress retry static Direct Handler Hitch Runtime admission caller certificate chain client clients database databases deadline deadlines identity listener measurements metric metrics projection route scrape storage stream unary watch watches worker".split())
+EXTERNAL = set("Keyspace Keyspaces assignment assignments asynchronous credentials deliveries delivery feed grants managed manifest partition principal progress retry static Direct Handler Hitch Runtime admission caller certificate chain client clients Namespace Namespaces Camp deadline deadlines identity listener measurements metric metrics projection route scrape storage stream unary watch watches worker".split())
 # Standard English, including verb inflections, headings and descriptions.
 PROSE = SDK["PROSE"] | set("""
 allow cancel choose during ids idle issue local measure permission requirements slots standalone startup
@@ -30,7 +30,7 @@ signed size slot specific stay still succeed these timeout timeouts trusted unac
 verified while rebuild compare keep load repeated return run see temporary they timers validate
 acknowledges acts against applications choices cleanup dedicated delay different distinct errors
 extends handle importing inspect instances may module none now pending prevents processing returning
-routes sample scans selects tagged terminal together trigger start explicitly defined
+routes sample scans selects tagged terminal together trigger start explicitly defined bounded starting returns hold command completed
 """.split())
 
 

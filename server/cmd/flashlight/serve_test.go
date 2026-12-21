@@ -53,7 +53,7 @@ func TestServeRejectsPlaintext(t *testing.T) {
 		err := serve(t.Context(), lookup, func(string, string) (net.Listener, error) {
 			t.Error("serve tried to bind a plaintext listener")
 			return nil, errors.New("unexpected listen call")
-		}, failOnDatabaseOpen(t))
+		}, failOnNamespaceOpen(t))
 		if err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_TLS_CERT_FILE is required") {
 			t.Fatalf("serve with a plaintext listener returned %v", err)
 		}
@@ -77,7 +77,7 @@ func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	err := serve(ctx, lookup, func(string, string) (net.Listener, error) {
 		t.Error("server attempted to listen before loading its certificate")
 		return nil, errors.New("unexpected listen call")
-	}, failOnDatabaseOpen(t))
+	}, failOnNamespaceOpen(t))
 	var pathErr *os.PathError
 	if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &pathErr) || pathErr.Path != certFile {
 		t.Fatalf("serve with a missing certificate returned %v, want missing %s", err, certFile)
@@ -144,7 +144,7 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		_, err := client.Get(deadline, connect.NewRequest(&pb.GetRequest{Database: "test",
+		_, err := client.Get(deadline, connect.NewRequest(&pb.GetRequest{Namespace: "test",
 			Key: &pb.DocumentKey{Collection: "probe", Id: "ready"},
 		}))
 		if connect.CodeOf(err) == connect.CodeNotFound {
@@ -267,17 +267,17 @@ func testOpener(t *testing.T, closeStore func()) func(config.Server) ([]hitchsto
 	}
 }
 
-func failOnDatabaseOpen(t *testing.T) func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+func failOnNamespaceOpen(t *testing.T) func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 	t.Helper()
 	return func(config.Server) ([]hitchstore.Keyspace, func(), error) {
-		t.Error("attempted to open database with invalid listener configuration")
-		return nil, nil, errors.New("unexpected database open")
+		t.Error("attempted to open namespace with invalid listener configuration")
+		return nil, nil, errors.New("unexpected namespace open")
 	}
 }
 
 func testEnv(values map[string]string) config.Lookup {
 	defaults := map[string]string{
-		"FLASHLIGHT_DATABASES":       `["test"]`,
+		"FLASHLIGHT_NAMESPACES":      `["test"]`,
 		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://three:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/unused/ca.pem",
@@ -293,7 +293,7 @@ func testEnv(values map[string]string) config.Lookup {
 	}
 }
 
-func TestServeRejectsUninitializedDatabase(t *testing.T) {
+func TestServeRejectsUninitializedNamespace(t *testing.T) {
 	closed := 0
 	values, _, _ := testServingCredentials(t)
 	err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
@@ -306,6 +306,6 @@ func TestServeRejectsUninitializedDatabase(t *testing.T) {
 		t.Fatalf("storage closed %d times on Open failure", closed)
 	}
 	if !errors.Is(err, hitchstore.ErrUninitialized) {
-		t.Fatalf("open uninitialized database: %v", err)
+		t.Fatalf("open uninitialized namespace: %v", err)
 	}
 }

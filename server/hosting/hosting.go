@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/command"
@@ -54,21 +55,21 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		auth = auth.Restrict(trust)
 	}
 	if open == nil {
-		open = openDatabases
+		open = openNamespaces
 	}
 	spaces, release, err := open(settings)
 	if err != nil {
-		return nil, fmt.Errorf("open existing database: %w", err)
+		return nil, fmt.Errorf("open existing namespace: %w", err)
 	}
 	h := settings.HTTP
 	sdk, err := direct.Open(ctx, direct.Config{
-		Databases: spaces, Callers: auth.Callers(),
+		Namespaces: spaces, Callers: auth.Callers(),
 		Limits:             direct.Limits{MaxInFlight: h.MaxInFlight, RequestTimeout: h.RequestTimeout, WriteTimeout: h.WriteTimeout},
 		ApplyLatencyOutput: settings.ApplyLatencyOutput, IncludeProcessMetrics: standalone,
 	})
 	if err != nil {
 		release()
-		return nil, fmt.Errorf("open existing database: %w", err)
+		return nil, fmt.Errorf("open existing namespace: %w", err)
 	}
 	path, handler := sdk.Handler(httpserver.Caller)
 	rt := &Runtime{sdk: sdk, path: path, metrics: auth.ProtectMetrics(sdk.Metrics())}
@@ -107,7 +108,7 @@ func (r *Runtime) begin() bool {
 	return true
 }
 
-// Ready checks every registered database and rejects draining runtimes.
+// Ready checks every registered namespace and rejects draining runtimes.
 func (r *Runtime) Ready(ctx context.Context) bool {
 	if !r.begin() {
 		return false
@@ -123,17 +124,22 @@ func (r *Runtime) Drain() { r.sdk.Drain() }
 // Stop serving and drain first. Multiple callers may safely close the runtime.
 func (r *Runtime) Close() error { r.close(); return nil }
 
-func openDatabases(settings config.Server) ([]hitchstore.Keyspace, func(), error) {
-	client, err := command.NewHitch(settings.Database)
+func openNamespaces(settings config.Server) ([]hitchstore.Keyspace, func(), error) {
+	client, err := command.NewHitch(settings.Namespace)
 	if err != nil {
 		return nil, nil, err
 	}
-	spaces := make([]hitchstore.Keyspace, len(settings.Databases))
-	for i, name := range settings.Databases {
-		spaces[i], err = client.Keyspace(name)
+	spaces := make([]hitchstore.Keyspace, len(settings.Namespaces))
+	for i, name := range settings.Namespaces {
+		keyspace, resolveErr := sdk.NamespaceKeyspace(name)
+		if resolveErr != nil {
+			client.Close()
+			return nil, nil, resolveErr
+		}
+		spaces[i], err = client.Keyspace(keyspace)
 		if err != nil {
 			client.Close()
-			return nil, nil, fmt.Errorf("database %q: %w", name, err)
+			return nil, nil, fmt.Errorf("namespace %q: %w", name, err)
 		}
 	}
 	return spaces, client.Close, nil

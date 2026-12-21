@@ -75,7 +75,7 @@ func TestRollingRetentionContinuesFromWarmup(t *testing.T) {
 	_, handler := pbconnect.NewDocumentServiceHandler(service)
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 	positions := make([]uint64, c.workers)
 	for _, phase := range []string{"warmup", "measurement"} {
 		got := measure(t.Context(), c, client, client, positions, phase, 50*time.Millisecond)

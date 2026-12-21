@@ -50,7 +50,7 @@ func Readiness(stores map[string]*Store) func(context.Context) bool {
 						if s.observer != nil {
 							s.observer.ObserveHitchReady(s.space.Name(), !unavailable)
 						}
-						slog.Info("Hitch manifest readiness changed", "database", s.space.Name(), "ready", !unavailable, "error", err)
+						slog.Info("Hitch manifest readiness changed", "namespace", s.space.Name(), "ready", !unavailable, "error", err)
 					}
 				}
 			})

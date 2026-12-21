@@ -1,18 +1,18 @@
 # Flashlight Go SDK
 
-Use Remote with Flashlight Server `v0.14.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
+Use Remote with Flashlight Server `v0.19.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
 
 ## Install
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.15.0
 ```
 
 To upgrade, change the final path component of each Flashlight Go SDK import from `/sdk` to `/sdks/go`. Calls such as `sdk.NewClient` keep the same package name. Run `go mod tidy` and test the application after updating imports. Go releases use the GitHub tag prefix `sdks/go/v`.
 
 ## Read a document
 
-Configure an [mTLS HTTP client](../../docs/mutual-tls.md#go-sdk) with a Document client certificate and the Flashlight server CA. Use an HTTPS URL, select a registered database and pass a context with a deadline to each unary call.
+Configure an [mTLS HTTP client](../../docs/mutual-tls.md#go-sdk) with a Document client certificate and the Flashlight server CA. Use an HTTPS URL, select a registered namespace and pass a context with a deadline to each unary call.
 
 ```go
 package example
@@ -25,7 +25,7 @@ import (
 )
 
 func readUser(ctx context.Context, httpClient *http.Client, baseURL string) (sdk.Document, error) {
-	db := sdk.NewClient(httpClient, baseURL).Database("blog")
+	db := sdk.NewClient(httpClient, baseURL).Namespace("blog")
 	return db.Get(ctx, sdk.Key{Collection: "users", ID: "001"}, sdk.DocumentMask{"name"})
 }
 ```

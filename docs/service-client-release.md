@@ -5,14 +5,14 @@
 Install the SDK in your application's Go module and pull the Server image for the examples below.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
-image=ghcr.io/anaregdesign/flashlight:v0.18.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.15.0
+image=ghcr.io/anaregdesign/flashlight:v0.19.0
 docker pull "$image"
 ```
 
-Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
+Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.11.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
 
-The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format).
+The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 4.
 
 ## Start the Server with an expiry index
 
@@ -23,11 +23,11 @@ image=flashlight:local
 docker build --tag "$image" .
 ```
 
-Provision a [Hitch cluster](configuration.md#hitch-connection) and reserve a fresh, empty Keyspace. Grant the service principal access on every Store, for example `HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=authrecords`. In Direct mode, ensure all advertised origins are reachable from the Docker network (`hitch-network` below). Write the following to `hitch.env`.
+Provision a [Hitch cluster](configuration.md#hitch-connection) and reserve a fresh, empty Keyspace. Grant the service principal access on every Store, for example `HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=flashlight.authrecords`. In Direct mode, ensure all advertised origins are reachable from the Docker network (`hitch-network` below). Write the following to `hitch.env`.
 
 ```dotenv
-FLASHLIGHT_HITCH_KEYSPACE=authrecords
-FLASHLIGHT_DATABASES=["authrecords"]
+FLASHLIGHT_NAMESPACE=authrecords
+FLASHLIGHT_NAMESPACES=["authrecords"]
 FLASHLIGHT_HITCH_MODE=direct
 FLASHLIGHT_HITCH_SEEDS=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
 FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
@@ -38,8 +38,8 @@ FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/coordinator-key.pem
 For Gateway mode use the following complete `hitch.env` instead. Give the `server` client access to `authrecords` on each Gateway, as in the [principal mapping example](hitch.md#authorize-the-route). Only the Gateway endpoint must be reachable from `hitch-network`.
 
 ```dotenv
-FLASHLIGHT_HITCH_KEYSPACE=authrecords
-FLASHLIGHT_DATABASES=["authrecords"]
+FLASHLIGHT_NAMESPACE=authrecords
+FLASHLIGHT_NAMESPACES=["authrecords"]
 FLASHLIGHT_HITCH_MODE=gateway
 FLASHLIGHT_HITCH_ENDPOINT=https://gateway:8443
 FLASHLIGHT_HITCH_CA_FILE=/hitch-tls/ca.pem
@@ -77,7 +77,7 @@ The Server opens the existing manifest and index. No local data volume or separa
 
 ## Write and patch with JSON
 
-Select the database with `client := connection.Database("authrecords")` after creating an SDK client. Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
+Select the namespace with `client := connection.Namespace("authrecords")` after creating an SDK client. Pass a JSON object string to `client.Put` for an insert or full replacement. Pass a JSON object string and a field mask to `client.Patch` to update selected paths. For an SDK mask, use dot-separated paths such as `profile.name`. A selected path missing from the patch body is deleted. Pass an existence or update-time precondition, or `nil` for an unconditional write. [Field path syntax](database-design.md#field-masks)
 
 The SDK accepts one UTF-8 JSON object and returns `INVALID_ARGUMENT` for malformed input, duplicate keys, or trailing values before sending a request. The SDK converts the object to a typed `sdk.MapValue` for `Apply`. Direct ConnectRPC clients supply that typed message, including when they use ProtoJSON for transport.
 
@@ -91,7 +91,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
-func suspendAccount(ctx context.Context, client *sdk.Database, account sdk.Document) (time.Time, error) {
+func suspendAccount(ctx context.Context, client *sdk.Namespace, account sdk.Document) (time.Time, error) {
 	return client.Patch(ctx, account.Key, `{"active":false}`, sdk.DocumentMask{"active"}, sdk.UpdatedAt(account.UpdateTime))
 }
 ```
@@ -112,7 +112,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
-func createGrant(ctx context.Context, client *sdk.Database, id sdk.ID, expiry time.Time) (*time.Time, error) {
+func createGrant(ctx context.Context, client *sdk.Namespace, id sdk.ID, expiry time.Time) (*time.Time, error) {
 	key := sdk.Key{Collection: "auth_records", ID: id}
 	body := &sdk.MapValue{Fields: map[string]*sdk.Value{
 		"expiry_ms": {Kind: &sdk.Value_IntegerValue{IntegerValue: expiry.UnixMilli()}},
@@ -137,7 +137,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
-func expiringRecords(ctx context.Context, client *sdk.Database, beforeMillis int64, pageToken string) (sdk.Page, error) {
+func expiringRecords(ctx context.Context, client *sdk.Namespace, beforeMillis int64, pageToken string) (sdk.Page, error) {
 	return client.Query(ctx, sdk.Query{
 		Collection: "auth_records",
 		Index:      "by_expiry",
@@ -161,7 +161,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
-func consumeGrant(ctx context.Context, client *sdk.Database, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
+func consumeGrant(ctx context.Context, client *sdk.Namespace, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
 	tokenKey := sdk.Key{Collection: "auth_records", ID: tokenID}
 	put, err := sdk.PutOperation(tokenKey, tokenBodyJSON, sdk.Exists(false))
 	if err != nil {
@@ -176,7 +176,7 @@ func consumeGrant(ctx context.Context, client *sdk.Database, account, oauthClien
 }
 ```
 
-`Check` leaves the checked document and its timestamps intact. Use a timestamp only with its original key and database history. It increases across deletion and recreation on that key. Different keys may have equal or out-of-order timestamps. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
+`Check` leaves the checked document and its timestamps intact. Use a timestamp only with its original key and namespace history. It increases across deletion and recreation on that key. Different keys may have equal or out-of-order timestamps. An update-time check returns `NOT_FOUND` for a missing document and `ABORTED` for a stale time. Either result leaves the entire batch unapplied. `Apply` returns the time assigned to all Put operations in the batch, or `nil` when the batch contains no Puts.
 
 ## Consume document changes
 
@@ -202,7 +202,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
-func suspendAfterApproval(ctx context.Context, client *sdk.Database, accountKey, approvalKey sdk.Key) (*time.Time, error) {
+func suspendAfterApproval(ctx context.Context, client *sdk.Namespace, accountKey, approvalKey sdk.Key) (*time.Time, error) {
 	return client.RunTransaction(ctx, []sdk.Key{accountKey, approvalKey}, func(_ context.Context, results []sdk.BatchGetResult) ([]sdk.Operation, error) {
 		account, approval := results[0].Document, results[1].Document
 		if account == nil || approval == nil || !account.Fields["active"].GetBooleanValue() || !approval.Fields["approved"].GetBooleanValue() {

@@ -33,9 +33,9 @@ func TestLiveDirect(t *testing.T) {
 	defer client.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	open := func() (*direct.Runtime, *sdk.Database) {
+	open := func() (*direct.Runtime, *sdk.Namespace) {
 		t.Helper()
-		r, err := direct.Open(ctx, direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: map[string]string{"app": "external"}})
+		r, err := direct.Open(ctx, direct.Config{Namespaces: []hitchstore.Keyspace{space}, Callers: map[string]string{"app": "external"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestLiveDirect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return r, local.Database("flashlight")
+		return r, local.Namespace("flashlight")
 	}
 	rt, db := open()
 	defer rt.Close()
@@ -58,7 +58,7 @@ func TestLiveDirect(t *testing.T) {
 	}
 	sub := sdk.Subscription{Consumer: ticketConsumer}
 	key := sdk.Key{Collection: "notes", ID: "direct"}
-	receive := func(db *sdk.Database) sdk.Delivery {
+	receive := func(db *sdk.Namespace) sdk.Delivery {
 		t.Helper()
 		stream, err := db.WatchChanges(ctx, sub)
 		if err != nil {
@@ -100,7 +100,7 @@ func TestLiveDirect(t *testing.T) {
 func TestLiveReadDirectWrite(t *testing.T) {
 	ctx, remote := liveClient(t)
 	res, err := remote.Get(ctx, connect.NewRequest(&pb.GetRequest{
-		Database: "flashlight", Key: &pb.DocumentKey{Collection: "notes", Id: "direct"},
+		Namespace: "flashlight", Key: &pb.DocumentKey{Collection: "notes", Id: "direct"},
 	}))
 	if err != nil || res.Msg.Document.Fields["status"].GetStringValue() != "ok" {
 		t.Fatal("Remote did not observe Direct write", res, err)

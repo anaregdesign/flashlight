@@ -3,7 +3,7 @@
 [Issue #113](https://github.com/anaregdesign/flashlight/issues/113) extends
 [the guarded pipeline](projection-pipeline.md). Direct and Gateway use the same
 rules. The data and operator roles stay separate. A Server still serves all
-registered databases. Each background process uses one database.
+registered namespaces. A projection process shares one pool and one governor across Namespaces. A manager or rebuild targets one Namespace.
 
 ## Decisions and counterexamples
 
@@ -36,7 +36,7 @@ registered databases. Each background process uses one database.
    releasing the parent before recursion. An optional Server file producer
    publishes nearest-rank p95 of at most the latest 1024 completed Apply
    handler calls per five-second interval, including errors, across local
-   databases. Round up to microseconds. Do not refresh an empty sample.
+   namespaces. Round up to microseconds. Do not refresh an empty sample.
    Use a single trusted writer or supply an aggregate externally. Progress
    requires enough capacity and stable ownership to finish before lease expiry.
    Waiting is cancellable. Overload never authorizes an early ACK.
@@ -52,7 +52,7 @@ Enable the [loopback Prometheus listener](configuration.md#background-metrics) o
 and authenticate the local scraper with its own metrics certificate over mTLS. Managed workers and the manager
 reuse assignment observations. A static worker with metrics enabled also
 samples its own partition periodically. An external consumer belongs to its
-own operator. Never label by database contents, Group, worker UID, token or
+own operator. Never label by namespace contents, Group, worker UID, token or
 error string. Only the configured projection partitions (0–255) and fixed
 categories are needed. Last ACK time and event totals describe confirmed
 local ACK replies, not exactly-once effects. A process exit may precede a

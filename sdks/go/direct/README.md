@@ -3,12 +3,12 @@
 Use the [Go SDK contract](../contract.md) with a trusted Go application that may hold Hitch credentials. Install the Direct module to run the document engine inside the application. Remote clients need only [the common module](../README.md).
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.15.0
+go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.16.0
 ```
 
-## Read from an initialized database
+## Read from an initialized namespace
 
-Open a [Hitch client](../../../docs/hitch.md) using either Hitch Direct or the Hitch Gateway. The host owns that connection. The example accepts a Keyspace from that client. Initialize each fresh Keyspace once using [flashlight-init](../../../docs/admin.md) before calling `Open`.
+Open a [Hitch client](../../../docs/hitch.md) using either Hitch Direct or the Hitch Gateway. The host owns that connection. The example accepts the Keyspace `flashlight.flint` from that client. Derive it with `sdk.NamespaceKeyspace("flint")`. Initialize each fresh Keyspace once using [flashlight-init](../../../docs/admin.md) before calling `Open`.
 
 ```go
 package example
@@ -24,7 +24,7 @@ import (
 
 func readUser(ctx context.Context, space *hitch.Keyspace) (sdk.Document, error) {
     runtime, err := direct.Open(ctx, direct.Config{
-        Databases: []hitchstore.Keyspace{space},
+        Namespaces: []hitchstore.Keyspace{space},
         Callers:   map[string]string{"billing": ""},
     })
     if err != nil {
@@ -35,15 +35,15 @@ func readUser(ctx context.Context, space *hitch.Keyspace) (sdk.Document, error) 
     if err != nil {
         return sdk.Document{}, err
     }
-    return client.Database(space.Name()).Get(ctx, sdk.Key{
+    return client.Namespace("flint").Get(ctx, sdk.Key{
         Collection: "users", ID: "001",
     }, sdk.DocumentMask{"name"})
 }
 ```
 
-For a long-running application, share one Runtime across calls. Each registered caller has access to every database in that Runtime. Its map value assigns a change Group. An empty value denies `WatchChanges` and `AckChanges`. Use separate runtimes with separate Hitch grants for mutually isolated data. The host must authenticate the caller before selecting a Client. Never pass an unverified request value to `NewClient`. A caller with direct access to the host's Hitch credentials can independently reach the Keyspace.
+For a long-running application, share one Runtime across calls. Each registered caller has access to every namespace in that Runtime. Its map value assigns a change Group. An empty value denies `WatchChanges` and `AckChanges`. Use separate runtimes with separate Hitch grants for mutually isolated data. The host must authenticate the caller before selecting a Client. Never pass an unverified request value to `NewClient`. A caller with direct access to the host's Hitch credentials can independently reach the Keyspace.
 
-Remote uses `sdk.NewClient(httpClient, baseURL)`. Both routes return `*sdk.Client` and use the same transaction, mask, query and change APIs. Keep a deadline on each unary operation. After an unknown outcome, [reconcile before retrying](../../../docs/database-design.md). A lost reply can conceal a committed write. The Protobuf definitions, service path and manifest encoding remain unchanged in this release.
+Remote uses `sdk.NewClient(httpClient, baseURL)`. Both routes return `*sdk.Client` and use the same transaction, mask, query and change APIs. Keep a deadline on each unary operation. After an unknown outcome, [reconcile before retrying](../../../docs/database-design.md). A lost reply can conceal a committed write.
 
 ## Serve the Document API
 
@@ -51,11 +51,11 @@ Use `mux.Handle(runtime.Handler(identity))` with an identity function of type `f
 
 Each Runtime shares two admission pools across its HTTP handlers. Set `Config.Limits` to change the defaults of 32 unary calls, 32 watches, 20 seconds per unary request and 30 seconds per stream write or flush. A zero field selects the default. The Handler admits verified callers before decoding. Each message is bounded at 4 MiB with a further 64 KiB HTTP framing allowance. A watch can remain idle beyond the unary deadline. An occupied watch pool does not block unary acknowledgements. In-process calls via `Runtime.NewClient` use caller deadlines and bypass HTTP admission and Connect measurements.
 
-`Runtime.Metrics()` serves the private registry without authentication. Protect this separate route before mounting it. Set `IncludeProcessMetrics` on only one Runtime per process if the host does not collect them itself. Set `ApplyLatencyOutput` to publish Apply latency samples to a dedicated absolute path. Remove any outer Document admission middleware and duplicate instrumentation when upgrading to v0.15.0.
+`Runtime.Metrics()` serves the private registry without authentication. Protect this separate route before mounting it. Set `IncludeProcessMetrics` on only one Runtime per process if the host does not collect them itself. Set `ApplyLatencyOutput` to publish Apply latency samples to a dedicated absolute path. Avoid duplicate admission and instrumentation.
 
 ## Run projections and shut down
 
-Use [flashlight-project](../../../docs/changes.md) for asynchronous indexes. To embed a static worker, open a separate `hitchstore.Store` with the worker identity, then call `store.RunProjection(ctx, document.Subscription{Group: document.ProjectionGroup, Consumer: "projector", Partition: 0})` for the assigned partition. Use `management.Supervise` for managed assignments. Run these with explicit worker contexts. Opening the Runtime starts no projection.
+Use [flashlight-project](../../../docs/changes.md) for asynchronous indexes. To embed static or managed projection work, use [hosting.OpenProjection](../../../server/hosting#run-a-projection-worker) and register its Steps on the shared Camp pool. Opening the Document Runtime starts no projection.
 
 Call `Runtime.Drain()` to stop admitting RPCs and cancel HTTP watches. Drain admitted unary calls, stop local calls and close each change stream. Cancel worker contexts and wait for worker functions to return. `Runtime.Close` is idempotent and cancels active calls. Wait for those callers to finish before closing borrowed Hitch clients. Recovery uses the same Hitch manifests and Group progress. An unacknowledged delivery may return after reopening.
 

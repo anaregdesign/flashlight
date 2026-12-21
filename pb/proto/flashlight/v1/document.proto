@@ -69,7 +69,7 @@ message Value {
 }
 
 message GetRequest {
-  string database = 20;
+  string namespace = 21;
   DocumentKey key = 1;
   // An omitted mask returns all fields. An empty mask returns metadata only.
   DocumentMask mask = 2;
@@ -80,7 +80,7 @@ message GetResponse {
 }
 
 message BatchGetRequest {
-  string database = 20;
+  string namespace = 21;
   repeated DocumentKey keys = 1;
   // An omitted mask returns all fields. An empty mask returns metadata only.
   DocumentMask mask = 2;
@@ -107,7 +107,7 @@ message DocumentMask {
 }
 
 message ListRequest {
-  string database = 20;
+  string namespace = 21;
   string collection = 1;
   // Zero selects the server default.
   uint32 page_size = 2;
@@ -125,7 +125,7 @@ message ListResponse {
 }
 
 message QueryRequest {
-  string database = 20;
+  string namespace = 21;
   reserved "select";
 
   string collection = 1;
@@ -173,7 +173,7 @@ message QueryResponse {
 }
 
 message ApplyRequest {
-  string database = 20;
+  string namespace = 21;
   reserved 1;
   reserved "operations";
 
@@ -237,7 +237,7 @@ message CommitOutcomeUnknown {}
 
 // Read a materialized, eventually consistent count by complete index tuple.
 message CountRequest {
-  string database = 20;
+  string namespace = 21;
   string collection = 1;
   string index = 2;
   repeated Scalar tuple = 3;
@@ -258,7 +258,7 @@ message DocumentChange {
 }
 
 message WatchChangesRequest {
-  string database = 20;
+  string namespace = 21;
   // The verified client certificate selects the group.
   string consumer = 1;
   uint32 partition = 2;
@@ -279,7 +279,7 @@ message WatchChangesResponse {
 }
 
 message AckChangesRequest {
-  string database = 20;
+  string namespace = 21;
   string consumer = 1;
   uint32 partition = 2;
   bytes ack_token = 3;

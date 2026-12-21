@@ -8,11 +8,8 @@ and cursor rules. Data delivery stays push driven.
 
 ## Control scan
 
-Each process owns one scan at a time. For `P` partitions and `W` managed
-workers, a complete round across the controller and all workers costs
-`P × (W + 1)` calls to Hitch `Inspect`. For example, 64 partitions and
-eight workers issue 576 calls. The processes run independently. Opening a
-stream, rechecking a stopped task and changing ownership cost extra calls.
+Each controller owns one scan at a time. The projection process
+[rechecks individual assignments on its shared pool](projection-pipeline.md#delivery-and-bounds).
 
 Within one scan, up to eight lanes issue requests. Lane `k` visits positions
 `k, k+8, …` in the input. Each position has its own result slot. A process
@@ -42,17 +39,12 @@ protocol errors require intervention.
 
 ## Worker handoff
 
-Every worker pins the cluster incarnation, principal, consumer and
-generation. On a temporary Inspect failure a partition keeps its prior
-task state. Other valid observations in that scan can still make progress.
-A permanent error stops the process. Cancellation requests a drain
-of the old task. While draining, another subscription cannot start for
-that partition. When the task exits, the supervisor schedules a fresh
-Inspect for that partition without waiting for the periodic timer.
-It can combine simultaneous completions. A failed targeted read waits
-for periodic inspection. An ownership change during the drain invalidates
-any cached replacement decision. The new owner starts only after a fresh
-observation, and stream opening rechecks ownership at Hitch.
+At registration Flashlight pins the cluster incarnation and checks the feed
+policy. Every Step inspects the current assignment, principal and generation.
+An uncovered partition yields. On a transient failure a new Step must
+recheck ownership. A permanent failure stops the pool. One task owns at most
+one Step at a time, including during cancellation. A Step must finish before
+another can start. No cached assignment authorizes a replacement.
 
 A worker that loses ownership can still finish a guarded update. Hitch
 fences its old ACK, even if the same owner returns. A worker stops on an

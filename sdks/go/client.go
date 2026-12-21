@@ -61,15 +61,15 @@ func (c remote) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchC
 	return stream, nil
 }
 
-// Database scopes every operation to one named database.
-type Database struct {
+// Namespace scopes every operation to one named namespace.
+type Namespace struct {
 	documents Backend
 	name      string
 }
 
-// Database returns a local handle sharing the client's transport.
-func (c *Client) Database(name string) *Database {
-	return &Database{documents: c.documents, name: name}
+// Namespace returns a local handle sharing the client's transport.
+func (c *Client) Namespace(name string) *Namespace {
+	return &Namespace{documents: c.documents, name: name}
 }
 
 // NewClient connects to a Flashlight server at baseURL.
@@ -78,12 +78,12 @@ func NewClient(httpClient connect.HTTPClient, baseURL string, options ...connect
 }
 
 // Get reads one document and its timestamps, optionally projecting its fields.
-func (c *Database) Get(ctx context.Context, key Key, masks ...DocumentMask) (Document, error) {
+func (c *Namespace) Get(ctx context.Context, key Key, masks ...DocumentMask) (Document, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return Document{}, err
 	}
-	response, err := c.documents.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: c.name, Key: key.toProto(), Mask: mask}))
+	response, err := c.documents.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: c.name, Key: key.toProto(), Mask: mask}))
 	if err != nil {
 		return Document{}, err
 	}
@@ -92,12 +92,12 @@ func (c *Database) Get(ctx context.Context, key Key, masks ...DocumentMask) (Doc
 
 // BatchGet reads documents in request order, with no common snapshot across
 // all results. Missing keys have a nil Document. A mask applies to all results.
-func (c *Database) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask) ([]BatchGetResult, error) {
+func (c *Namespace) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMask) ([]BatchGetResult, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return nil, err
 	}
-	request := &pb.BatchGetRequest{Database: c.name, Keys: make([]*pb.DocumentKey, len(keys)), Mask: mask}
+	request := &pb.BatchGetRequest{Namespace: c.name, Keys: make([]*pb.DocumentKey, len(keys)), Mask: mask}
 	for i, key := range keys {
 		request.Keys[i] = key.toProto()
 	}
@@ -127,12 +127,12 @@ func (c *Database) BatchGet(ctx context.Context, keys []Key, masks ...DocumentMa
 // empty pages caused by deletion markers. Each page is read independently.
 // Zero uses the default page size.
 // An optional mask applies to every document in the page.
-func (c *Database) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
+func (c *Namespace) List(ctx context.Context, collection Collection, pageSize uint32, pageToken string, masks ...DocumentMask) (Page, error) {
 	mask, err := readMask(masks)
 	if err != nil {
 		return Page{}, err
 	}
-	response, err := c.documents.List(ctx, connect.NewRequest(&pb.ListRequest{Database: c.name,
+	response, err := c.documents.List(ctx, connect.NewRequest(&pb.ListRequest{Namespace: c.name,
 		Collection: string(collection), PageSize: pageSize, PageToken: pageToken, Mask: mask,
 	}))
 	if err != nil {
@@ -154,7 +154,7 @@ func readMask(masks []DocumentMask) (*pb.DocumentMask, error) {
 
 // Query reads one page of documents matching the named index predicate.
 // Follow NextPageToken even on short pages; successive pages do not share a snapshot.
-func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
+func (c *Namespace) Query(ctx context.Context, query Query) (Page, error) {
 	if err := shape.Scalars(query.EqualPrefix, query.NextRange); err != nil {
 		return Page{}, err
 	}
@@ -162,7 +162,7 @@ func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	request.Database = c.name
+	request.Namespace = c.name
 	response, err := c.documents.Query(ctx, connect.NewRequest(request))
 	if err != nil {
 		return Page{}, err
@@ -172,11 +172,11 @@ func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
 
 // Count reads an eventually consistent materialized count. Supply every
 // scalar of the asynchronous index tuple in the declared order and type.
-func (c *Database) Count(ctx context.Context, collection Collection, index Index, tuple []*Scalar) (uint64, error) {
+func (c *Namespace) Count(ctx context.Context, collection Collection, index Index, tuple []*Scalar) (uint64, error) {
 	if err := shape.Scalars(tuple, nil); err != nil {
 		return 0, err
 	}
-	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{Database: c.name,
+	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{Namespace: c.name,
 		Collection: string(collection), Index: string(index), Tuple: tuple,
 	}))
 	if err != nil {
@@ -189,8 +189,8 @@ func (c *Database) Count(ctx context.Context, collection Collection, index Index
 // their mutations atomically. A CheckOperation guards a document's state
 // without changing it. Apply returns one shared update time for all Put
 // operations in the batch, or nil when the batch contains no Put.
-func (c *Database) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
-	request := &pb.ApplyRequest{Database: c.name, Batch: make([]*pb.Operation, len(operations))}
+func (c *Namespace) Apply(ctx context.Context, operations ...Operation) (*time.Time, error) {
+	request := &pb.ApplyRequest{Namespace: c.name, Batch: make([]*pb.Operation, len(operations))}
 	hasPut := false
 	for i, operation := range operations {
 		if operation.message == nil {
@@ -254,7 +254,7 @@ func validatePrecondition(condition *pb.Precondition) error {
 
 // Put inserts or replaces a document from a JSON object and returns its new
 // update time. A nil condition permits either an insertion or a replacement.
-func (c *Database) Put(ctx context.Context, key Key, bodyJSON string, condition *Precondition) (time.Time, error) {
+func (c *Namespace) Put(ctx context.Context, key Key, bodyJSON string, condition *Precondition) (time.Time, error) {
 	operation, err := PutOperation(key, bodyJSON, condition)
 	if err != nil {
 		return time.Time{}, err
@@ -267,7 +267,7 @@ func (c *Database) Put(ctx context.Context, key Key, bodyJSON string, condition 
 // A nested assignment creates maps along the selected path, replacing any
 // scalar or array ancestors.
 // A nil or empty mask selects zero fields and still updates the timestamp.
-func (c *Database) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
+func (c *Namespace) Patch(ctx context.Context, key Key, bodyJSON string, mask DocumentMask, condition *Precondition) (time.Time, error) {
 	operation, err := PatchOperation(key, bodyJSON, mask, condition)
 	if err != nil {
 		return time.Time{}, err
@@ -275,7 +275,7 @@ func (c *Database) Patch(ctx context.Context, key Key, bodyJSON string, mask Doc
 	return c.applyPut(ctx, operation)
 }
 
-func (c *Database) applyPut(ctx context.Context, operation Operation) (time.Time, error) {
+func (c *Namespace) applyPut(ctx context.Context, operation Operation) (time.Time, error) {
 	updated, err := c.Apply(ctx, operation)
 	if err != nil {
 		return time.Time{}, err
@@ -284,7 +284,7 @@ func (c *Database) applyPut(ctx context.Context, operation Operation) (time.Time
 }
 
 // Delete removes one document. A nil precondition permits unconditional deletion.
-func (c *Database) Delete(ctx context.Context, key Key, condition *Precondition) error {
+func (c *Namespace) Delete(ctx context.Context, key Key, condition *Precondition) error {
 	_, err := c.Apply(ctx, DeleteOperation(key, condition))
 	return err
 }

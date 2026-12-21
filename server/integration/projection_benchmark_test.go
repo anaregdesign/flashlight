@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"github.com/anaregdesign/camp/workerpool"
 	"os"
 	"slices"
 	"strconv"
@@ -65,11 +66,22 @@ func TestLiveProjectionBenchmark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	task, err := worker.ProjectionTask(ctx, os.Getenv("FLASHLIGHT_NAMESPACE"), document.Subscription{Group: document.ProjectionGroup, Consumer: "project"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := workerpool.New(workerpool.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Register(task); err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan struct{})
 	var workerErr error
 	go func() {
 		defer close(done)
-		workerErr = worker.RunProjection(ctx, document.Subscription{Group: document.ProjectionGroup, Consumer: "project"})
+		workerErr = pool.Run(ctx)
 	}()
 	defer func() {
 		cancel()

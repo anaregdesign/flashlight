@@ -52,7 +52,7 @@ func TestReadinessOnDemand(t *testing.T) {
 		for range 24 {
 			burst.Go(func() {
 				if !ready(t.Context()) {
-					t.Error("healthy database failed readiness")
+					t.Error("healthy namespace failed readiness")
 				}
 			})
 		}

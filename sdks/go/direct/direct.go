@@ -15,17 +15,16 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/connectapi"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/metrics"
-	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 // MaxMessageBytes is the per-message limit excluding HTTP and RPC framing.
 const MaxMessageBytes = connectapi.MaxMessageBytes
 
 // Config is supplied by the trusted host. Each caller has document access to
-// the registered databases. An empty Group disables WatchChanges and AckChanges.
+// the registered namespaces. An empty Group disables WatchChanges and AckChanges.
 // Use independent runtimes and credentials for separate sets of grants.
 type Config struct {
-	Databases             []hitchstore.Keyspace
+	Namespaces            []hitchstore.Keyspace
 	Callers               map[string]string
 	Observer              hitchstore.Observer
 	Limits                Limits
@@ -50,8 +49,8 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(cfg.Databases) == 0 || len(cfg.Callers) == 0 {
-		return nil, errors.New("databases and callers required")
+	if len(cfg.Namespaces) == 0 || len(cfg.Callers) == 0 {
+		return nil, errors.New("namespaces and callers required")
 	}
 	for id, group := range cfg.Callers {
 		if id == "" || group != "" && (!document.ValidMessagingName(group) || group == document.ProjectionGroup) {
@@ -66,21 +65,24 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		telemetry.IncludeProcess()
 	}
 	telemetry.Observer = cfg.Observer
-	services := make(connectapi.Registry, len(cfg.Databases))
-	stores := make(map[string]*hitchstore.Store, len(cfg.Databases))
-	for _, space := range cfg.Databases {
-		if ks, ok := space.(*hitch.Keyspace); space == nil || ok && ks == nil {
-			return nil, errors.New("missing database")
+	services := make(connectapi.Registry, len(cfg.Namespaces))
+	stores := make(map[string]*hitchstore.Store, len(cfg.Namespaces))
+	names := make([]string, len(cfg.Namespaces))
+	seen := make(map[string]bool, len(names))
+	for i, space := range cfg.Namespaces {
+		name, err := hitchstore.NamespaceName(space)
+		if err != nil || seen[name] {
+			return nil, errors.New("invalid or duplicate namespace")
 		}
-		name := space.Name()
-		if !hitch.ValidKeyspace(name) || services[name] != nil {
-			return nil, errors.New("invalid or duplicate database")
-		}
+		names[i], seen[name] = name, true
+	}
+	for i, space := range cfg.Namespaces {
+		name := names[i]
 		store, err := hitchstore.Open(ctx, space, telemetry)
 		if err != nil {
-			return nil, fmt.Errorf("database %q: %w", name, err)
+			return nil, fmt.Errorf("namespace %q: %w", name, err)
 		}
-		services[name] = document.NewService(name, store)
+		services[name] = document.NewService(store.ListScope(), store)
 		stores[name] = store
 	}
 	lifetime, stop := context.WithCancel(context.Background())

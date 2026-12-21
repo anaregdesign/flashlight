@@ -17,14 +17,14 @@ func TestLoadBackgroundMetricsAddress(t *testing.T) {
 		"127.0.0.1:9001":          "127.0.0.1:9001",
 		"[0:0:0:0:0:0:0:1]:65535": "[::1]:65535",
 	} {
-		values := databaseEnv()
+		values := namespaceEnv()
 		values[name] = input
 		if addr, err := LoadMetrics(lookup(values)); err != nil || addr.Address != want {
 			t.Errorf("address %q gave %v, %v", input, addr, err)
 		}
 	}
 	for _, key := range []string{tlsCertFile.name, tlsKeyFile.name, tlsClientCAFile.name} {
-		values := databaseEnv()
+		values := namespaceEnv()
 		delete(values, key)
 		values[name] = "127.0.0.1:9001"
 		if _, err := LoadMetrics(lookup(values)); err == nil || !strings.Contains(err.Error(), key) {
@@ -108,7 +108,7 @@ func TestLoadRepair(t *testing.T) {
 
 func TestLoadServerApplyOutput(t *testing.T) {
 	const name = "FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE"
-	env := databaseEnv()
+	env := namespaceEnv()
 	env[name] = "/run/flashlight/apply.json"
 	if s, err := LoadServer(lookup(env)); err != nil || s.ApplyLatencyOutput != env[name] {
 		t.Fatalf("unexpected output path %q, %v", s.ApplyLatencyOutput, err)

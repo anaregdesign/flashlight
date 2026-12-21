@@ -68,7 +68,7 @@ func (s *Store) startRebuild(ctx context.Context, opts RebuildOptions) (rebuildC
 		return cp, err
 	}
 	if cp.Scope != scope {
-		return cp, errors.New("rebuild checkpoint does not match database history or run ID")
+		return cp, errors.New("rebuild checkpoint does not match namespace history or run ID")
 	}
 	last := document.Key{Collection: cp.Collection, ID: cp.LastID}
 	if cp.Pages == 0 {

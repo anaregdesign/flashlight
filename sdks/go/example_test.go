@@ -13,7 +13,7 @@ func ExampleTypedPutOperation() {
 		"due":    {Kind: &sdk.Value_DateValue{DateValue: &sdk.Date{Year: 2027, Month: 1, Day: 5}}},
 		"paid":   {Kind: &sdk.Value_NullValue{NullValue: sdk.NullValue_NULL_VALUE_NULL}},
 	}}
-	// Submit this operation with Database.Apply or return it from a transaction.
+	// Submit this operation with Namespace.Apply or return it from a transaction.
 	order := sdk.TypedPutOperation(key, body, sdk.Exists(false))
 	_ = order
 }

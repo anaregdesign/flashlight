@@ -18,7 +18,7 @@ func TestDocumentGzipNegotiation(t *testing.T) {
 	key := &pb.DocumentKey{Collection: "orders", Id: "small-get"}
 	client := testClient(store)
 	apply(t, client, putIfAbsent(key, `{"status":"paid"}`))
-	request := &pb.GetRequest{Database: "test", Key: key}
+	request := &pb.GetRequest{Namespace: "test", Key: key}
 	want, err := client.Get(t.Context(), connect.NewRequest(request))
 	if err != nil {
 		t.Fatal(err)

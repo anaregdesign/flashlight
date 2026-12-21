@@ -53,7 +53,7 @@ The workload accepts gzip responses by default. Compare an otherwise identical r
 
 ## Paired runs
 
-Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially and initializes a fresh database for every run. SDK builds use the same runner checkout and Go build cache; pair validation checks that the resulting executable hashes agree. It pins Server images by ID and records the run order in `matrix.json`.
+Use `python3 benchmarks/workload_matrix.py --list` to see profiles and their exact workload flags. The matrix runs profiles sequentially and initializes a fresh namespace for every run. SDK builds use the same runner checkout and Go build cache; pair validation checks that the resulting executable hashes agree. It pins Server images by ID and records the run order in `matrix.json`.
 
 Build images from clean Hitch-backed checkouts and label each with the full source SHA. The Dockerfile supplies `io.github.anaregdesign.flashlight.backend=hitch-sdk`; the label alone does not make an older image comparable. Use the same connection mode for every run in a matrix. Pairing checks the mode, Gateway image digest, image ID and CPU quota. Run the matrix from a clean checkout, using explicit paths to the intended baseline and candidate checkouts. This example compares both images on repeated and unique BatchGet references.
 
