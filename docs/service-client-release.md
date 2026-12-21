@@ -5,12 +5,12 @@
 Install the SDK in your application's Go module and pull the Server image for the examples below.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdk@v0.11.1
+go get github.com/anaregdesign/flashlight/sdks/go@v0.12.0
 image=ghcr.io/anaregdesign/flashlight:v0.13.3
 docker pull "$image"
 ```
 
-Import `github.com/anaregdesign/flashlight/sdk` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
+Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.10.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
 
 The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 3. [Transfer older data explicitly](admin.md#replace-an-older-format).
 
@@ -88,7 +88,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func suspendAccount(ctx context.Context, client *sdk.Database, account sdk.Document) (time.Time, error) {
@@ -109,7 +109,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func createGrant(ctx context.Context, client *sdk.Database, id sdk.ID, expiry time.Time) (*time.Time, error) {
@@ -134,7 +134,7 @@ package example
 import (
 	"context"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func expiringRecords(ctx context.Context, client *sdk.Database, beforeMillis int64, pageToken string) (sdk.Page, error) {
@@ -158,7 +158,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func consumeGrant(ctx context.Context, client *sdk.Database, account, oauthClient, grant sdk.Document, tokenID sdk.ID, tokenBodyJSON string) (*time.Time, error) {
@@ -199,7 +199,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func suspendAfterApproval(ctx context.Context, client *sdk.Database, accountKey, approvalKey sdk.Key) (*time.Time, error) {

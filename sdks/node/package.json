@@ -1,6 +1,6 @@
 {
   "name": "flashlight-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript client for the Flashlight document database on Node.js and Bun",
   "license": "MIT",
   "type": "module",
@@ -23,20 +23,20 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/anaregdesign/flashlight.git",
-    "directory": "sdk-js"
+    "directory": "sdks/node"
   },
-  "homepage": "https://github.com/anaregdesign/flashlight/tree/main/sdk-js",
+  "homepage": "https://github.com/anaregdesign/flashlight/tree/main/sdks/node",
   "bugs": "https://github.com/anaregdesign/flashlight/issues",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
   },
   "scripts": {
-    "generate": "cd ../pb && buf generate --template ../sdk-js/buf.gen.yaml",
+    "generate": "cd ../../pb && buf generate --template ../sdks/node/buf.gen.yaml",
     "build": "tsc",
     "test": "node --test test/*.test.mjs",
     "test:bun": "bun test ./test",
-    "prepack": "rm -rf dist && npm run build && cp ../LICENSE .",
+    "prepack": "rm -rf dist && npm run build && cp ../../LICENSE .",
     "test:package": "bash test/package.sh"
   },
   "dependencies": {

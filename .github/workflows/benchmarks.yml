@@ -52,7 +52,7 @@ jobs:
           cache-dependency-path: |
             candidate/server/go.sum
             candidate/pb/go.sum
-            candidate/sdk/go.sum
+            candidate/sdks/go/go.sum
 
       - name: Build exact Server revisions
         run: |

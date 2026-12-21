@@ -31,7 +31,7 @@ jobs:
           cache-dependency-path: |
             server/go.sum
             pb/go.sum
-            sdk/go.sum
+            sdks/go/go.sum
 
       - name: Set up Buf
         uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
@@ -71,8 +71,8 @@ jobs:
           go test ./...
           go build ./...
 
-      - name: Check SDK module
-        working-directory: sdk
+      - name: Check Go SDK module
+        working-directory: sdks/go
         run: |
           GOWORK=off go mod tidy -diff
           go vet ./...
@@ -103,7 +103,7 @@ jobs:
           cache-dependency-path: |
             server/go.sum
             pb/go.sum
-            sdk/go.sum
+            sdks/go/go.sum
 
       - name: Check the Flashlight image with three Hitch Stores
         run: scripts/check-hitch.sh "${{ matrix.mode }}"
@@ -193,7 +193,7 @@ jobs:
           cache-dependency-path: |
             server/go.sum
             pb/go.sum
-            sdk/go.sum
+            sdks/go/go.sum
 
       - name: Differential test against production Go paths
         run: sh verify-differential.sh

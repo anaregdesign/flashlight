@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func TestTransactionLimiterBoundsQueueAndHonorsDeadline(t *testing.T) {

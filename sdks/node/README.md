@@ -4,26 +4,24 @@ Use `flashlight-sdk` to connect to the [Flashlight document database](https://gi
 
 | Package | Flashlight Server | Runtimes |
 | --- | --- | --- |
-| `flashlight-sdk@0.1.0` | `v0.13.0` | Node.js 22+ or Bun 1.3.14 |
+| `flashlight-sdk@0.1.1` | `v0.13.3` | Node.js 22+ or Bun 1.3.14 |
 
 Flashlight can introduce breaking changes in every `v0.*.*` release, including patch releases. Pin the version paired with your Server.
 
 ## Install
 
-For the first release, check [#115](https://github.com/anaregdesign/flashlight/issues/115) for confirmation of npm publication before installing by name.
-
 ```sh
-npm install --save-exact flashlight-sdk@0.1.0
+npm install --save-exact flashlight-sdk@0.1.1
 # or
-bun add --exact flashlight-sdk@0.1.0
+bun add --exact flashlight-sdk@0.1.1
 ```
 
-To install directly from a Flashlight checkout, run `npm ci && npm pack` in `sdk-js/`. The generated bindings are committed. From your application directory, use the path to the tarball.
+To install directly from a Flashlight checkout, run `npm ci && npm pack` in `sdks/node/`. The generated bindings are committed. From your application directory, use the path to the tarball.
 
 ```sh
-npm install /path/to/flashlight/sdk-js/flashlight-sdk-0.1.0.tgz
+npm install /path/to/flashlight/sdks/node/flashlight-sdk-0.1.1.tgz
 # or
-bun add /path/to/flashlight/sdk-js/flashlight-sdk-0.1.0.tgz
+bun add /path/to/flashlight/sdks/node/flashlight-sdk-0.1.1.tgz
 ```
 
 ## Create, patch and read a document
@@ -132,6 +130,8 @@ Watch has no default deadline. Empty deliveries indicate readiness or liveness. 
 
 ## Develop from a checkout
 
-From `sdk-js/`, run `npm ci`, `npm run generate`, `npm run build`, `npm test`, `npm run test:bun` and `npm run test:package`. Generation uses Buf and the shared schema under `pb/`. The package test installs the tarball in a fresh project, type-checks its consumer and calls a Go Connect fixture over mTLS on both runtimes.
+From `sdks/node/`, run `npm ci`, `npm run generate`, `npm run build`, `npm test`, `npm run test:bun` and `npm run test:package`. Generation uses Buf and the shared schema under `pb/`. The package test installs the tarball in a fresh project, type-checks its consumer and calls a Go Connect fixture over mTLS on both runtimes.
+
+Maintainers publish from `main` with the [TypeScript SDK workflow](https://github.com/anaregdesign/flashlight/actions/workflows/sdk-js.yml). Enter the exact package version without a `v` prefix and enable `publish` to release the tested archive. The workflow compares the public tarball with the tested one and installs the package from npm on both runtimes.
 
 The SDK uses the MIT license. The generated Google Date binding includes Google's Apache 2.0 notice. See `LICENSE-APACHE`.

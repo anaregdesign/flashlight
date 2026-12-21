@@ -127,7 +127,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func newFlashlightClient(baseURL, serverCAFile, clientCertFile, clientKeyFile string) (*sdk.Client, error) {

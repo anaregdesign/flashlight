@@ -3,7 +3,7 @@ package sdk_test
 import (
 	"fmt"
 
-	"github.com/anaregdesign/flashlight/sdk"
+	"github.com/anaregdesign/flashlight/sdks/go"
 )
 
 func ExampleTypedPutOperation() {

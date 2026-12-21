@@ -1,8 +1,8 @@
 version: v2
 clean: true
 plugins:
-  - local: ../sdk-js/node_modules/.bin/protoc-gen-es
-    out: ../sdk-js/src/gen
+  - local: ../sdks/node/node_modules/.bin/protoc-gen-es
+    out: ../sdks/node/src/gen
     include_imports: true
     opt:
       - target=ts
