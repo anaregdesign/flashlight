@@ -4,7 +4,6 @@
 !pb/
 !pb/**
 !sdks/go/
-!sdks/go/go.mod
-!sdks/go/go.sum
+!sdks/go/**
 !server/
 !server/**

@@ -143,12 +143,12 @@ finite key sets, traces and assignments.
 
 | Lean results | Implementation obligation |
 | --- | --- |
-| `aggregate`, `delta`, `arithmetic_safe`, `guarded_batch` | [Reconciliation](../server/internal/hitchstore/projection.go) yields exactly the covering rows and counts of a full derivation from updated shadows. The arithmetic result fits for a representable population. |
+| `aggregate`, `delta`, `arithmetic_safe`, `guarded_batch` | [Reconciliation](../sdks/go/direct/hitchstore/projection.go) yields exactly the covering rows and counts of a full derivation from updated shadows. The arithmetic result fits for a representable population. |
 | `page_bound`, `subdivision_terminates` | The chosen page size respects the assumed per-record budget. Halving a rejected plan with at least two keys strictly decreases both subproblem sizes. |
 | `replay`, `disjoint_commute`, `joined_chunks`, `converged` | Replacing the same images twice is idempotent. Disjoint replacements commute at fixed observed images. A successful join covers every relevant occurrence through its key. After quiescence any finite sequence of batches visiting every changed key restores the final image. |
-| `safe_trace`, `wave_bound`, `only_durable_prefix`, `ambiguous_blocks_completion` | [The worker](../server/internal/hitchstore/worker.go) respects the window and chunk bounds. Durable progress never passes confirmed handling. Each advance consumes an exact prefix with committed results. |
+| `safe_trace`, `wave_bound`, `only_durable_prefix`, `ambiguous_blocks_completion` | [The worker](../sdks/go/direct/hitchstore/worker.go) respects the window and chunk bounds. Durable progress never passes confirmed handling. Each advance consumes an exact prefix with committed results. |
 | `delayed_duplicate`, `old_token_fenced`, `can_finish` | A passed prefix or changed fence invalidates a ticket. A current prefix can complete with successful processing and ACK before takeover. |
-| `new_roster`, `stale_inspect`, `assignment_trace`, `winning_twice`, `return_after_takeover` | [Controller](../server/internal/management/controller.go) decisions preserve progress independently, including partial updates. A returning worker cannot revive an old ticket. |
+| `new_roster`, `stale_inspect`, `assignment_trace`, `winning_twice`, `return_after_takeover` | [Controller](../sdks/go/direct/management/controller.go) decisions preserve progress independently, including partial updates. A returning worker cannot revive an old ticket. |
 | `prefix_exact`, `no_filter_loss`, `retry_after_filter`, `protected_retained`, `replay_can_expire` | A collection prefix selects exactly that collection under the valid encoding. Skipping nonmatches preserves selected order. The trim limit respects all protected pins. Replay has a different guarantee. |
 
 The model assumes the [Hitch messaging contract](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/messaging.md)

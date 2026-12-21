@@ -117,7 +117,7 @@ still require [guarded batch reconciliation](projection-pipeline.md). A
 partly completed page can leave extra coherent effects. A later attempt
 reconciles the page afresh, including keys already at their final image.
 
-The [Go tests](../server/internal/hitchstore/rebuild_test.go) interrupt and
+The [Go tests](../sdks/go/direct/hitchstore/rebuild_test.go) interrupt and
 resume a sweep across collections and prefix-related IDs, inject an unknown
 decision into a split page, verify throttling, and reject corrupt files,
 mismatched histories and malformed scan pages. The [live fixture](../scripts/check-hitch.sh)

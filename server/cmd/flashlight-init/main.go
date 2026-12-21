@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 )
 
 func main() {

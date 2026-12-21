@@ -9,27 +9,32 @@ import (
 	"testing"
 
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go/direct"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore/hitchtest"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/connectapi"
-	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
-func testServerHandler(t *testing.T, store *hitchstore.Store, telemetry *metrics.Metrics) http.Handler {
+func testServerHandler(t *testing.T, space hitchstore.Keyspace, telemetry *metrics.Metrics) http.Handler {
 	t.Helper()
 	settings, err := config.LoadServer(testEnv(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.HTTP.MaxMessageBytes = connectapi.MaxMessageBytes
+	settings.HTTP.MaxMessageBytes = direct.MaxMessageBytes
 	server, err := httpserver.New(settings.HTTP)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return server.Handler(serverRoutes(databases{"test": store}, telemetry))
+	runtime, err := direct.Open(t.Context(), direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: server.Callers(), Observer: telemetry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close() })
+	return server.Handler(serverRoutes(runtime, telemetry))
 }
 
 func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
@@ -42,11 +47,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 	}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	store, err := hitchstore.Open(t.Context(), space, telemetry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := testServerHandler(t, store, telemetry)
+	mux := testServerHandler(t, space, telemetry)
 
 	request := func(method, path, body string, status int) string {
 		t.Helper()

@@ -6,11 +6,10 @@ import (
 	"net"
 	"os"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/connectapi"
-	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
@@ -21,34 +20,29 @@ func main() {
 	})
 }
 
-type databases map[string]*hitchstore.Store
-
-func openDatabases(ctx context.Context, settings config.Server, observer *metrics.Metrics) (databases, func(), error) {
+func openDatabases(settings config.Server) ([]hitchstore.Keyspace, func(), error) {
 	client, err := command.NewHitch(settings.Database)
 	if err != nil {
 		return nil, nil, err
 	}
-	stores := make(databases, len(settings.Databases))
-	for _, name := range settings.Databases {
-		space, err := client.Keyspace(name)
-		if err == nil {
-			stores[name], err = hitchstore.Open(ctx, space, observer)
-		}
+	spaces := make([]hitchstore.Keyspace, len(settings.Databases))
+	for i, name := range settings.Databases {
+		spaces[i], err = client.Keyspace(name)
 		if err != nil {
 			client.Close()
 			return nil, nil, fmt.Errorf("database %q: %w", name, err)
 		}
 	}
-	return stores, client.Close, nil
+	return spaces, client.Close, nil
 }
 
 func serve(ctx context.Context, lookup config.Lookup, listen func(string, string) (net.Listener, error),
-	open func(context.Context, config.Server, *metrics.Metrics) (databases, func(), error)) error {
+	open func(config.Server) ([]hitchstore.Keyspace, func(), error)) error {
 	settings, err := config.LoadServer(lookup)
 	if err != nil {
 		return err
 	}
-	settings.HTTP.MaxMessageBytes = connectapi.MaxMessageBytes
+	settings.HTTP.MaxMessageBytes = direct.MaxMessageBytes
 	server, err := httpserver.New(settings.HTTP)
 	if err != nil {
 		return err
@@ -59,31 +53,32 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 	if err := telemetry.PublishApplyLatency(sampleContext, settings.ApplyLatencyOutput); err != nil {
 		return err
 	}
-	stores, closeStore, err := open(ctx, settings, telemetry)
+	spaces, closeStore, err := open(settings)
 	if err != nil {
 		return fmt.Errorf("open existing database: %w", err)
 	}
 	defer closeStore()
+	runtime, err := direct.Open(ctx, direct.Config{Databases: spaces, Callers: server.Callers(), Observer: telemetry})
+	if err != nil {
+		return fmt.Errorf("open existing database: %w", err)
+	}
+	defer runtime.Close()
 
 	listener, err := listen("tcp", settings.HTTP.Address)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	return server.Serve(ctx, listener, serverRoutes(stores, telemetry))
+	return server.Serve(ctx, listener, serverRoutes(runtime, telemetry))
 }
 
-func serverRoutes(stores databases, telemetry *metrics.Metrics) httpserver.Routes {
-	services := make(connectapi.Registry, len(stores))
-	for name, store := range stores {
-		services[name] = document.NewService(name, store)
-	}
-	path, handler := connectapi.NewHandler(services, telemetry.Interceptor())
+func serverRoutes(runtime *direct.Runtime, telemetry *metrics.Metrics) httpserver.Routes {
+	path, handler := runtime.Handler(httpserver.Caller, telemetry.Interceptor())
 	return httpserver.Routes{
 		DocumentPath:     path,
 		DocumentHandler:  telemetry.ObserveDocumentHTTP(handler),
 		MetricsHandler:   telemetry.Handler(),
-		Ready:            hitchstore.Readiness(stores),
+		Ready:            runtime.Ready,
 		ObserveRejection: telemetry.ObserveAdmissionRejection,
 	}
 }

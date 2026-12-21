@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/documenttest"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/documenttest"
 	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"

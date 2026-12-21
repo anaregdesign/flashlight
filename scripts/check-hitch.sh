@@ -197,3 +197,13 @@ docker restart --time 10 "$fixture_name-server" >/dev/null
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
 go test -mod=readonly -count=1 -run '^TestLive(Hitch|Changes)Reopen$' -v ./server/integration
+
+# Exercise the public Direct SDK in the same isolated topology. The test
+# process borrows a coordinator (or Gateway client) and never opens a listener.
+arch=$(docker version --format '{{.Server.Arch}}')
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -mod=readonly -c -o "$fixture_dir/embed" ./server/integration
+chmod 755 "$fixture_dir/embed"
+fixture_flashlight --rm --entrypoint /embed \
+    --mount "type=bind,source=$fixture_dir/embed,target=/embed,readonly" \
+    --env FLASHLIGHT_DIRECT_FIXTURE=disposable "$fixture_image" -test.v -test.run '^TestLiveDirect$'
+go test -mod=readonly -count=1 -run '^TestLiveReadDirectWrite$' -v ./server/integration

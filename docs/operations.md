@@ -30,7 +30,7 @@ Enable [background metrics](configuration.md#background-metrics) on each worker,
 
 ### Interpreting the metrics
 
-The [background registry](../server/internal/operations/metrics.go) reports Go and process statistics and the following measurements. Partition series use the numeric `partition` label. Each managed worker and controller samples the same Group. Select one fresh source per partition for lag and storage. Summing across those replicas would count the same backlog repeatedly. A static worker with metrics enabled observes its own partition. Scrapes themselves issue no Hitch requests.
+The [background registry](../sdks/go/direct/operations/metrics.go) reports Go and process statistics and the following measurements. Partition series use the numeric `partition` label. Each managed worker and controller samples the same Group. Select one fresh source per partition for lag and storage. Summing across those replicas would count the same backlog repeatedly. A static worker with metrics enabled observes its own partition. Scrapes themselves issue no Hitch requests.
 
 | Metrics | How to use them |
 | --- | --- |

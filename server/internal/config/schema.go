@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )

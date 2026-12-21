@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/governor"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 )
 
 func TestLoadBackgroundMetricsAddress(t *testing.T) {

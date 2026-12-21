@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -32,6 +33,7 @@ jobs:
             server/go.sum
             pb/go.sum
             sdks/go/go.sum
+            sdks/go/direct/go.sum
 
       - name: Set up Buf
         uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
@@ -53,31 +55,8 @@ jobs:
             exit 1
           fi
 
-      - name: Check server module
-        working-directory: server
-        run: |
-          GOWORK=off go mod tidy -diff
-          go vet ./...
-          go test -race ./...
-          go build ./...
-
-      - name: Check standalone Protobuf module
-        working-directory: pb
-        env:
-          GOWORK: "off"
-        run: |
-          GOWORK=off go mod tidy -diff
-          go vet ./...
-          go test ./...
-          go build ./...
-
-      - name: Check Go SDK module
-        working-directory: sdks/go
-        run: |
-          GOWORK=off go mod tidy -diff
-          go vet ./...
-          go test ./...
-          go build ./...
+      - name: Check standalone modules and workspace
+        run: scripts/check-modules.sh
 
       - name: Check workload provenance and comparisons
         run: python3 -B -m unittest discover -s benchmarks
@@ -104,6 +83,7 @@ jobs:
             server/go.sum
             pb/go.sum
             sdks/go/go.sum
+            sdks/go/direct/go.sum
 
       - name: Check the Flashlight image with three Hitch Stores
         run: scripts/check-hitch.sh "${{ matrix.mode }}"
@@ -179,7 +159,9 @@ jobs:
         run: python3 check-contracts.py
 
       - name: Check storage proofs
-        run: lake build
+        run: |
+          lake build
+          ../scripts/check-client-parity.sh sdks/go/direct
 
       - name: Audit model coverage and axiom dependencies
         run: |
@@ -194,6 +176,7 @@ jobs:
             server/go.sum
             pb/go.sum
             sdks/go/go.sum
+            sdks/go/direct/go.sum
 
       - name: Differential test against production Go paths
         run: sh verify-differential.sh

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/governor"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 )
 
 func localMetrics(raw string) (string, error) {

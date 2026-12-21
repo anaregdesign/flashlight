@@ -24,14 +24,24 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+work="$fixture_dir/src"
+mkdir -p "$work/sdks"
 if [[ $# == 1 ]]; then
     revision=$(git rev-parse --verify --end-of-options "$1^{commit}")
-    git archive "$revision" server | tar -x -C "$fixture_dir"
-    cp server/go.mod server/go.sum "$fixture_dir/server/"
-    cp server/internal/hitchstore/projection_benchmark_test.go "$fixture_dir/server/internal/hitchstore/"
+    git archive "$revision" server go.work pb sdks/go | tar -x -C "$work"
+    # Compare the same workload. Earlier releases kept the projection
+    # implementation under the server module.
+    if [[ -f "$work/sdks/go/direct/go.mod" ]]; then
+        cp server/integration/projection_benchmark_test.go "$work/server/integration/"
+    else
+        rm -f "$work/server/internal/hitchstore/projection_benchmark_test.go"
+        sed 's@flashlight/sdks/go/direct/@flashlight/server/internal/@g' \
+            server/integration/projection_benchmark_test.go > "$work/server/integration/projection_benchmark_test.go"
+    fi
 elif [[ $# == 0 ]]; then
     revision="$(git rev-parse HEAD) + working tree"
-    cp -R server "$fixture_dir/"
+    cp -R go.work server pb "$work/"
+    cp -R sdks/go "$work/sdks/"
 else
     echo 'usage: benchmarks/projection.sh [baseline-ref]' >&2
     exit 2
@@ -42,7 +52,7 @@ fi
 printf 'mode=%s source=%s store=%s cpus/store=%s client_cpus=4\n' "$fixture_mode" "$revision" "$fixture_hitch_image" "$fixture_store_cpus" >&2
 arch=$(docker version --format '{{.Server.Arch}}')
 docker info --format 'docker={{.ServerVersion}} {{.OSType}}/{{.Architecture}} kernel={{.KernelVersion}} cpus={{.NCPU}} memory_bytes={{.MemTotal}}' >&2
-python3 - "$fixture_dir/server" <<'PYTHON' >&2
+python3 - "$work" <<'PYTHON' >&2
 import hashlib
 from pathlib import Path
 import sys
@@ -51,10 +61,10 @@ digest = hashlib.sha256()
 for path in sorted(p for p in source.rglob("*") if p.is_file()):
     digest.update(path.relative_to(source).as_posix().encode() + b"\0")
     digest.update(hashlib.sha256(path.read_bytes()).digest())
-print("server_tree_sha256=" + digest.hexdigest())
+print("workspace_tree_sha256=" + digest.hexdigest())
 PYTHON
-GOFLAGS= GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C "$fixture_dir/server" test -mod=readonly -c \
-    -o "$fixture_dir/measure" ./internal/hitchstore
+GOFLAGS= GOWORK="$work/go.work" CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C "$work/server" test -mod=readonly -c \
+    -o "$fixture_dir/measure" ./integration
 go version -m "$fixture_dir/measure" >&2
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
 fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'

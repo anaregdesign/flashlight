@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 )
 
 func TestLoadInitializerChangeFeed(t *testing.T) {

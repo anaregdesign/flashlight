@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anaregdesign/flashlight/server/internal/document"
-	"github.com/anaregdesign/flashlight/server/internal/operations"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
 )
 
 func backgroundListener(t *testing.T) net.Listener {

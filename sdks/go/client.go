@@ -9,16 +9,61 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go/internal/shape"
 )
 
-// Client calls the Flashlight document API over Connect.
+// Client calls the Flashlight document API through one explicit backend.
 type Client struct {
-	documents pbconnect.DocumentServiceClient
+	documents Backend
+}
+
+// Backend supplies the DocumentService operations to the SDK. The Direct
+// module implements this interface without an HTTP client or listener.
+type Backend interface {
+	// ServiceError distinguishes an explicit service verdict from a transport failure.
+	ServiceError(error) bool
+	Get(context.Context, *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error)
+	BatchGet(context.Context, *connect.Request[pb.BatchGetRequest]) (*connect.Response[pb.BatchGetResponse], error)
+	List(context.Context, *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error)
+	Query(context.Context, *connect.Request[pb.QueryRequest]) (*connect.Response[pb.QueryResponse], error)
+	Apply(context.Context, *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error)
+	Count(context.Context, *connect.Request[pb.CountRequest]) (*connect.Response[pb.CountResponse], error)
+	// Server stream for one authenticated Group and partition. Empty frames
+	// signal readiness or liveness. AckChanges confirms matching events.
+	// A Group filter can skip nonmatching offsets between deliveries.
+	WatchChanges(context.Context, *connect.Request[pb.WatchChangesRequest]) (FrameStream, error)
+	AckChanges(context.Context, *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error)
+}
+
+// FrameStream is single-reader. Canceling its opening context interrupts Receive.
+type FrameStream interface {
+	Receive() bool
+	Msg() *pb.WatchChangesResponse
+	Err() error
+	Close() error
+}
+
+// NewClientWithBackend binds a backend. Applications normally use NewClient
+// for Remote or the Direct module's Runtime.NewClient.
+func NewClientWithBackend(b Backend) *Client { return &Client{documents: b} }
+
+type remote struct {
+	pbconnect.DocumentServiceClient
+}
+
+func (remote) ServiceError(err error) bool { return connect.IsWireError(err) }
+
+func (c remote) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchChangesRequest]) (FrameStream, error) {
+	stream, err := c.DocumentServiceClient.WatchChanges(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 // Database scopes every operation to one named database.
 type Database struct {
-	documents pbconnect.DocumentServiceClient
+	documents Backend
 	name      string
 }
 
@@ -29,7 +74,7 @@ func (c *Client) Database(name string) *Database {
 
 // NewClient connects to a Flashlight server at baseURL.
 func NewClient(httpClient connect.HTTPClient, baseURL string, options ...connect.ClientOption) *Client {
-	return &Client{documents: pbconnect.NewDocumentServiceClient(httpClient, baseURL, options...)}
+	return NewClientWithBackend(remote{pbconnect.NewDocumentServiceClient(httpClient, baseURL, options...)})
 }
 
 // Get reads one document and its timestamps, optionally projecting its fields.
@@ -110,6 +155,9 @@ func readMask(masks []DocumentMask) (*pb.DocumentMask, error) {
 // Query reads one page of documents matching the named index predicate.
 // Follow NextPageToken even on short pages; successive pages do not share a snapshot.
 func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
+	if err := shape.Scalars(query.EqualPrefix, query.NextRange); err != nil {
+		return Page{}, err
+	}
 	request, err := query.toProto()
 	if err != nil {
 		return Page{}, err
@@ -125,6 +173,9 @@ func (c *Database) Query(ctx context.Context, query Query) (Page, error) {
 // Count reads an eventually consistent materialized count. Supply every
 // scalar of the asynchronous index tuple in the declared order and type.
 func (c *Database) Count(ctx context.Context, collection Collection, index Index, tuple []*Scalar) (uint64, error) {
+	if err := shape.Scalars(tuple, nil); err != nil {
+		return 0, err
+	}
 	res, err := c.documents.Count(ctx, connect.NewRequest(&pb.CountRequest{Database: c.name,
 		Collection: string(collection), Index: string(index), Tuple: tuple,
 	}))
@@ -150,6 +201,9 @@ func (c *Database) Apply(ctx context.Context, operations ...Operation) (*time.Ti
 		case *pb.Operation_Put:
 			if change.Put.GetBody() == nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("put operation %d has no body", i))
+			}
+			if err := shape.Body(change.Put.GetBody()); err != nil {
+				return nil, err
 			}
 			hasPut = true
 		case *pb.Operation_Delete:

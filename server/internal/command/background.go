@@ -5,11 +5,11 @@ import (
 	"net"
 	"os"
 
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/governor"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
 	"github.com/anaregdesign/flashlight/server/internal/httpserver"
-	"github.com/anaregdesign/flashlight/server/internal/operations"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 

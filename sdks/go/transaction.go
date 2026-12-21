@@ -80,7 +80,7 @@ func (c *Database) RunTransaction(
 			return nil, invalidTransaction(err)
 		}
 		updated, err := c.Apply(ctx, operations...)
-		if err == nil || attempt == maxTransactionAttempts || !retryTransaction(err) {
+		if err == nil || attempt == maxTransactionAttempts || !c.retryTransaction(err) {
 			return updated, err
 		}
 		if err := waitTransactionRetry(ctx, attempt); err != nil {
@@ -150,8 +150,8 @@ func checkTransactionPrecondition(given, guard *pb.Precondition) error {
 	return errors.New("precondition does not match the transaction observation")
 }
 
-func retryTransaction(err error) bool {
-	if !connect.IsWireError(err) {
+func (c *Database) retryTransaction(err error) bool {
+	if !c.documents.ServiceError(err) {
 		return false
 	}
 	var status *connect.Error

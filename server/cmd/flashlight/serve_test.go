@@ -24,10 +24,9 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore/hitchtest"
 	"github.com/anaregdesign/flashlight/server/internal/config"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore"
-	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
-	"github.com/anaregdesign/flashlight/server/internal/metrics"
 )
 
 func TestServeClosesStorageOnBindFailure(t *testing.T) {
@@ -255,21 +254,20 @@ func writeLoopbackCertificate(t *testing.T) (certFile, keyFile string, rootCAs *
 	return certFile, keyFile, rootCAs
 }
 
-func testOpener(t *testing.T, closeStore func()) func(context.Context, config.Server, *metrics.Metrics) (databases, func(), error) {
+func testOpener(t *testing.T, closeStore func()) func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 	t.Helper()
 	space := hitchtest.New()
 	if err := hitchstore.Initialize(t.Context(), space, nil, nil); err != nil {
 		t.Fatalf("initialize keyspace: %v", err)
 	}
-	return func(ctx context.Context, _ config.Server, observer *metrics.Metrics) (databases, func(), error) {
-		store, err := hitchstore.Open(ctx, space, observer)
-		return databases{"test": store}, closeStore, err
+	return func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+		return []hitchstore.Keyspace{space}, closeStore, nil
 	}
 }
 
-func failOnDatabaseOpen(t *testing.T) func(context.Context, config.Server, *metrics.Metrics) (databases, func(), error) {
+func failOnDatabaseOpen(t *testing.T) func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 	t.Helper()
-	return func(context.Context, config.Server, *metrics.Metrics) (databases, func(), error) {
+	return func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 		t.Error("attempted to open database with invalid listener configuration")
 		return nil, nil, errors.New("unexpected database open")
 	}
@@ -297,9 +295,8 @@ func TestServeRejectsUninitializedDatabase(t *testing.T) {
 	err := serve(t.Context(), testEnv(nil), func(string, string) (net.Listener, error) {
 		t.Error("server attempted to listen on an uninitialized keyspace")
 		return nil, errors.New("unexpected listen call")
-	}, func(ctx context.Context, _ config.Server, observer *metrics.Metrics) (databases, func(), error) {
-		store, err := hitchstore.Open(ctx, hitchtest.New(), observer)
-		return databases{"test": store}, nil, err
+	}, func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+		return []hitchstore.Keyspace{hitchtest.New()}, func() {}, nil
 	})
 	if !errors.Is(err, hitchstore.ErrUninitialized) {
 		t.Fatalf("open uninitialized database: %v", err)
