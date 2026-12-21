@@ -7,6 +7,16 @@ on:
   push:
     branches: [main]
     paths: ['sdk-js/**', 'pb/**', 'go.work', '.github/workflows/sdk-js.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact package.json version, without a v prefix'
+        type: string
+        required: true
+      publish:
+        description: 'Publish the tested tarball to npm if absent'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +26,8 @@ jobs:
     name: Verify Node.js and Bun consumers
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      integrity: ${{ steps.pack.outputs.integrity }}
     defaults:
       run:
         working-directory: sdk-js
@@ -49,5 +61,108 @@ jobs:
           npm run build
           npm test
           npm run test:bun
-      - name: Install the tarball and exercise all RPCs over mTLS
-        run: npm run test:package
+      - name: Pack once and test the tarball over mTLS
+        id: pack
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            jq -e --arg v "$VERSION" '.name == "flashlight-sdk" and .version == $v' package.json
+          fi
+          npm pack --json --no-foreground-scripts > "$RUNNER_TEMP/pack.json"
+          archive=$(jq -er '.[0].filename' "$RUNNER_TEMP/pack.json")
+          echo "integrity=$(jq -er '.[0].integrity' "$RUNNER_TEMP/pack.json")" >> "$GITHUB_OUTPUT"
+          npm run test:package -- "$PWD/$archive"
+      - name: Save the tested package for the release job
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: sdk-js/flashlight-sdk-*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Check and publish the npm package
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'anaregdesign/flashlight'
+    needs: verify
+    concurrency: flashlight-sdk-npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+      INTEGRITY: ${{ needs.verify.outputs.integrity }}
+      REGISTRY: https://registry.npmjs.org
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '26'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Verify the artifact and check for an existing release
+        id: inventory
+        run: |
+          archive="flashlight-sdk-$VERSION.tgz"
+          test "sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = "$INTEGRITY"
+          status=$(curl -sS -o metadata.json -w '%{http_code}' "$REGISTRY/flashlight-sdk/$VERSION")
+          case "$status" in
+            404) echo "absent=true" >> "$GITHUB_OUTPUT" ;;
+            200) jq -e --arg sri "$INTEGRITY" '.dist.integrity == $sri' metadata.json ;;
+            *) echo "Unable to verify npm version (HTTP $status)"; exit 1 ;;
+          esac
+          echo "flashlight-sdk@$VERSION registry HTTP $status, artifact $INTEGRITY"
+      - name: Publish the tested archive
+        if: inputs.publish && steps.inventory.outputs.absent == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish "./flashlight-sdk-$VERSION.tgz" --registry="$REGISTRY/" --access public --provenance --ignore-scripts --fetch-retries=0
+      - name: Verify public metadata and compare the downloaded archive
+        if: inputs.publish || steps.inventory.outputs.absent != 'true'
+        run: |
+          for attempt in {1..12}; do
+            if curl -fsS "$REGISTRY/flashlight-sdk" -o metadata.json &&
+              jq -e --arg v "$VERSION" --arg sri "$INTEGRITY" \
+                '."dist-tags".latest == $v and .versions[$v].dist.integrity == $sri' metadata.json; then
+              archive="flashlight-sdk-$VERSION.tgz"
+              curl -fsS --retry 3 "$REGISTRY/flashlight-sdk/-/$archive" -o published.tgz
+              cmp "$archive" published.tgz
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+
+  consumer:
+    name: Install from npm on Node.js and Bun
+    needs: release
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: pb/go.mod
+          cache-dependency-path: pb/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+      - name: Check types and mTLS interoperability in a fresh consumer
+        working-directory: sdk-js
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          npm ci --ignore-scripts
+          npm run test:package -- "flashlight-sdk@$VERSION"
