@@ -110,3 +110,62 @@ theorem cleanup (n : Nat) (s : State) :
 theorem recovered : run 1 [.watch, .watch, .unary, .finishUnary, .drain, .finishWatch, .close, .close] =
     {draining := true, closed := true, completed := 2} := by decide
 end Hosting
+
+namespace Hosting.Worker
+open ServerConfig
+
+-- Only the presence and validity of the two assignment settings matter here.
+def accepts (principal partition : Slot) : Bool :=
+  (resolve .optional principal == .skip && resolve .required partition == .explicit) ||
+  (resolve .required principal == .explicit && resolve .forbidden partition == .skip)
+
+theorem exclusive (a b : Slot) : accepts a b = true ↔
+    (a = .valid ∧ b = .missing) ∨ (a = .missing ∧ b = .valid) := by
+  cases a <;> cases b <;> decide
+
+-- A close observation is made after the join. A close racing a return is
+-- compared separately in Go with a paused worker and a release observer.
+inductive Stage where
+  | fresh | running | returned | released
+  deriving DecidableEq, Repr
+
+inductive Action where
+  | start | finish | close
+  deriving DecidableEq, Repr
+
+def advance : Stage → Action → Stage × Bool
+  | .fresh, .start => (.running, true)
+  | .running, .finish => (.returned, true)
+  | _, .close => (.released, true)
+  | s, _ => (s, false)
+
+theorem start_iff (s : Stage) :
+    (advance s .start).2 = true ↔ s = .fresh := by
+  cases s <;> decide
+
+theorem closed (s : Stage) (e : Action) :
+    advance s .close = (.released, true) ∧ (advance .released e).1 = .released := by
+  cases s <;> cases e <;> decide
+
+def starts (s : Stage) : List Action → Nat
+  | [] => 0
+  | a :: es => (if a == .start && (advance s a).2 then 1 else 0) + starts (advance s a).1 es
+
+theorem at_most_once (s : Stage) (es : List Action) :
+    starts s es ≤ if s = .fresh then 1 else 0 := by
+  induction es generalizing s with
+  | nil => simp [starts]
+  | cons e _ ih =>
+    have h := ih (advance s e).1
+    cases s <;> cases e <;> simp [starts, advance] at h ⊢ <;> omega
+
+-- Document access is scoped by the selected Runtime. A Group only affects watches.
+def permits (callers databases : List String) (caller db _group : String) : Bool :=
+  callers.contains caller && databases.contains db
+
+theorem access_iff (cs ds : List String) (c d g : String) :
+    permits cs ds c d g = true ↔ c ∈ cs ∧ d ∈ ds := by simp [permits]
+
+theorem group_independent (cs ds : List String) (c d g h : String) :
+    permits cs ds c d g = permits cs ds c d h := rfl
+end Hosting.Worker

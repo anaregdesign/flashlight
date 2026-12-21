@@ -66,5 +66,42 @@ Mounting starts no listener or projection worker. The host checks readiness
 under a deadline, begins drain before shutdown and waits for calls before
 releasing borrowed clients. Startup failure releases acquired resources.
 Close is idempotent. After reopening, an unacknowledged change can be
-delivered again. Initialization, projection, management and rebuild stay
-in separate commands.
+delivered again. Initialization, management and rebuild stay in
+separate commands. Start projection explicitly as defined below.
+
+## Hosting a projection worker
+
+[Issue #143](https://github.com/anaregdesign/flashlight/issues/143) extends
+the hosting package at `29dc467`. A host can now start a projection worker
+explicitly. Opening a Document Runtime still starts none. See the
+[assignment rules](managed.md) and [change delivery rules](changes.md).
+
+| ID | Term | Meaning | FL-EVT |
+| --- | --- | --- | --- |
+| G17 | Group | Binding to independent change progress per partition. | 01, 02 |
+| G19 | worker | Background task started independently of serving Document requests. | 01, 03 |
+| G24 | trace | Ordered inputs and observations shared by Lean and Go. | 03 |
+| G41 | external consumer | Temporary Go module outside the product importing its public API. | 03 |
+
+**FL-EVT-01** Load one dedicated Keyspace and consumer with either a static
+partition or a managed principal. Reject both together or neither. Validate
+the existing manifest and asynchronous feed before returning a projection
+handle. The host may call `RunWorkers` once. The worker uses the reserved
+Group and acts on Hitch deliveries. It acknowledges only after processing.
+Keep the existing retry limits. Timers may inspect assignments, sample
+metrics and delay retries. They never trigger document scans.
+`Close` prevents a new run, cancels an active run and waits for it to return
+before releasing the client once. Repeated calls to `Close` succeed.
+Return terminal errors to the host even during drain. Keep initialization,
+management and rebuild explicit.
+
+**FL-EVT-02** Every authorized Document identity can read and write every
+registered database in its Runtime. A Group only selects change progress.
+For applications with different grants use distinct Runtime instances,
+dedicated Keyspaces and separate Hitch credentials. Check each worker
+Keyspace against its application before opening storage.
+
+**FL-EVT-03** Compare the assignment choices and each worker lifecycle
+trace against the public operations. Run the external consumer against
+both Hitch routes. Check pending changes after reopening, cancellation
+and repeated cleanup. Verify the tagged package with a fresh Go module.

@@ -77,3 +77,23 @@ It uses all eight RPCs and compares the same data, error codes and scrape
 families with a standalone Server. This is pre-release evidence. After
 publication, test the tags in a fresh module with `GOWORK=off` and no
 `replace`. Record that result in the release checks separately.
+
+### Projection hosting evidence
+
+[Issue #143](https://github.com/anaregdesign/flashlight/issues/143) extends
+`29dc467`. The [contract](hosting.md#hosting-a-projection-worker) covers
+explicit worker startup and its access boundary. The model observes close
+after joining. The Go race test pauses the worker during that interval.
+
+| Contract | Proven in Hosting.Worker | Tested in Go | Assumed | Unverified by this model |
+| --- | --- | --- | --- | --- |
+| FL-EVT-01 | `exclusive`, `start_iff`, `at_most_once` and `closed` characterize assignments, single use and final release. | `TestProjectionValidation`, `TestProjectionContract`, `TestProjectionStartCloseRace` and `TestProjectionCloseWaitsForFailure` cover invalid settings, shutdown during work, concurrent close and unknown commit propagation. | The existing [assignment](../formal/Assignment.lean) and [processing](../formal/Pipeline.lean) rules still apply. | Thread scheduling, cancellation latency and unbounded retries. |
+| FL-EVT-02 | `access_iff` and `group_independent` require the caller and database to belong to the same Runtime regardless of Group. | `TestProjectionContract` varies caller, database and Group across two registries. `TestHostingTrust` checks the inbound identities. | The host selects the correct Runtime and distinct Hitch credentials. | Deployed operator grants. |
+| FL-EVT-03 | The [runner](../scripts/verify-projection.lean) checks the above signatures and emits [45 observations](../server/hosting/testdata/projection.tsv). | The operations gate compares 16 assignment pairs, 16 access cases and 13 steps across three traces. `TestExternalHost/projection` checks two stopped-worker writes, managed catch-up, context cancellation, close and reopen with three Stores on both routes. | Hitch persists the protected Group. | Crash at every possible ACK boundary. |
+
+Run `python3 scripts/check-hosting.py --inventory` to classify the entire
+hosting contract, including both glossary tables, identifiers and units.
+Run the [module checks](../scripts/check-modules.sh) for race detection.
+For a published Server tag the image job sets `FLASHLIGHT_HOST_VERSION`
+to the module version and repeats both fixture runs with a fresh external
+consumer. Its module graph must contain no replacements.

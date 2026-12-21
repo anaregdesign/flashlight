@@ -1,0 +1,45 @@
+config	missing	missing	false
+config	missing	empty	false
+config	missing	invalid	false
+config	missing	valid	true
+config	empty	missing	false
+config	empty	empty	false
+config	empty	invalid	false
+config	empty	valid	false
+config	invalid	missing	false
+config	invalid	empty	false
+config	invalid	invalid	false
+config	invalid	valid	false
+config	valid	missing	true
+config	valid	empty	false
+config	valid	invalid	false
+config	valid	valid	false
+access	alpha	alpha	alpha		true
+access	alpha	alpha	alpha	shared	true
+access	alpha	alpha	beta		false
+access	alpha	alpha	beta	shared	false
+access	alpha	beta	alpha		false
+access	alpha	beta	alpha	shared	false
+access	alpha	beta	beta		false
+access	alpha	beta	beta	shared	false
+access	beta	alpha	alpha		false
+access	beta	alpha	alpha	shared	false
+access	beta	alpha	beta		false
+access	beta	alpha	beta	shared	false
+access	beta	beta	alpha		false
+access	beta	beta	alpha	shared	false
+access	beta	beta	beta		true
+access	beta	beta	beta	shared	true
+step	early	close	true	false	true
+step	early	start	false	false	true
+step	early	close	true	false	true
+step	active	start	true	true	false
+step	active	start	false	true	false
+step	active	close	true	false	true
+step	active	close	true	false	true
+step	active	start	false	false	true
+step	returned	start	true	true	false
+step	returned	finish	true	false	false
+step	returned	start	false	false	false
+step	returned	close	true	false	true
+step	returned	close	true	false	true

@@ -32,28 +32,26 @@ func Background(run func(context.Context, *operations.Metrics) error) {
 	})
 }
 
-// WithProjection owns the shared resources for one worker or repair.
-func WithProjection(ctx context.Context, db config.Database, m *operations.Metrics, run func(*hitch.Keyspace, *hitchstore.Store) error) error {
-	settings, err := config.LoadGovernor(os.LookupEnv)
-	if err != nil {
-		return err
-	}
+// OpenProjectionStore opens an existing manifest for projection or repair.
+// The startup context can expire independently of the returned resources.
+func OpenProjectionStore(ctx context.Context, db config.Database, settings governor.Config, m *operations.Metrics) (*hitch.Keyspace, *hitchstore.Store, func(), error) {
 	client, space, err := OpenHitch(db)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	defer client.Close()
 	store, err := hitchstore.Open(ctx, space, nil)
 	if err != nil {
-		return err
+		client.Close()
+		return nil, nil, nil, err
 	}
-	lifetime, cancel := context.WithCancel(ctx)
-	defer cancel()
+	lifetime, cancel := context.WithCancel(context.Background())
+	release := func() { cancel(); client.Close() }
 	gate, err := governor.New(lifetime, settings)
 	if err != nil {
-		return err
+		release()
+		return nil, nil, nil, err
 	}
 	m.ObserveGate(gate)
 	store.ConfigureProjection(gate, m)
-	return run(space, store)
+	return space, store, release, nil
 }

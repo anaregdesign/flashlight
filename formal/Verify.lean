@@ -41,6 +41,8 @@ run_cmd do
   for required in #[`Hosting.access, `Hosting.settings, `Hosting.safe_trace, `Hosting.preserved,
       `Hosting.unary_available, `Hosting.watch_available, `Hosting.rejected, `Hosting.finish_watch,
       `Hosting.drain_blocks, `Hosting.cleanup, `Hosting.recovered,
+      `Hosting.Worker.exclusive, `Hosting.Worker.start_iff, `Hosting.Worker.closed,
+      `Hosting.Worker.at_most_once, `Hosting.Worker.access_iff, `Hosting.Worker.group_independent,
       `Flashlight.nextTime_valid_and_fresh, `Flashlight.never_retry_unknown,
       `Flashlight.Projection.Operations.decision_exact, `Flashlight.Projection.Operations.reply_retry_iff,
       `Flashlight.Projection.Operations.malformed_reply_stops, `Flashlight.Watch.valid_key_lengths,

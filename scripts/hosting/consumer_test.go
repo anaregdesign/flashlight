@@ -183,4 +183,68 @@ func TestExternalHost(t *testing.T) {
 	if err != nil || ack.Msg.NextOffset != again.NextOffset+1 {
 		t.Fatal("ACK during watch saturation", ack, err)
 	}
+	t.Run("projection", func(t *testing.T) {
+		testProjection(t, ctx, sdk.NewClient(app, url).Database(name))
+	})
+}
+
+// The standalone worker has stopped. Only this independently opened projection
+// can advance the async index. Write during both gaps and resume on the same
+// assignment. The count must converge to one despite possible redelivery.
+func testProjection(t *testing.T, ctx context.Context, db *sdk.Database) {
+	cfg, err := hosting.LoadProjection(os.LookupEnv)
+	if err != nil || !slices.Equal(cfg.Keyspaces(), []string{"flashlight"}) {
+		t.Fatal(cfg.Keyspaces(), err)
+	}
+	for i, status := range []string{"pending-first", "pending-next"} {
+		key := sdk.Key{Collection: "tickets", ID: sdk.ID(status)}
+		if _, err := db.Put(ctx, key, `{"status":"`+status+`"}`, sdk.Exists(false)); err != nil {
+			t.Fatal(err)
+		}
+		tuple := []*sdk.Scalar{{Value: &sdk.Scalar_StringValue{StringValue: status}}}
+		startup, ready := context.WithCancel(ctx)
+		p, err := hosting.OpenProjection(startup, cfg)
+		ready()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		if n, err := db.Count(ctx, "tickets", "by_status", tuple); err != nil || n != 0 {
+			t.Fatal("open started projection", n, err)
+		}
+		run, stop := context.WithCancel(ctx)
+		t.Cleanup(stop)
+		finished := make(chan error, 1)
+		go func() { finished <- p.RunWorkers(run) }()
+		for {
+			n, err := db.Count(ctx, "tickets", "by_status", tuple)
+			if err != nil || n > 1 {
+				t.Fatal("projection count", n, err)
+			}
+			if n == 1 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case err := <-finished:
+				t.Fatal("worker exited before convergence", err)
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+		if i == 0 {
+			stop()
+		} else if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-finished; err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.RunWorkers(ctx); err == nil {
+			t.Fatal("worker restarted after close")
+		}
+	}
 }

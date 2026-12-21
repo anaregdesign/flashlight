@@ -1,0 +1,278 @@
+package hosting
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"connectrpc.com/connect"
+	"github.com/anaregdesign/flashlight/sdks/go/direct"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore/hitchtest"
+)
+
+func workerSettings() map[string]string {
+	return map[string]string{
+		"FLASHLIGHT_HITCH_KEYSPACE":      "alpha",
+		"FLASHLIGHT_HITCH_MODE":          "gateway",
+		"FLASHLIGHT_HITCH_ENDPOINT":      "https://gateway:8443",
+		"FLASHLIGHT_HITCH_CERT_FILE":     "/client.pem",
+		"FLASHLIGHT_HITCH_KEY_FILE":      "/key.pem",
+		"FLASHLIGHT_HITCH_CA_FILE":       "/roots.pem",
+		"FLASHLIGHT_PROJECTION_CONSUMER": "one",
+	}
+}
+
+func loadWorker(values map[string]string) (ProjectionConfig, error) {
+	return LoadProjection(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+}
+
+func TestProjectionValidation(t *testing.T) {
+	if _, err := LoadProjection(nil); err == nil {
+		t.Fatal("missing lookup")
+	}
+	if _, err := OpenProjection(t.Context(), ProjectionConfig{}); err == nil {
+		t.Fatal("empty configuration")
+	}
+	values := workerSettings()
+	values["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
+	cfg, err := loadWorker(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := cfg.Keyspaces()
+	keys[0] = "changed"
+	values["FLASHLIGHT_HITCH_KEYSPACE"] = "beta"
+	if !slices.Equal(cfg.Keyspaces(), []string{"alpha"}) {
+		t.Fatal(cfg.Keyspaces())
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := OpenProjection(ctx, cfg); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := OpenProjection(t.Context(), cfg); err == nil {
+		t.Fatal("missing credentials")
+	}
+	for k, v := range map[string]string{"FLASHLIGHT_PROJECTION_CONCURRENCY": "0", "FLASHLIGHT_HITCH_KEYSPACE": "", "FLASHLIGHT_PROJECTION_CONSUMER": ""} {
+		bad := workerSettings()
+		bad["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
+		bad[k] = v
+		if _, err := loadWorker(bad); err == nil {
+			t.Fatal(k)
+		}
+	}
+}
+
+type namedSpace struct {
+	*hitchtest.Space
+	name string
+}
+
+func (s namedSpace) Name() string { return s.name }
+
+// Use real Direct dispatch on separate stores. Keep the endpoint's identity
+// and registry fixed while independently changing the requested caller and DB.
+func compareAccess(t *testing.T, row []string) {
+	t.Helper()
+	owner, caller, db, group := row[1], row[2], row[3], row[4]
+	space := namedSpace{hitchtest.New(), owner}
+	if err := hitchstore.Initialize(t.Context(), space.Space, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := direct.Open(t.Context(), direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: map[string]string{owner: group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	c, err := r.NewClient(caller)
+	if err == nil {
+		_, err = c.Database(db).List(t.Context(), "notes", 1, "")
+		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatal(row, err)
+		}
+	} else if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatal(row, err)
+	}
+	if strconv.FormatBool(err == nil) != row[5] {
+		t.Fatal(row, err)
+	}
+}
+
+func compareWorker(t *testing.T, rows [][]string) {
+	t.Helper()
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	var active atomic.Bool
+	var releases atomic.Int32
+	p := Projection{
+		run: func(ctx context.Context) error {
+			active.Store(true)
+			defer active.Store(false)
+			close(started)
+			<-ctx.Done()
+			return nil
+		},
+		release: func() {
+			if active.Load() {
+				t.Error("release before join")
+			}
+			releases.Add(1)
+		},
+	}
+	defer p.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for _, row := range rows {
+		var err error
+		switch row[2] {
+		case "start":
+			go func() { finished <- p.RunWorkers(ctx) }()
+			if row[3] == "true" {
+				select {
+				case <-started:
+				case err = <-finished:
+					t.Fatal("early return", err)
+				}
+			} else {
+				err = <-finished
+			}
+		case "finish":
+			cancel()
+			err = <-finished
+		case "close":
+			wasRunning := active.Load()
+			err = p.Close()
+			if wasRunning {
+				if runErr := <-finished; runErr != nil {
+					t.Fatal(runErr)
+				}
+			}
+		default:
+			t.Fatal(row)
+		}
+		if strconv.FormatBool(err == nil) != row[3] || strconv.FormatBool(active.Load()) != row[4] || strconv.FormatBool(releases.Load() == 1) != row[5] || releases.Load() > 1 {
+			t.Fatalf("step %v, active=%v releases=%v err=%v", row, active.Load(), releases.Load(), err)
+		}
+	}
+}
+
+func TestProjectionContract(t *testing.T) {
+	data, err := os.ReadFile("testdata/projection.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configs, access, steps int
+	var trace [][]string
+	for line := range strings.Lines(string(data)) {
+		row := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		switch row[0] {
+		case "config":
+			values := workerSettings()
+			if row[1] != "missing" {
+				values["FLASHLIGHT_PROJECTION_PRINCIPAL"] = map[string]string{"valid": "projector", "empty": "", "invalid": "?"}[row[1]]
+			}
+			if row[2] != "missing" {
+				values["FLASHLIGHT_PROJECTION_PARTITION"] = map[string]string{"valid": "255", "empty": "", "invalid": "256"}[row[2]]
+			}
+			_, err := loadWorker(values)
+			if strconv.FormatBool(err == nil) != row[3] {
+				t.Fatal(row, err)
+			}
+			configs++
+		case "access":
+			compareAccess(t, row)
+			access++
+		case "step":
+			if len(trace) > 0 && row[1] != trace[0][1] {
+				compareWorker(t, trace)
+				trace = nil
+			}
+			trace = append(trace, row)
+			steps++
+		default:
+			t.Fatal(row)
+		}
+	}
+	compareWorker(t, trace)
+	if configs != 16 || access != 16 || steps != 13 {
+		t.Fatal(configs, access, steps)
+	}
+}
+
+func TestProjectionCloseWaitsForFailure(t *testing.T) {
+	started, canceled, allow := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var releases atomic.Int32
+	p := Projection{
+		run: func(ctx context.Context) error {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			<-allow
+			return document.ErrUnknownCommit
+		},
+		release: func() { releases.Add(1) },
+	}
+	result := make(chan error, 1)
+	go func() { result <- p.RunWorkers(t.Context()) }()
+	<-started
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	<-canceled
+	if releases.Load() != 0 {
+		t.Error("released before return")
+	}
+	close(allow)
+	wg.Wait()
+	if err := <-result; !errors.Is(err, document.ErrUnknownCommit) || releases.Load() != 1 {
+		t.Fatal(err, releases.Load())
+	}
+}
+
+func TestProjectionStartCloseRace(t *testing.T) {
+	for range 64 {
+		var runs, releases atomic.Int32
+		p := Projection{
+			run: func(ctx context.Context) error {
+				if releases.Load() != 0 {
+					t.Error("started after release")
+				}
+				runs.Add(1)
+				<-ctx.Done()
+				return nil
+			},
+			release: func() { releases.Add(1) },
+		}
+		var wg sync.WaitGroup
+		var accepted atomic.Int32
+		for range 3 {
+			wg.Go(func() {
+				if p.RunWorkers(t.Context()) == nil {
+					accepted.Add(1)
+				}
+			})
+		}
+		wg.Go(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Wait()
+		if runs.Load() != accepted.Load() || accepted.Load() > 1 || releases.Load() != 1 {
+			t.Fatal(runs.Load(), accepted.Load(), releases.Load())
+		}
+	}
+}
