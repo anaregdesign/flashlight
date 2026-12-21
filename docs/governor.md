@@ -12,7 +12,7 @@ One permit covers a reconciliation attempt, from primary and shadow reads
 through counter reads and the guarded Apply verdict. Release it on every
 exit. A definite conflict, a retry after backoff and each child of a locally
 oversized plan require fresh admission. Release the parent before starting
-either child. An uncertain Apply stops the operation. The gate has no
+either child. An unknown commit outcome stops the operation. The gate has no
 authority to retry, ACK, change ownership or extend an assignment.
 
 Set the limits using the [command configuration](configuration.md).
@@ -49,7 +49,9 @@ A failed guard or an invalidated BatchGet read view triggers a one-second cooldo
 conflict. During cooldown, allow one concurrent attempt with a minimum
 interval of at least 10 ms. This reduces repeated collisions on popular
 count tuples. Unrelated partitions in the same process also slow down.
-Other processes still compete through Hitch guards.
+Other processes still compete through Hitch guards. Recheck the cooldown
+and sample at each admission, including retries. The [admission contract](storage-contracts.md#admission)
+defines the time boundaries and their units.
 
 ## Foreground feedback
 
@@ -127,6 +129,13 @@ following counterexamples and obligations.
 | Shared budget | Independent partition gates overbook the process. A parent waiting for its child while retaining the only permit deadlocks. | `capacity_bounds` and `estimated_images` check the hard limits and encoded estimate. |
 | Per-attempt pacing | A quick retry bypasses a limit on outer batches. Reducing concurrency below current occupancy cannot revoke active permits. | `starts_spaced`, `retry_rechecks_time`, `drain_first` and `safe_trace` bound every start and total reservations over any finite trace. |
 | Live feedback | Saturating subtraction treats a future timestamp as fresh. A sample can expire while an attempt waits. | `fast_requires_recent`, `stale_or_slow`, `conflict_slows`, `healthy_recovers` and `reduced_progress` check signal handling and eligibility when idle. |
+
+`CapacityValid` checks resource bounds. `Valid` also enforces the one-second
+maximum configured interval. `Reachable.grant` derives the policy from the
+cooldown and current signal. `limited_grant` enforces the reduced limit
+and spacing together. `conflict_retry_boundary` excludes a second start
+at 2 ns after a start at 0 ns and a conflict at 1 ns. With the defaults
+the next start can occur at 10 ms.
 
 The proof assumes one shared gate, one release per successful admission,
 valid batch sizing, monotonic scheduling time and accurate wall clocks

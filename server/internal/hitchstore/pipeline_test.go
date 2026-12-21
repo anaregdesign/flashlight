@@ -43,8 +43,10 @@ func TestPipelineReconnectAndPartialProgress(t *testing.T) {
 				return nil, ctx.Err()
 			}
 			i := seq[f.receives-1]
-			return &hitch.Delivery{NextOffset: 0, EndOffset: 3, AckToken: bytes.Repeat([]byte{byte(i + 1)}, 32),
-				Events: []*hitch.ClusterTopicEvent{{Offset: uint64(i), EventId: bytes.Repeat([]byte{byte(i + 1)}, 32), Publication: page.Events[0].Publication}}}, nil
+			frame := &hitch.Delivery{NextOffset: 0, EndOffset: 3, AckToken: bytes.Repeat([]byte{byte(i + 1)}, 32),
+				Events: []*hitch.ClusterTopicEvent{{Offset: uint64(i), EventId: bytes.Repeat([]byte{byte(i + 1)}, 32), Publication: page.Events[0].Publication}}}
+			setDeliveryCredit(frame)
+			return frame, nil
 		}
 		var tokens []int
 		f.ackMany = func(ts [][]byte) (uint64, error) {

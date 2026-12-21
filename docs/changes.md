@@ -111,7 +111,9 @@ func consumeBatches(ctx context.Context, client *sdk.Database, sub sdk.Subscript
 }
 ```
 
-A delivery uses up to 32 events and 128 KiB of encoded Hitch event credit. `NextOffset` is the first unacknowledged offset, `OldestOffset` is the first retained offset and `EndOffset` is the exclusive partition end. The first frame can already contain data. When idle, the stream returns empty readiness and heartbeat frames without an ACK token. Heartbeats normally arrive at half the 30-second assignment lease. Keep receiving. Empty frames require no delay or ACK.
+A delivery uses up to 32 events and 128 KiB of event credit. The projection worker has a separate 256 KiB limit. The Server checks the sum of encoded Hitch event sizes against `OutstandingBytes` before forwarding or processing any event. The Go SDK checks every document key in a delivery before returning it or calling the first handler. An invalid document key or inconsistent event credit stops delivery without an ACK. See the [delivery contract](storage-contracts.md#delivery).
+
+`NextOffset` is the first unacknowledged offset, `OldestOffset` is the first retained offset and `EndOffset` is the exclusive partition end. The first frame can already contain data. When idle, the stream returns empty readiness and heartbeat frames without an ACK token. Heartbeats normally arrive at half the 30-second assignment lease. Keep receiving. Empty frames require no delay or ACK.
 
 ### Reconnect and resume
 
@@ -122,7 +124,7 @@ A delivery uses up to 32 events and 128 KiB of encoded Hitch event credit. `Next
 - A caller without a Group binding gets `PERMISSION_DENIED`. An unconfigured feed or rejected Hitch principal or Group policy produces `FAILED_PRECONDITION`. Fix the configuration before opening another watch.
 - An assignment conflict (`ABORTED`) ends the watch. Ensure the previous owner has stopped and wait for its lease to expire before taking over. Reopen with the same Group binding. Switching the consumer name does not reset progress. An ACK after replay expiry may fail with `OUT_OF_RANGE` (`sdk.ErrOffsetExpired`). For a retention gap, follow [gap recovery](#recover-after-a-gap).
 
-The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before reopening on transient storage errors, remote exhaustion or conflicts. The [retry window](projection-operations.md) doubles from 1 to 10 seconds, with randomized waits in the upper half of the window. A rejected Group policy, permission failure, malformed delivery, expired cursor, history change, oversized single key or uncertain Apply outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#external-streaming-delivery).
+The projection worker uses the Hitch SDK stream directly. It closes a failed subscription before reopening on transient storage errors, remote exhaustion or conflicts. The [retry window](projection-operations.md) doubles from 1 to 10 seconds, with randomized waits in the upper half of the window. A rejected Group policy, permission failure, malformed delivery, expired cursor, history change, oversized single key or unknown commit outcome stops the worker. Resolve the cause and resume with fresh primary reads. See [worker invariants](projection-engine.md#external-streaming-delivery).
 
 ## Query and Count
 

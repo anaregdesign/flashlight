@@ -5,8 +5,8 @@
 Install the SDK in your application's Go module and pull the Server image for the examples below.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdk@v0.11.0
-image=ghcr.io/anaregdesign/flashlight:v0.13.1
+go get github.com/anaregdesign/flashlight/sdk@v0.11.1
+image=ghcr.io/anaregdesign/flashlight:v0.13.2
 docker pull "$image"
 ```
 

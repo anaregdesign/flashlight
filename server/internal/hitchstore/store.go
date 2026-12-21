@@ -107,17 +107,13 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	result, err := space.Apply(ctx, request)
-	switch {
-	case err != nil:
+	if err := submit(ctx, space, request); err != nil {
+		if err == errCheckFailed {
+			return ErrNotEmpty
+		}
 		return storageError(err)
-	case result.GetConditionFailed() != nil:
-		return ErrNotEmpty
-	case result.GetApplied() == nil:
-		return document.ErrUnknownCommit
-	default:
-		return nil
 	}
+	return nil
 }
 
 func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error) {

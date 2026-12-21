@@ -231,3 +231,105 @@ func TestClockSurvivesReopenAndRefreshesUnchangedIndex(t *testing.T) {
 		t.Fatalf("Query returned stale or inconsistent covering record: %v", row)
 	}
 }
+
+// A genuine failed guard allows another submission. A contradictory reply
+// after a commit must never overwrite a peer's intervening write.
+func TestApplyConflictAndMalformedDecision(t *testing.T) {
+	for _, mode := range []string{"valid conflict", "invalid index", "missing revision", "unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			space, peer := indexedFixture(t, 1)
+			peer.now = func() time.Time { return time.UnixMicro(100) }
+			start, done := make(chan struct{}), make(chan error, 1)
+			go func() {
+				select {
+				case <-t.Context().Done():
+					return
+				case <-start:
+				}
+				_, e := peer.Apply(t.Context(), []document.Operation{putOrder("a", "peer", "")})
+				done <- e
+			}()
+			calls := 0
+			local := openFixture(t, hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
+				calls++
+				interleave := func() {
+					close(start)
+					if e := <-done; e != nil {
+						t.Fatal(e)
+					}
+				}
+				if calls == 1 && mode == "valid conflict" {
+					interleave()
+				}
+				r, e := space.Apply(ctx, req)
+				if e != nil || calls != 1 || mode == "valid conflict" {
+					return r, e
+				}
+				if r.GetApplied() == nil {
+					t.Fatalf("expected real initial commit: %v", r)
+				}
+				interleave()
+				switch mode {
+				case "invalid index":
+					return &hitch.ApplyResponse{Result: &hitch.ApplyResponse_ConditionFailed{ConditionFailed: &hitch.ConditionFailed{CheckIndex: uint32(len(req.Checks))}}}, nil
+				case "unknown":
+					return nil, hitch.ErrUnknownCommit
+				default:
+					r.GetApplied().Revision = nil
+					return r, nil
+				}
+			}})
+			local.now = peer.now
+			metrics := commitMetrics{}
+			local.observer = metrics
+			svc := document.NewService("test", local)
+			op := putOrder("a", "local", "")
+			stamp, err := svc.Apply(t.Context(), []document.Operation{op})
+			want := "peer"
+			if mode == "valid conflict" {
+				want = "local"
+				if calls != 2 || err != nil || stamp == nil || metrics["not_applied"] != 1 || metrics["committed"] != 1 {
+					t.Fatalf("conflict: %d calls, %v %v", calls, metrics, err)
+				}
+			} else if calls != 1 || stamp != nil || !errors.Is(err, document.ErrUnknownCommit) || metrics["unknown"] != 1 {
+				t.Fatalf("ambiguous: %d calls, %v %v", calls, metrics, err)
+			}
+			got, e := svc.Get(t.Context(), op.Key)
+			if e != nil || got.GetFields()["status"].GetStringValue() != want || got.GetUpdateTime().AsTime().UnixMicro() != 101 {
+				t.Fatalf("last write: %v %v", got, e)
+			}
+		})
+	}
+}
+
+func TestMalformedInitializationAndDeleteMarker(t *testing.T) {
+	for _, index := range []bool{false, true} {
+		space := hitchtest.New()
+		fault := hookedSpace{Keyspace: space, apply: func(ctx context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
+			r, e := space.Apply(ctx, req)
+			if e != nil || len(r.GetApplied().GetRevision()) == 0 {
+				t.Fatal("expected a physical Put", e)
+			}
+			if index {
+				return &hitch.ApplyResponse{Result: &hitch.ApplyResponse_ConditionFailed{ConditionFailed: &hitch.ConditionFailed{CheckIndex: uint32(len(req.Checks))}}}, nil
+			}
+			r.GetApplied().Revision = nil
+			return r, nil
+		}}
+		if err := Initialize(t.Context(), fault, nil, nil); !errors.Is(err, document.ErrUnknownCommit) {
+			t.Fatalf("initialization: %v", err)
+		}
+		op := putOrder("a", "open", "")
+		projectionWrite(t, openFixture(t, space), op)
+		s := openFixture(t, fault)
+		if _, err := s.Apply(t.Context(), []document.Operation{{Kind: document.Delete, Key: op.Key}}); !errors.Is(err, document.ErrUnknownCommit) {
+			t.Fatalf("deletion marker: %v", err)
+		}
+	}
+}
+
+type commitMetrics map[string]int
+
+func (o commitMetrics) ObserveHitchCommit(_ time.Duration, outcome string) { o[outcome]++ }
+func (commitMetrics) ObserveHitchReady(string, bool)                       {}
+func (commitMetrics) ObserveQueryWork(int, int, int)                       {}

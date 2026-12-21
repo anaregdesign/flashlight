@@ -171,6 +171,23 @@ func retryChangeStream(err error) bool {
 		strings.HasSuffix(rpc.Message(), "; INTERNAL_ERROR; received from peer")
 }
 
+// A handler cannot look up a change whose key the Document API rejects.
+func validChangeName(name string, limit int) bool {
+	if len(name) == 0 || len(name) > limit {
+		return false
+	}
+	for i := range len(name) {
+		c := name[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case c == '.', c == '_', c == '~', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func decodeDelivery(msg *pb.WatchChangesResponse) (Delivery, error) {
 	d := Delivery{NextOffset: msg.NextOffset, OldestOffset: msg.OldestOffset, EndOffset: msg.EndOffset}
 	if msg.OffsetExpired {
@@ -186,7 +203,7 @@ func decodeDelivery(msg *pb.WatchChangesResponse) (Delivery, error) {
 	}
 	for i, wire := range msg.Changes {
 		key := fromProtoKey(wire.GetKey())
-		if key.Collection == "" || key.ID == "" || len(wire.GetEventId()) != 32 || wire.GetOffset() != d.NextOffset+uint64(i) {
+		if !validChangeName(string(key.Collection), 64) || !validChangeName(string(key.ID), 256) || len(wire.GetEventId()) != 32 || wire.GetOffset() != d.NextOffset+uint64(i) {
 			return Delivery{}, fmt.Errorf("invalid change at position %d", i)
 		}
 		updated, err := parseMicrosecondTime(wire.GetUpdateTime())

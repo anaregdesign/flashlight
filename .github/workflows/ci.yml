@@ -175,5 +175,25 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
 
+      - name: Check storage terminology
+        run: python3 check-contracts.py
+
       - name: Check storage proofs
         run: lake build
+
+      - name: Audit model coverage and axiom dependencies
+        run: |
+          lake env lean -DwarningAsError=true Verify.lean
+          sh check-negative.sh
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            pb/go.sum
+            sdk/go.sum
+
+      - name: Differential test against production Go paths
+        run: sh verify-differential.sh

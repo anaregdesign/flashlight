@@ -194,6 +194,29 @@ theorem malformed_not_actionable (checks : Nat) :
     decision true checks (.applied false) = unknown ∧
     decision false checks (.rejected checks) = unknown := by simp [decision]
 
+-- Foreground Apply, manifest creation and projection use the same
+-- physical request. A marker Put counts even for a logical Delete.
+def replyOutcome (puts : Bool) (checks : Nat) (r : Reply) (didCommit : Bool) : Outcome :=
+  match decision puts checks r with
+  | .success => .committed
+  | .retry => .notApplied
+  | _ => .unknown didCommit
+
+theorem reply_retry_iff (puts : Bool) (checks : Nat) (r : Reply) (didCommit : Bool) :
+    canRetryAfter (replyOutcome puts checks r didCommit) = true ↔
+      ∃ i < checks, r = .rejected i := by
+  rw [← (decision_exact puts checks r).2]
+  unfold replyOutcome
+  cases decision puts checks r <;> simp [canRetryAfter]
+
+theorem malformed_reply_stops (puts : Bool) (checks : Nat) (r : Reply) (didCommit : Bool)
+    (invalid : decision puts checks r = .unknown) :
+    replyOutcome puts checks r didCommit = .unknown didCommit ∧
+      canRetryAfter (replyOutcome puts checks r didCommit) = false := by
+  unfold replyOutcome
+  rw [invalid]
+  exact ⟨rfl, never_retry_unknown didCommit⟩
+
 -- Waiting for the other lanes can make an already expired sample look new.
 theorem stamp_at_receipt (receipt publish scrape ttl : Nat)
     (ordered : receipt ≤ publish) (stale : receipt + ttl < scrape) :

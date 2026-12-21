@@ -19,9 +19,23 @@ structure Config where
 def charge (c : Config) := 4 + c.batchKeys
 def capacity (c : Config) := min c.concurrency (c.workMiB / charge c)
 
-def Valid (c : Config) : Prop :=
+def CapacityValid (c : Config) : Prop :=
   1 ≤ c.concurrency ∧ c.concurrency ≤ 4 ∧ 1 ≤ c.batchKeys ∧ c.batchKeys ≤ 16 ∧
     charge c ≤ c.workMiB ∧ c.workMiB ≤ 80
+
+-- Startup checks the pacing bound as well as the hard resource bounds.
+def Valid (c : Config) : Prop := CapacityValid c ∧ c.interval ≤ 1000000000
+
+instance (c : Config) : Decidable (CapacityValid c) := by
+  unfold CapacityValid
+  infer_instance
+
+instance (c : Config) : Decidable (Valid c) := by
+  unfold Valid
+  infer_instance
+
+theorem interval_boundary :
+    Valid ⟨1,1,5,1000000000⟩ ∧ ¬Valid ⟨1,1,5,1000000001⟩ := by decide
 
 -- Separate gates each satisfy the cap but exceed the process budget.
 theorem independent_gates_overbook :
@@ -42,7 +56,7 @@ theorem recursive_hold_blocks_split :
     capacity c = 1 ∧ ¬ 1 < capacity c ∧ 0 < capacity c := by
   decide
 
-theorem capacity_bounds {c : Config} (valid : Valid c) :
+theorem capacity_bounds {c : Config} (valid : CapacityValid c) :
     1 ≤ capacity c ∧ capacity c ≤ 4 ∧ capacity c * charge c ≤ c.workMiB := by
   obtain ⟨pos, upper, _, _, fits, _⟩ := valid
   have cost : 0 < charge c := by unfold charge; omega
@@ -124,27 +138,6 @@ theorem retry_rechecks_time (s : State) (t : Nat) (conflict : Bool) (done : Nat)
     t + c.interval ≤ now :=
   starts_spaced ok rfl
 
-inductive Reachable (c : Config) : State → Prop
-  | empty : Reachable c ⟨0, none, 0⟩
-  | grant {s slow now keys} : Reachable c s → Admit c s slow now keys →
-      Reachable c (start s now)
-  | release {s conflict now} : Reachable c s → 0 < s.running →
-      Reachable c (finish s conflict now)
-
-theorem safe_trace {c : Config} {s : State} (valid : Valid c) (trace : Reachable c s) :
-    s.running ≤ capacity c ∧ s.running ≤ 4 ∧ s.running * charge c ≤ c.workMiB := by
-  obtain ⟨pos, bound, fits⟩ := capacity_bounds valid
-  have cap : s.running ≤ capacity c := by
-    induction trace with
-    | empty => exact Nat.zero_le _
-    | grant _ ok _ =>
-      have h := ok.2.2.1
-      unfold limit at h
-      simp only [start]
-      split at h <;> omega
-    | release _ _ ih => simp only [finish]; omega
-  exact ⟨cap, Nat.le_trans cap bound, Nat.le_trans (Nat.mul_le_mul_right _ cap) fits⟩
-
 /-!
 ## Refinement 2: reduce capacity using live signals
 
@@ -205,5 +198,59 @@ theorem reduced_progress {c : Config} {s : State} {now keys : Nat}
     (ready : Spaced s.last now (max c.interval 10000000)) :
     Admit c s true now keys := by
   exact ⟨size.1, size.2, by simp [idle, limit], ready⟩
+
+-- The gate derives its policy again for every admission, including retries.
+def Admitted (c : Config) (s : State) (now keys : Nat) (signal : Signal)
+    (wallMs budgetUs : Nat) : Prop :=
+  Admit c s (reduce s now signal wallMs budgetUs) now keys
+
+theorem limited_grant {c : Config} {s : State} {now keys wallMs budgetUs : Nat} {signal : Signal}
+    (grant : Admitted c s now keys signal wallMs budgetUs)
+    (limited : now < s.cooldown ∨ fast signal wallMs budgetUs = false) :
+    (start s now).running = 1 ∧ Spaced s.last now (max c.interval 10000000) := by
+  have slow : reduce s now signal wallMs budgetUs = true := by
+    rcases limited with h | h <;> simp [reduce, h]
+  unfold Admitted at grant
+  rw [slow] at grant
+  have idle := grant.2.2.1
+  simp [limit] at idle
+  exact ⟨by simp [start, idle], grant.2.2.2⟩
+
+inductive Reachable (c : Config) : State → Prop
+  | empty : Reachable c ⟨0, none, 0⟩
+  | grant {s now keys signal wallMs budgetUs} : Reachable c s →
+      Admitted c s now keys signal wallMs budgetUs →
+      Reachable c (start s now)
+  | release {s conflict now} : Reachable c s → 0 < s.running →
+      Reachable c (finish s conflict now)
+
+theorem safe_trace {c : Config} {s : State} (valid : Valid c) (trace : Reachable c s) :
+    s.running ≤ capacity c ∧ s.running ≤ 4 ∧ s.running * charge c ≤ c.workMiB := by
+  obtain ⟨pos, bound, fits⟩ := capacity_bounds valid.1
+  have cap : s.running ≤ capacity c := by
+    induction trace with
+    | empty => exact Nat.zero_le _
+    | grant _ ok _ =>
+      have h := ok.2.2.1
+      unfold limit at h
+      simp only [start]
+      split at h <;> omega
+    | release _ _ ih => simp only [finish]; omega
+  exact ⟨cap, Nat.le_trans cap bound, Nat.le_trans (Nat.mul_le_mul_right _ cap) fits⟩
+
+theorem conflict_retry_boundary :
+    let c : Config := ⟨4,16,80,0⟩
+    let idle : State := ⟨0,none,0⟩
+    let cool := finish (start idle 0) true 1
+    Reachable c cool ∧ ¬Admitted c cool 2 1 .disabled 0 0 ∧
+      Reachable c (start cool 10000000) := by
+  intro c idle cool
+  have first : Reachable c (start idle 0) :=
+    .grant (keys := 1) (signal := .disabled) (wallMs := 0) (budgetUs := 0) .empty
+      (by simp [Admitted, Admit, Spaced, limit, reduce, fast, capacity, charge, c, idle])
+  have cooled : Reachable c cool := .release first (by decide)
+  refine ⟨cooled, ?_, .grant (keys := 1) (signal := .disabled)
+    (wallMs := 0) (budgetUs := 0) cooled ?_⟩ <;>
+    simp [Admitted, Admit, Spaced, limit, reduce, fast, spacing, cool, finish, start, idle, c]
 
 end Flashlight.Projection.Governor

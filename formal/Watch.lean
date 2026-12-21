@@ -6,6 +6,34 @@ durable or the event repeats a key already reconciled in this same batch.
 Three rejected designs fail with one partition and one worker.
 -/
 
+-- Validate decoded document key components by UTF-8 byte, including
+-- every key in a multi-event delivery before invoking the first handler.
+def nameByte (b : UInt8) : Bool :=
+  (65 ≤ b && b ≤ 90) || (97 ≤ b && b ≤ 122) || (48 ≤ b && b ≤ 57) ||
+    b == 46 || b == 95 || b == 126 || b == 45
+
+def nameFits (name : String) (limit : Nat) : Bool :=
+  let bytes := name.toUTF8.data
+  0 < bytes.size && bytes.size ≤ limit && bytes.all nameByte
+
+def validKey (collection id : String) : Bool := nameFits collection 64 && nameFits id 256
+
+theorem valid_key_lengths {collection id : String} (ok : validKey collection id = true) :
+    0 < collection.toUTF8.size ∧ collection.toUTF8.size ≤ 64 ∧
+    0 < id.toUTF8.size ∧ id.toUTF8.size ≤ 256 := by
+  simp only [validKey, nameFits, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ⟨ok.1.1.1, ok.1.1.2, ok.2.1.1, ok.2.1.2⟩
+
+-- Hitch charges the sum of encoded event sizes, excluding the envelope.
+def validCredit (sizes : List Nat) (declared limit : Nat) : Bool :=
+  sizes.sum == declared && declared ≤ limit
+
+theorem credit_exact {sizes : List Nat} {declared limit : Nat}
+    (ok : validCredit sizes declared limit = true) :
+    sizes.sum = declared ∧ sizes.sum ≤ limit := by
+  simp [validCredit] at ok
+  exact ⟨ok.1, ok.1 ▸ ok.2⟩
+
 -- Committing a send or a partial handler result loses the unprocessed suffix.
 theorem send_is_not_progress :
     let processed := 1
@@ -60,6 +88,12 @@ inductive Step : State → State → Prop where
   -- Empty readiness and idle heartbeats, duplicate ACK, gap, failed send
   -- or failed processing can never move the durable Group frontier.
   | unchanged (s : State) : Step s s
+
+theorem checked_offer (s : State) (sizes : List Nat) (declared : Nat)
+    (free : s.count = 0) (positive : sizes.length > 0) (events : sizes.length ≤ 32)
+    (credit : validCredit sizes declared (128 * 1024) = true) :
+    Step s {s with count := sizes.length, bytes := sizes.sum} :=
+  .offer s _ _ free positive events (credit_exact credit).2
 
 theorem initial_safe (start : Nat) : Safe (initial start) := by
   simp [initial, Safe]

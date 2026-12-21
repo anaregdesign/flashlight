@@ -485,3 +485,40 @@ func TestWatchAcceptsFilteredProgressAndSurfacesExpiredAck(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchChecksWholeDeliveryBeforeHandling(t *testing.T) {
+	for _, tc := range []struct {
+		name, collection, id string
+		valid                bool
+	}{
+		{"limits", string(bytes.Repeat([]byte("A"), 64)), string(bytes.Repeat([]byte("b"), 256)), true},
+		{"punctuation", "._-~", "aZ09", true},
+		{"long collection", string(bytes.Repeat([]byte("c"), 65)), "a", false},
+		{"long ID", "c", string(bytes.Repeat([]byte("a"), 257)), false},
+		{"slash", "items", "a/b", false},
+		{"whitespace", "order ", "a", false},
+		{"unicode", "商品", "a", false},
+		{"empty ID", "items", "", false},
+		{"empty collection", "", "a", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := changePair()
+			d.Changes[1].Key = &pb.DocumentKey{Collection: tc.collection, Id: tc.id}
+			server := oneDelivery(d)
+			var ack atomic.Int32
+			server.ack = func(*pb.AckChangesRequest) (*pb.AckChangesResponse, error) {
+				ack.Add(1)
+				return &pb.AckChangesResponse{NextOffset: 2}, nil
+			}
+			calls := 0
+			err := changeClient(t, server).Watch(t.Context(), sdk.Subscription{Consumer: "worker"}, func(context.Context, sdk.Change) error { calls++; return nil })
+			if tc.valid {
+				if calls != 2 || ack.Load() != 1 || connect.CodeOf(err) != connect.CodeAborted {
+					t.Fatalf("callbacks=%d ACK=%d err=%v", calls, ack.Load(), err)
+				}
+			} else if err == nil || calls != 0 || ack.Load() != 0 {
+				t.Fatalf("invalid delivery reached handler: callbacks=%d ACK=%d err=%v", calls, ack.Load(), err)
+			}
+		})
+	}
+}
