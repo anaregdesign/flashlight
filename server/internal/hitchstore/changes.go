@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	hitch "github.com/anaregdesign/hitch/sdk"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -195,7 +196,20 @@ func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, exp
 	if d == nil || d.OutstandingBytes > credit || d.OldestOffset > d.EndOffset || d.NextOffset > d.EndOffset {
 		return out, invalid
 	}
-	if len(d.Events) == 0 && d.OutstandingBytes != 0 {
+	if len(d.Events) > events {
+		return out, invalid
+	}
+	// Hitch charges the encoded events, including unknown fields. Check
+	// the complete frame before decoding any payload or issuing an ACK.
+	remaining := int(d.OutstandingBytes)
+	for _, event := range d.Events {
+		size := proto.Size(event)
+		if size > remaining {
+			return out, invalid
+		}
+		remaining -= size
+	}
+	if remaining != 0 {
 		return out, invalid
 	}
 	out.Next, out.Oldest, out.End = d.NextOffset, d.OldestOffset, d.EndOffset
@@ -210,7 +224,7 @@ func (s *Store) decodeDelivery(sub document.Subscription, d *hitch.Delivery, exp
 	if projection && len(d.Events) > 0 {
 		first = d.Events[0].GetOffset()
 	}
-	if out.Next < out.Oldest || first < out.Next || first > out.End || len(d.Events) > events || uint64(len(d.Events)) > out.End-first || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || !projection && out.End != out.Next)) {
+	if out.Next < out.Oldest || first < out.Next || first > out.End || uint64(len(d.Events)) > out.End-first || (len(d.Events) > 0 && len(d.AckToken) != 32) || (len(d.Events) == 0 && (len(d.AckToken) != 0 || !projection && out.End != out.Next)) {
 		return document.Delivery{}, invalid
 	}
 	for i, event := range d.Events {

@@ -12,6 +12,8 @@ import (
 	"github.com/anaregdesign/flashlight/server/internal/document"
 	"github.com/anaregdesign/flashlight/server/internal/hitchstore/hitchtest"
 	hitch "github.com/anaregdesign/hitch/sdk"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 type feedSpace struct {
@@ -104,6 +106,13 @@ func (s *feedSpace) Ack(_ context.Context, sub hitch.Subscription, token []byte)
 	return s.page.NextOffset + uint64(len(s.page.Events)), nil
 }
 
+func setDeliveryCredit(d *hitch.Delivery) {
+	d.OutstandingBytes = 0
+	for _, e := range d.Events {
+		d.OutstandingBytes += uint32(proto.Size(e))
+	}
+}
+
 func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 	t.Helper()
 	space, _ := projectionFixture(t)
@@ -120,6 +129,7 @@ func feedFixture(t *testing.T) (*feedSpace, *Store, document.Subscription) {
 		{EventId: bytes.Repeat([]byte{1}, 32), Publication: pub},
 		{EventId: bytes.Repeat([]byte{2}, 32), Publication: pub, Offset: 1},
 	}}
+	setDeliveryCredit(f.page)
 	return f, s, document.Subscription{Group: document.ProjectionGroup, Consumer: "worker"}
 }
 
@@ -133,6 +143,7 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 		})
 		f.page.EndOffset++
 	}
+	setDeliveryCredit(f.page)
 	f.unknownAt = f.applied + 1
 	if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrUnknownCommit) ||
 		f.acks != 0 || len(f.last.Publications) != 0 || f.receives != 1 || f.closes != 1 {
@@ -153,9 +164,8 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 
 func TestRejectInvalidDeliveryWithoutAck(t *testing.T) {
 	for name, corrupt := range map[string]func(*hitch.Delivery){
-		"credit": func(d *hitch.Delivery) { d.OutstandingBytes = 128<<10 + 1 },
-		"cdc":    func(d *hitch.Delivery) { d.Events[1].Change = &hitch.Mutation{} },
-		"gap":    func(d *hitch.Delivery) { d.Events[1].Offset++ },
+		"cdc": func(d *hitch.Delivery) { d.Events[1].Change = &hitch.Mutation{} },
+		"gap": func(d *hitch.Delivery) { d.Events[1].Offset++ },
 		"unregistered": func(d *hitch.Delivery) {
 			d.Events[0].Publication.Key = storageKey(document.Key{Collection: "secrets", ID: "a"})
 		},
@@ -168,6 +178,7 @@ func TestRejectInvalidDeliveryWithoutAck(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, s, sub := feedFixture(t)
 			corrupt(f.page)
+			setDeliveryCredit(f.page)
 			err := s.WatchChanges(t.Context(), sub, false, func(document.Delivery) error {
 				t.Fatal("invalid page escaped validation")
 				return nil
@@ -296,4 +307,67 @@ func TestWorkerReconnectsAfterFencingWithoutAcknowledgingHeartbeats(t *testing.T
 		}
 		checkProjection(t, s, "open", 1)
 	})
+}
+
+// Fit two events to a known size using opaque fields, including each
+// field's tag and three-byte length in the charge.
+func sizeDelivery(t *testing.T, d *hitch.Delivery, total int) {
+	t.Helper()
+	for i, size := range []int{32768, total - 32768} {
+		e := d.Events[i]
+		tag := protowire.AppendTag(nil, 50000, protowire.BytesType)
+		raw := protowire.AppendBytes(tag, make([]byte, size-proto.Size(e)-len(tag)-3))
+		e.ProtoReflect().SetUnknown(raw)
+		if proto.Size(e) != size {
+			t.Fatalf("event size %d, want %d", proto.Size(e), size)
+		}
+	}
+	setDeliveryCredit(d)
+}
+
+func TestEncodedDeliveryCredit(t *testing.T) {
+	for _, projection := range []bool{false, true} {
+		limit := changeCredit
+		path := "watch"
+		if projection {
+			limit = projectionBytes
+			path = "worker"
+		}
+		t.Run(path, func(t *testing.T) {
+			for _, tc := range []struct {
+				name             string
+				actual, declared int
+			}{
+				{"exact", limit, limit}, {"underreported", limit + 1, 1}, {"missing", limit, 0}, {"overreported", limit - 1, limit}, {"over-budget", limit + 1, limit + 1},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					f, s, sub := feedFixture(t)
+					sizeDelivery(t, f.page, tc.actual)
+					f.page.OutstandingBytes = uint32(tc.declared)
+					before := f.applied
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					sent := 0
+					var err error
+					if projection {
+						f.onAck = cancel
+						err = s.RunProjection(ctx, sub)
+					} else {
+						stop := errors.New("sent")
+						err = s.WatchChanges(ctx, sub, false, func(document.Delivery) error { sent++; return stop })
+						if errors.Is(err, stop) {
+							err = nil
+						}
+					}
+					if tc.name == "exact" {
+						if err != nil || sent+f.acks != 1 {
+							t.Fatalf("exact credit: %v sends=%d ACKs=%d", err, sent, f.acks)
+						}
+					} else if err == nil || sent+f.acks != 0 || f.applied != before {
+						t.Fatalf("invalid credit: %v sends=%d ACKs=%d writes=%d", err, sent, f.acks, f.applied-before)
+					}
+				})
+			}
+		})
+	}
 }

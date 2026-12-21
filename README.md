@@ -58,7 +58,7 @@ Use `new Client({ baseUrl, ca, cert, key }).database("blog")` with an HTTPS URL 
 Install the [Go SDK](sdk) in your application module.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdk@v0.11.0
+go get github.com/anaregdesign/flashlight/sdk@v0.11.1
 ```
 
 Import `github.com/anaregdesign/flashlight/sdk` for document fields, [typed writes](docs/service-client-release.md#write-typed-values), [range queries](docs/service-client-release.md#query-and-apply-update-time-checks), transactions and change streams. The SDK exposes the generated types through Go type aliases, so applications can omit the Protobuf package import. See [release versions](#go-module-releases) and [mTLS client setup](docs/mutual-tls.md#go-sdk).
@@ -184,8 +184,8 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 | Component | Version | Used by |
 | --- | --- | --- |
-| Flashlight Go SDK | [`sdk/v0.11.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdk/v0.11.0) | Go applications |
-| Flashlight Server | [`server/v0.13.1`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.1) | `ghcr.io/anaregdesign/flashlight:v0.13.1` |
+| Flashlight Go SDK | [`sdk/v0.11.1`](https://github.com/anaregdesign/flashlight/releases/tag/sdk/v0.11.1) | Go applications |
+| Flashlight Server | [`server/v0.13.2`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.13.2) | `ghcr.io/anaregdesign/flashlight:v0.13.2` |
 | Flashlight Protobuf | [`pb/v0.10.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.10.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.15.0`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.0) beta | Flashlight Server |
 | Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
@@ -216,7 +216,7 @@ go build ./pb/... ./sdk/... ./server/...
 (cd formal && lake build)
 ```
 
-[CI](.github/workflows/ci.yml) verifies the Go modules and generated bindings, runs the live Hitch integration, and builds the [Lean model](docs/database-design.md#5-formal-model-and-verification) with the pinned [`lean-toolchain`](formal/lean-toolchain). Install that toolchain (for example via Elan) before running `lake build`.
+[CI](.github/workflows/ci.yml) verifies the Go modules and generated bindings, runs the live Hitch integration, and builds the [Lean model](docs/database-design.md#5-formal-model-and-verification) with the pinned [`lean-toolchain`](formal/lean-toolchain). Install that toolchain (for example via Elan) before running `lake build`. See the [storage contracts](docs/storage-contracts.md) for the Glossary, proof audit and differential tests.
 
 Run the [end-to-end benchmarks](benchmarks/README.md) with `HITCH_FIXTURE_MODE=direct` or `HITCH_FIXTURE_MODE=gateway` against a disposable Flashlight instance and three pinned Hitch Stores. Preserve the raw measurements and provenance when making performance claims.
 

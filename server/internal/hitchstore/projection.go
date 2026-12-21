@@ -136,26 +136,11 @@ func (s *Store) reconcileAttempt(ctx context.Context, keys []document.Key) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	result, err := s.space.Apply(ctx, req)
-	if err != nil {
-		return projectionError(err)
-	}
-	// A malformed reply is not evidence for either an ACK or a retry.
-	// Hitch assigns a shared revision exactly when the batch includes puts.
-	if failed := result.GetConditionFailed(); failed != nil {
-		if failed.CheckIndex >= uint32(len(req.Checks)) {
-			return document.ErrUnknownCommit
+	if err := submit(ctx, s.space, req); err != nil {
+		if err == errCheckFailed {
+			return document.ErrConflict
 		}
-		return document.ErrConflict
-	}
-	hasPut := slices.ContainsFunc(req.Mutations, func(m *hitch.Mutation) bool {
-		_, put := m.GetOperation().(*hitch.Mutation_PutValue)
-		return put
-	})
-	applied := result.GetApplied()
-	hasRevision := len(applied.GetRevision()) != 0
-	if applied == nil || hasRevision != hasPut {
-		return document.ErrUnknownCommit
+		return projectionError(err)
 	}
 	return arithmeticErr
 }

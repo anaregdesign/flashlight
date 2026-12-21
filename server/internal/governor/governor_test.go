@@ -197,3 +197,27 @@ func TestConflictDrainsWithoutRevoking(t *testing.T) {
 		}
 	})
 }
+
+func TestConflictRetryBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := gateForTest(t, DefaultConfig())
+		at := time.Now()
+		acquire(t, g)
+		time.Sleep(time.Nanosecond)
+		g.Release(true)
+		time.Sleep(time.Nanosecond)
+		done := make(chan struct{})
+		go func() { defer close(done); acquire(t, g); g.Release(false) }()
+		synctest.Wait()
+		s := g.Snapshot()
+		t.Logf("at %v, running=%d, queued=%d, limit=%d, interval=%v", time.Since(at), s.Running, s.Waiting, s.Limit, s.Interval)
+		if s.Running != 0 || s.Waiting != 1 || s.Limit != 1 || s.Interval != 10*time.Millisecond {
+			t.Fatal(s)
+		}
+		<-done
+		t.Logf("retry starts at %v", time.Since(at))
+		if time.Since(at) != 10*time.Millisecond {
+			t.Fatal("unexpected timing")
+		}
+	})
+}

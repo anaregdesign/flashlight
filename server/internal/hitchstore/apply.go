@@ -14,6 +14,32 @@ import (
 
 const applyAttempts = 3
 
+var errCheckFailed = errors.New("Hitch condition failed")
+
+// Submit once. Only a decision consistent with the physical request can
+// authorize success or retry. A live Delete also writes a Put marker.
+func submit(ctx context.Context, space Keyspace, req *hitch.ApplyRequest) error {
+	result, err := space.Apply(ctx, req)
+	if err != nil {
+		return err
+	}
+	if failed := result.GetConditionFailed(); failed != nil {
+		if failed.CheckIndex >= uint32(len(req.Checks)) {
+			return hitch.ErrUnknownCommit
+		}
+		return errCheckFailed
+	}
+	hasPut := slices.ContainsFunc(req.Mutations, func(m *hitch.Mutation) bool {
+		_, put := m.GetOperation().(*hitch.Mutation_PutValue)
+		return put
+	})
+	applied := result.GetApplied()
+	if applied == nil || (len(applied.Revision) > 0) != hasPut {
+		return hitch.ErrUnknownCommit
+	}
+	return nil
+}
+
 func checkedRecord(key []byte, record *hitch.Record) *hitch.Check {
 	if record == nil {
 		return &hitch.Check{Key: key, Condition: &hitch.Check_Existence{Existence: hitch.Existence_EXISTENCE_ABSENT}}
@@ -46,12 +72,12 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 			return nil, err
 		}
 		started := time.Now()
-		result, err := s.space.Apply(ctx, request)
+		err = submit(ctx, s.space, request)
 		outcome := "not_applied"
 		switch {
-		case errors.Is(err, hitch.ErrUnknownCommit), err == nil && result.GetApplied() == nil && result.GetConditionFailed() == nil:
+		case errors.Is(err, hitch.ErrUnknownCommit):
 			outcome = "unknown"
-		case err == nil && result.GetApplied() != nil:
+		case err == nil:
 			outcome = "committed"
 		}
 		if s.observer != nil {
@@ -62,7 +88,7 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 			return nil, errors.Join(document.ErrUnknownCommit, err)
 		case outcome == "committed":
 			return stamp, nil
-		case err == nil && result.GetConditionFailed() != nil, errors.Is(err, hitch.ErrTransactionConflict):
+		case err == errCheckFailed, errors.Is(err, hitch.ErrTransactionConflict):
 			// A mismatched observation or explicit transaction conflict is
 			// definitive. Read again and re-evaluate the caller's conditions.
 		default:
