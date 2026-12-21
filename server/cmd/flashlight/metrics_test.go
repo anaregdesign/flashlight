@@ -39,7 +39,7 @@ func testServerHandler(t *testing.T, space hitchstore.Keyspace) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := hosting.Open(t.Context(), config.WithDatabases(config.Standalone(settings, server), func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+	runtime, err := hosting.Open(t.Context(), config.WithNamespaces(config.Standalone(settings, server), func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 		return []hitchstore.Keyspace{space}, func() {}, nil
 	}))
 	if err != nil {
@@ -77,18 +77,18 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 		return res.Body.String()
 	}
 
-	body := `{"database":"test","batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{"fields":{"status":{"stringValue":"open"}}}},"currentDocument":{"exists":false}}]}`
+	body := `{"namespace":"test","batch":[{"key":{"collection":"private-collection","id":"private-id"},"put":{"body":{"fields":{"status":{"stringValue":"open"}}}},"currentDocument":{"exists":false}}]}`
 	request(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, body, http.StatusOK)
 	request(http.MethodPost, pbconnect.DocumentServiceApplyProcedure, body, http.StatusConflict)
-	request(http.MethodPost, pbconnect.DocumentServiceListProcedure, `{"database":"test","collection":"private-collection"}`, http.StatusOK)
-	request(http.MethodPost, pbconnect.DocumentServiceGetProcedure, `{"database":"test","key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
-	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"database":"test","keys":[
+	request(http.MethodPost, pbconnect.DocumentServiceListProcedure, `{"namespace":"test","collection":"private-collection"}`, http.StatusOK)
+	request(http.MethodPost, pbconnect.DocumentServiceGetProcedure, `{"namespace":"test","key":{"collection":"private-collection","id":"missing"}}`, http.StatusNotFound)
+	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"namespace":"test","keys":[
 		{"collection":"private-collection","id":"private-id"},
 		{"collection":"private-collection","id":"missing"},
 		{"collection":"private-collection","id":"missing"},
 		{"collection":"private-collection","id":"private-id"}
 	]}`, http.StatusOK)
-	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"database":"test","keys":[{"id":"private-id"}]}`, http.StatusBadRequest)
+	request(http.MethodPost, pbconnect.DocumentServiceBatchGetProcedure, `{"namespace":"test","keys":[{"id":"private-id"}]}`, http.StatusBadRequest)
 	request(http.MethodPost, pbconnect.DocumentServiceGetProcedure, `{broken`, http.StatusBadRequest)
 	request(http.MethodPost, "/"+pbconnect.DocumentServiceName+"/private-method", `{}`, http.StatusNotFound)
 
@@ -125,7 +125,7 @@ func TestMetricsExposeRPCAndHitchActivity(t *testing.T) {
 		}
 	}
 
-	request(http.MethodPost, pbconnect.DocumentServiceQueryProcedure, `{"database":"test","collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
+	request(http.MethodPost, pbconnect.DocumentServiceQueryProcedure, `{"namespace":"test","collection":"private-collection","index":"by_status","equalPrefix":[{"stringValue":"open"}]}`, http.StatusOK)
 	scrape := strings.Split(request(http.MethodGet, "/metrics", "", http.StatusOK), "\n")
 	for _, want := range []string{
 		"flashlight_query_documents_returned_sum 1",

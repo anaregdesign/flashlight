@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	sdk "github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/operations"
@@ -33,7 +34,7 @@ type ExternalGroup struct {
 
 // Config describes an explicit subscription and projection assignment policy.
 type Config struct {
-	Keyspace  string
+	Namespace string
 	Feed      *document.ChangeFeed
 	Principal string
 	Workers   []string
@@ -47,8 +48,8 @@ func ValidPrincipal(name string) bool { return principalID.MatchString(name) }
 
 // Validate rejects malformed assignments before any subscription is created.
 func (m Config) Validate() error {
-	if !hitch.ValidKeyspace(m.Keyspace) || m.Feed == nil {
-		return errors.New("a registered database and change feed are required")
+	if _, err := sdk.NamespaceKeyspace(m.Namespace); err != nil || m.Feed == nil {
+		return errors.New("a registered namespace and change feed are required")
 	}
 	if err := m.Feed.Validate(nil); err != nil {
 		return err
@@ -149,12 +150,16 @@ func (c *controller) inspect(ctx context.Context, topic *hitch.ClusterTopicParti
 // CREATE only. A rerun must never reset a position, demote a protected Group
 // or recreate an operator tombstone, even after a partially successful run.
 func (c *controller) create(ctx context.Context, g ExternalGroup) error {
+	key, err := sdk.NamespaceKeyspace(c.settings.Namespace)
+	if err != nil {
+		return err
+	}
 	policy := &hitch.ClusterSubscriptionPolicy{Principals: []string{g.Principal}, Protected: g.Retention == "protected", Kind: hitch.ClusterEventKind_EVENT_KIND_PUBLICATION}
 	if g.Collection != "" {
 		policy.KeyPrefix = hitchstore.CollectionPrefix(g.Collection)
 	}
 	for i := range c.settings.Feed.Partitions {
-		topic := &hitch.ClusterTopicPartition{Keyspace: c.settings.Keyspace, TopicId: c.settings.Feed.Topic, Partition: i}
+		topic := &hitch.ClusterTopicPartition{Keyspace: key, TopicId: c.settings.Feed.Topic, Partition: i}
 		s, err := c.inspect(ctx, topic, g.Group)
 		if err != nil {
 			return err
@@ -219,7 +224,11 @@ func (c *controller) assign(ctx context.Context, list roster) (result error) {
 	start := time.Now()
 	defer func() { c.metrics.Scan(start, result) }()
 	m := c.settings
-	plan := hitch.RebalancePlan{Keyspace: m.Keyspace, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
+	key, err := sdk.NamespaceKeyspace(m.Namespace)
+	if err != nil {
+		return err
+	}
+	plan := hitch.RebalancePlan{Keyspace: key, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
 	inspect := func(ctx context.Context, i uint32) (*hitch.ClusterInspectResponse, error) {
 		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
 		return c.admin.Inspect(ctx, topic, plan.Group)

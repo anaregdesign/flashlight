@@ -66,7 +66,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	appAPI := pbconnect.NewDocumentServiceClient(app, baseURL)
 	const body = `{"active":true}`
 	put := func(id string) *connect.Request[pb.ApplyRequest] {
-		return connect.NewRequest(&pb.ApplyRequest{Database: "test",
+		return connect.NewRequest(&pb.ApplyRequest{Namespace: "test",
 			Batch: []*pb.Operation{{
 				Key:             &pb.DocumentKey{Collection: "accounts", Id: id},
 				CurrentDocument: &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: false}},
@@ -75,12 +75,12 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 		})
 	}
 	get := func(id string) *connect.Request[pb.GetRequest] {
-		return connect.NewRequest(&pb.GetRequest{Database: "test", Key: &pb.DocumentKey{Collection: "accounts", Id: id}})
+		return connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: &pb.DocumentKey{Collection: "accounts", Id: id}})
 	}
 	if _, err := appAPI.Apply(t.Context(), put("authorized")); err != nil {
 		t.Fatalf("authorized Apply: %v", err)
 	}
-	page, err := appAPI.List(t.Context(), connect.NewRequest(&pb.ListRequest{Database: "test", Collection: "accounts"}))
+	page, err := appAPI.List(t.Context(), connect.NewRequest(&pb.ListRequest{Namespace: "test", Collection: "accounts"}))
 	if err != nil || len(page.Msg.GetDocuments()) != 1 {
 		t.Fatalf("authorized List: %v, %v", page, err)
 	}
@@ -245,7 +245,7 @@ func waitForTLSRevision(t *testing.T, applied func() bool) {
 	}
 }
 
-func TestMutualTLSRejectsInvalidSettingsBeforeOpeningDatabase(t *testing.T) {
+func TestMutualTLSRejectsInvalidSettingsBeforeOpeningNamespace(t *testing.T) {
 	serverCert, serverKey, _ := writeLoopbackCertificate(t)
 	ca := newTestClientCA(t, testDocumentClientURI)
 	caFile := writeClientCAFile(t, ca.pem)
@@ -298,7 +298,7 @@ func TestMutualTLSRejectsInvalidSettingsBeforeOpeningDatabase(t *testing.T) {
 			err := serve(t.Context(), testEnv(values), func(string, string) (net.Listener, error) {
 				t.Error("server attempted to listen with invalid mTLS settings")
 				return nil, errors.New("unexpected listen")
-			}, failOnDatabaseOpen(t))
+			}, failOnNamespaceOpen(t))
 			if err == nil || !strings.Contains(err.Error(), test.message) {
 				t.Fatalf("startup error = %v, want %q", err, test.message)
 			}

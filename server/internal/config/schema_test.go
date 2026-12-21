@@ -17,13 +17,13 @@ func lookup(values map[string]string) Lookup {
 	}
 }
 
-func databaseEnv() map[string]string {
+func namespaceEnv() map[string]string {
 	return map[string]string{
 		"FLASHLIGHT_TLS_CERT_FILE":            "/tls/server.pem",
 		"FLASHLIGHT_TLS_KEY_FILE":             "/tls/server.key",
 		"FLASHLIGHT_TLS_CLIENT_CA_FILE":       "/tls/ca.pem",
 		"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": `["spiffe://apps/app"]`,
-		"FLASHLIGHT_HITCH_KEYSPACE":           "flashlight", "FLASHLIGHT_DATABASES": `["flashlight"]`,
+		"FLASHLIGHT_NAMESPACE":                "flashlight", "FLASHLIGHT_NAMESPACES": `["flashlight"]`,
 		"FLASHLIGHT_HITCH_MODE":      "direct",
 		"FLASHLIGHT_HITCH_SEEDS":     "1=https://one:8443,2=https://two:8443,3=https://[::1]:8443",
 		"FLASHLIGHT_HITCH_CA_FILE":   "/hitch/ca.pem",
@@ -32,8 +32,8 @@ func databaseEnv() map[string]string {
 	}
 }
 
-func testDatabase(timeout time.Duration) Database {
-	return Database{
+func testNamespace(timeout time.Duration) Namespace {
+	return Namespace{
 		Mode: Direct, OperationTimeout: timeout,
 		CAFile: "/hitch/ca.pem", CertificateFile: "/hitch/client.pem", KeyFile: "/hitch/client.key",
 		Seeds: []hitch.SeedStore{{StoreID: 1, Origin: "https://one:8443"}, {StoreID: 2, Origin: "https://two:8443"},
@@ -42,12 +42,12 @@ func testDatabase(timeout time.Duration) Database {
 }
 
 func TestLoadServerDefaults(t *testing.T) {
-	got, err := LoadServer(lookup(databaseEnv()))
+	got, err := LoadServer(lookup(namespaceEnv()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Server{
-		Databases: []string{"flashlight"}, Database: testDatabase(10 * time.Second),
+		Namespaces: []string{"flashlight"}, Namespace: testNamespace(10 * time.Second),
 		HTTP: httpserver.Config{
 			TLSCertFile: "/tls/server.pem", TLSKeyFile: "/tls/server.key",
 			ClientCAFile: "/tls/ca.pem", DocumentClientURIs: []string{"spiffe://apps/app"},
@@ -63,7 +63,7 @@ func TestLoadServerDefaults(t *testing.T) {
 }
 
 func TestLoadServerOverrides(t *testing.T) {
-	values := databaseEnv()
+	values := namespaceEnv()
 	for name, value := range map[string]string{
 		"FLASHLIGHT_LISTEN_ADDR":              "[::1]:9876",
 		"FLASHLIGHT_TLS_CERT_FILE":            "/tls/cert.pem",
@@ -89,7 +89,7 @@ func TestLoadServerOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Server{
-		Databases: []string{"flashlight"}, Database: testDatabase(8 * time.Second),
+		Namespaces: []string{"flashlight"}, Namespace: testNamespace(8 * time.Second),
 		HTTP: httpserver.Config{
 			Address: "[::1]:9876", TLSCertFile: "/tls/cert.pem", TLSKeyFile: "/tls/key.pem", ClientCAFile: "/tls/ca.pem",
 			DocumentClientURIs: []string{"spiffe://apps/api,primary", "spiffe://apps/worker"}, MetricsClientURIs: []string{},
@@ -105,7 +105,7 @@ func TestLoadServerOverrides(t *testing.T) {
 }
 
 func TestLoadInitializer(t *testing.T) {
-	values := databaseEnv()
+	values := namespaceEnv()
 	values["FLASHLIGHT_INDEXES"] = `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]`
 	_, got, _, err := LoadInitializer(lookup(values))
 	if err != nil || len(got) != 1 || got[0].Name != "by_status" {
@@ -118,18 +118,18 @@ func TestLoadInitializer(t *testing.T) {
 }
 
 func TestLoadServerRejectsInvalidSettings(t *testing.T) {
-	for name := range databaseEnv() {
-		if name == "FLASHLIGHT_HITCH_KEYSPACE" {
+	for name := range namespaceEnv() {
+		if name == "FLASHLIGHT_NAMESPACE" {
 			continue
 		}
-		values := databaseEnv()
+		values := namespaceEnv()
 		delete(values, name)
 		if _, err := LoadServer(lookup(values)); err == nil || !strings.Contains(err.Error(), name+" is required") {
 			t.Fatalf("missing %s: %v", name, err)
 		}
 	}
 	for _, tc := range []struct{ name, input string }{
-		{"FLASHLIGHT_DATABASES", " "}, {"FLASHLIGHT_DATABASES", "[]"}, {"FLASHLIGHT_DATABASES", `["a","a"]`}, {"FLASHLIGHT_DATABASES", `["a"," "]`},
+		{"FLASHLIGHT_NAMESPACES", " "}, {"FLASHLIGHT_NAMESPACES", "[]"}, {"FLASHLIGHT_NAMESPACES", `["a","a"]`}, {"FLASHLIGHT_NAMESPACES", `["a"," "]`},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,2=https://two:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=http://one:8443,2=https://two:8443,3=https://three:8443"},
 		{"FLASHLIGHT_HITCH_SEEDS", "1=https://one:8443,1=https://two:8443,3=https://three:8443"},
@@ -148,7 +148,7 @@ func TestLoadServerRejectsInvalidSettings(t *testing.T) {
 		{"FLASHLIGHT_HTTP_MAX_HEADER_BYTES", "2147483648"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			values := databaseEnv()
+			values := namespaceEnv()
 			values[tc.name] = tc.input
 			_, err := LoadServer(lookup(values))
 			if err == nil || !strings.HasPrefix(err.Error(), tc.name+": ") || strings.Contains(err.Error(), "secret") {
@@ -189,20 +189,20 @@ func TestLoadProbe(t *testing.T) {
 }
 
 func TestGatewayCommandSettings(t *testing.T) {
-	env := databaseEnv()
+	env := namespaceEnv()
 	delete(env, hitchSeeds.name)
 	env[hitchMode.name] = "gateway"
 	env[hitchEndpoint.name] = "https://gateway:8443"
 	env[workerConsumer.name] = "one"
 	env[workerPartition.name] = "0"
-	check := func(command string, db Database, err error) {
+	check := func(command string, db Namespace, err error) {
 		t.Helper()
 		if err != nil || db.Mode != Gateway || db.Endpoint != env[hitchEndpoint.name] || len(db.Seeds) != 0 {
 			t.Fatalf("%s: %+v, %v", command, db, err)
 		}
 	}
 	server, err := LoadServer(lookup(env))
-	check("server", server.Database, err)
+	check("server", server.Namespace, err)
 	init, _, _, err := LoadInitializer(lookup(env))
 	check("init", init, err)
 	worker, _, err := LoadWorker(lookup(env))
@@ -220,7 +220,7 @@ func TestGatewayCommandSettings(t *testing.T) {
 	env[operatorCert.name] = "ops.pem"
 	env[operatorKey.name] = "ops.key"
 	admin, err := LoadManagement(lookup(env))
-	check("manage", admin.Database, err)
+	check("manage", admin.Namespace, err)
 	env[hitchCert.name] = "client.pem"
 	env[hitchKey.name] = "client.key"
 	if _, err := LoadManagement(lookup(env)); err == nil {
@@ -229,7 +229,7 @@ func TestGatewayCommandSettings(t *testing.T) {
 	if _, err := LoadServer(lookup(env)); err == nil {
 		t.Fatal("accepted operator credentials on the data server")
 	}
-	if admin.Database.CertificateFile != "ops.pem" || admin.Database.KeyFile != "ops.key" {
+	if admin.Namespace.CertificateFile != "ops.pem" || admin.Namespace.KeyFile != "ops.key" {
 		t.Fatal("wrong admin credentials")
 	}
 }
@@ -241,7 +241,7 @@ func TestHitchConnectionRejectsAmbiguity(t *testing.T) {
 			t.Fatalf("want rejection naming %s without secrets, got %v", setting, err)
 		}
 	}
-	env := databaseEnv()
+	env := namespaceEnv()
 	env[hitchMode.name] = "auto"
 	check(env, hitchMode.name)
 	env[hitchMode.name] = "direct"

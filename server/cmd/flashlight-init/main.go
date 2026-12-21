@@ -17,11 +17,11 @@ func main() {
 }
 
 func run(ctx context.Context, lookup config.Lookup) error {
-	database, indexes, feed, err := config.LoadInitializer(lookup)
+	namespace, indexes, feed, err := config.LoadInitializer(lookup)
 	if err != nil {
 		return err
 	}
-	client, space, err := command.OpenHitch(database)
+	client, space, err := command.OpenHitch(namespace)
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,7 @@ type Space struct {
 
 func New() *Space { return &Space{records: make(map[string]*hitch.Record)} }
 
-func (*Space) Name() string { return "test" }
+func (*Space) Name() string { return "flashlight.test" }
 
 func (s *Space) Attempts() int {
 	s.mu.Lock()

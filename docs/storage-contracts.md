@@ -1,7 +1,7 @@
 # Storage contracts
 
 These rules apply to Hitch replies, change delivery and projection admission.
-The [database design](database-design.md), [change feed](changes.md) and
+The [namespace design](database-design.md), [change feed](changes.md) and
 [governor](governor.md) share this Glossary. Code spans preserve exact identifiers.
 The last column lists ambiguous or obsolete wording to avoid in these rules.
 

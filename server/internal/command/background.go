@@ -34,7 +34,7 @@ func Background(run func(context.Context, *operations.Metrics) error) {
 
 // OpenProjectionStore opens an existing manifest for projection or repair.
 // The startup context can expire independently of the returned resources.
-func OpenProjectionStore(ctx context.Context, db config.Database, settings governor.Config, m *operations.Metrics) (*hitch.Keyspace, *hitchstore.Store, func(), error) {
+func OpenProjectionStore(ctx context.Context, db config.Namespace, settings governor.Config, m *operations.Metrics) (*hitch.Keyspace, *hitchstore.Store, func(), error) {
 	client, space, err := OpenHitch(db)
 	if err != nil {
 		return nil, nil, nil, err

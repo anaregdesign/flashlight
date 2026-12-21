@@ -1,7 +1,7 @@
 export { Code, ConnectError } from "@connectrpc/connect";
 export { Client, isCommitOutcomeUnknown } from "./client.js";
 export type {
-  BatchGetResult, CallOptions, ClientOptions, Database, Delivery, Document, Page,
+  BatchGetResult, CallOptions, ClientOptions, Namespace, Delivery, Document, Page,
   PageOptions, Query, ReadOptions, Subscription, WriteOptions,
 } from "./client.js";
 export type { Key, Operation, Precondition, Timestamp } from "./operations.js";

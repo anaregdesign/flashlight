@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
+	"github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -18,12 +19,12 @@ import (
 type Registry map[string]*document.Service
 
 func (r Registry) resolve(name string) (*document.Service, error) {
-	if name == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("database required"))
+	if _, err := sdk.NamespaceKeyspace(name); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid namespace"))
 	}
 	svc, ok := r[name]
 	if !ok {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("database not registered"))
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("namespace not registered"))
 	}
 	return svc, nil
 }
@@ -55,7 +56,7 @@ func newDocumentGzipWriter() connect.Compressor {
 }
 
 func (h *handler) Get(ctx context.Context, req *connect.Request[pb.GetRequest]) (*connect.Response[pb.GetResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -71,7 +72,7 @@ func (h *handler) Get(ctx context.Context, req *connect.Request[pb.GetRequest]) 
 }
 
 func (h *handler) List(ctx context.Context, req *connect.Request[pb.ListRequest]) (*connect.Response[pb.ListResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -93,7 +94,7 @@ func (h *handler) List(ctx context.Context, req *connect.Request[pb.ListRequest]
 }
 
 func (h *handler) Apply(ctx context.Context, req *connect.Request[pb.ApplyRequest]) (*connect.Response[pb.ApplyResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
@@ -245,6 +246,6 @@ func rpcError(err error) *connect.Error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded)
 	default:
-		return connect.NewError(connect.CodeInternal, errors.New("internal database error"))
+		return connect.NewError(connect.CodeInternal, errors.New("internal namespace error"))
 	}
 }

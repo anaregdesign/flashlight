@@ -61,7 +61,7 @@ func (s *feedSpace) AckCompleted(ctx context.Context, h hitch.Subscription, toke
 }
 func (s *feedSpace) subscribe(ctx context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (deliveryStream, error) {
 	s.ctx, s.sent = ctx, false
-	if sub.TopicID != "changes" || !(size == 32 && budget == 128<<10 && sub.MaxInFlight == 0 || size == 64 && budget == 256<<10 && sub.MaxInFlight == 4) {
+	if sub.TopicID != "changes" || !(size == 32 && budget == 128<<10 && sub.MaxInFlight == 0 || size == 64 && budget == 256<<10 && sub.MaxInFlight == 1) {
 		return nil, errors.New("unexpected subscription")
 	}
 	if s.opens != s.closes {
@@ -145,7 +145,7 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 	}
 	setDeliveryCredit(f.page)
 	f.unknownAt = f.applied + 1
-	if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrUnknownCommit) ||
+	if err := s.runProjection(t.Context(), sub); !errors.Is(err, document.ErrUnknownCommit) ||
 		f.acks != 0 || len(f.last.Publications) != 0 || f.receives != 1 || f.closes != 1 {
 		t.Fatalf("unknown projection must stop without ACK or publication: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestProjectionLostReplyAndRedelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f.onAck = cancel
-	if err := peer.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.applied != before+1 || f.closes != 2 {
+	if err := peer.runProjection(ctx, sub); err != nil || f.acks != 1 || f.applied != before+1 || f.closes != 2 {
 		t.Fatalf("redelivery: %v, acks=%d, applies=%d", err, f.acks, f.applied-before)
 	}
 	checkProjection(t, peer, "open", 3)
@@ -207,8 +207,8 @@ func TestProjectionStopsOnDeniedFeed(t *testing.T) {
 				}
 				return f.page, f.readErr
 			}
-			err := s.RunProjection(t.Context(), sub)
-			if err != document.ErrChangeFeedNotReady || f.acks != wantAcks || f.opens != 1 || f.closes != 1 {
+			err := s.runProjection(t.Context(), sub)
+			if !errors.Is(err, document.ErrChangeFeedNotReady) || f.acks != wantAcks || f.opens != 1 || f.closes != 1 {
 				t.Fatalf("worker: %v, ACKs=%d opens=%d closes=%d", err, f.acks, f.opens, f.closes)
 			}
 		})
@@ -239,7 +239,7 @@ func TestProjectionStopsOnExpiredOffset(t *testing.T) {
 	if err != nil || !d.Expired || d.Next != 3 || d.Oldest != 4 || d.End != 5 || f.origin || f.receives != 1 || f.closes != 1 {
 		t.Fatalf("expired cursor: %v %v", d, err)
 	}
-	if s.RunProjection(t.Context(), sub) == nil || f.acks != 0 {
+	if s.runProjection(t.Context(), sub) == nil || f.acks != 0 {
 		t.Fatal("must stop without advancing the cursor")
 	}
 }
@@ -302,7 +302,7 @@ func TestWorkerReconnectsAfterFencingWithoutAcknowledgingHeartbeats(t *testing.T
 				return nil, nil
 			}
 		}
-		if err := s.RunProjection(ctx, sub); err != nil || f.acks != 1 || f.closes != 2 {
+		if err := s.runProjection(ctx, sub); err != nil || f.acks != 1 || f.closes != 2 {
 			t.Fatalf("worker: %v, ACKs=%d closes=%d", err, f.acks, f.closes)
 		}
 		checkProjection(t, s, "open", 1)
@@ -351,7 +351,7 @@ func TestEncodedDeliveryCredit(t *testing.T) {
 					var err error
 					if projection {
 						f.onAck = cancel
-						err = s.RunProjection(ctx, sub)
+						err = s.runProjection(ctx, sub)
 					} else {
 						stop := errors.New("sent")
 						err = s.WatchChanges(ctx, sub, false, func(document.Delivery) error { sent++; return stop })

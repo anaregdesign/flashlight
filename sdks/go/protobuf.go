@@ -26,7 +26,7 @@ type (
 	Value_TimestampValue       = pb.Value_TimestampValue
 )
 
-// Scalar is an index component for [Query] and [Database.Count]. Set Value
+// Scalar is an index component for [Query] and [Namespace.Count]. Set Value
 // to a Scalar_* variant matching the declared index field type.
 type (
 	Scalar = pb.Scalar

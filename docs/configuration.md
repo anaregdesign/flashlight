@@ -1,16 +1,14 @@
 # Configuration
 
-`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the database. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
+`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the namespace. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
 
-## Upgrade to v0.16.0
+## Namespace setup
 
-1. Issue each client a certificate with exactly one URI SAN. For each listener, mount its server certificate chain, matching private key and client CA bundle. Configure the existing URI allowlists for the roles you need. See the [local mTLS example](mutual-tls.md#local-development).
-2. Move clients, probes and scrapers to HTTPS with TLS 1.3 and a client key pair. Configure server CA and endpoint verification. The [Go SDK](mutual-tls.md#go-sdk) accepts a configured HTTP client.
-3. Update each Server and any enabled [background listener](#background-metrics). Plain HTTP and server-only TLS are no longer available, including on loopback. Disable background listeners until the scraper and credentials are ready. Confirm readiness with an authorized probe and check the metrics scrape separately.
-
-## Upgrade to v0.15.0
-
-Rename `FLASHLIGHT_DATABASE` to `FLASHLIGHT_HITCH_KEYSPACE` for single-database commands and `FLASHLIGHT_BACKGROUND_METRICS_ADDR` to `FLASHLIGHT_METRICS_LISTEN_ADDR` for background metrics. The Server still reads the plural `FLASHLIGHT_DATABASES`. No aliases are accepted. Preserve the Keyspace names, update all affected commands and remove the old settings. Use canonical decimal ports for Hitch origins, such as `443`. Set the Server listener port to a number from 1 to 65535. Service names, port zero and whitespace are invalid. If rolling back, restore the corresponding configuration with the previous image.
+Use `FLASHLIGHT_NAMESPACES='["flint"]'` for the Server, hosting and projection.
+Use `FLASHLIGHT_NAMESPACE=flint` to initialize, manage or rebuild one target.
+The [resolver](namespace.md) derives `flashlight.flint`. Configure that exact
+Keyspace in Hitch. Require mTLS even on loopback. See the
+[local mTLS example](mutual-tls.md#local-development).
 
 ## Environment variables
 
@@ -22,8 +20,8 @@ The [environment contract](environment.md) defines presence, default and route s
 
 | Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `FLASHLIGHT_DATABASES` | Distinct initialized databases served by this endpoint | Server, hosting | required | nonempty JSON array of Keyspace names | — | `["blog","sns"]` | false |
-| `FLASHLIGHT_HITCH_KEYSPACE` | Dedicated Hitch Keyspace for one database | init, project, manage, rebuild | required | canonical Keyspace name | — | `blog` | false |
+| `FLASHLIGHT_NAMESPACES` | Distinct initialized Namespace names | Server, hosting, project | required | nonempty JSON array of logical Namespace names | — | `["blog","sns"]` | false |
+| `FLASHLIGHT_NAMESPACE` | Logical Namespace for a single target | init, manage, rebuild | required | ASCII [a-z][a-z0-9-]*, 1 to 53 bytes | — | `blog` | false |
 | `FLASHLIGHT_HITCH_MODE` | Hitch connection mode | Server, hosting, init, project, manage, rebuild | required | direct or gateway | — | `direct` | false |
 | `FLASHLIGHT_HITCH_SEEDS` | Three distinct Hitch Catalog voter IDs and origins | Server, hosting, init, project, manage, rebuild | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |
 | `FLASHLIGHT_HITCH_ENDPOINT` | Hitch Gateway origin | Server, hosting, init, project, manage, rebuild | required in Gateway, forbidden in Direct | HTTPS origin | — | `https://gateway:8443` | false |
@@ -79,7 +77,7 @@ The [environment contract](environment.md) defines presence, default and route s
 
 `flashlight-init`, `flashlight`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` use the same Hitch Go SDK over mTLS. [Choose the route and grant access](hitch.md) before launching each command. Direct mode must reach all advertised Store origins. Gateway mode must reach only the Gateway. Supplying both destinations or mixing data and operator credential settings in one process is an error. Unset unused settings, including empty variables.
 
-Reserve one Hitch Keyspace per database. Grant the selected principal access. All authorized Document clients share access to all registered databases. Initialize each one before adding it to the Server's registry. Restart all replicas to change membership.
+Reserve one Hitch Keyspace per namespace. Grant the selected principal access. All authorized Document clients share access to all registered namespaces. Initialize each one before adding it to the Server's registry. Restart all replicas to change membership.
 
 Use a data certificate with URI SAN `hitch://coordinator/<name>` for Direct or `hitch://client/<name>` for Gateway. Origins exclude credentials, paths, queries and fragments. Seed IDs are distinct positive decimal integers. Do not add whitespace between entries. Once a subscription opens it remains active while its context and connection are healthy.
 
@@ -99,7 +97,7 @@ Set the static partition below the manifest partition count. For managed assignm
 
 Each worker stream admits up to four times the batch key limit within four ranges and 256 KiB. A rebuild scans at most eight records per page. Each attempt reserves at least 4 MiB plus 1 MiB per allowed batch key, including partial batches. Allow additional memory for decoded objects, scans and transport buffers.
 
-A configured Server publishes a private p95 sample every five seconds for nonempty windows. Each window uses up to the latest 1,024 completed Apply handlers across local databases, including errors.
+A configured Server publishes a private p95 sample every five seconds for nonempty windows. Each window uses up to the latest 1,024 completed Apply handlers across local namespaces, including errors.
 
 For feedback from a single Server, mount a dedicated directory writable by that Server and readable by the workers under the same UID. Set `FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE=/run/flashlight/apply.json` on that Server. With the [Hitch connection](#hitch-connection) and managed worker identity already configured, this example admits at most two concurrent attempts and spaces their starts by at least 5 ms.
 

@@ -39,15 +39,12 @@ a local budget rejection halve a multi-document plan **before**
 dispatch along document boundaries. Read each resulting batch afresh.
 Fail if a single document cannot fit.
 Keep all effects of one document together. Never divide a client's atomic
-Apply. For a rejected guard or definite conflict, retry only the failed
-batch with fresh observations while the subscription remains open.
-Allow three immediate attempts per round. On sustained contention release
-the shared slot between rounds. Double the delay from 1 ms after each
-rejection and stop scheduling retries when the next delay would exhaust
-the one-second budget measured from batch admission. This budget limits
-retry scheduling, not the duration of a running RPC. No timer collects events. An ambiguous commit stops processing
-without a new Apply or ACK for that attempt. All already started work
-must finish before reporting the outcome, even if a sibling failed first.
+Apply. Each reconciliation batch can make three immediate guarded
+attempts. After a retryable failure the Step releases its charges and
+reschedules with jitter in the upper half of a one-second window.
+Double the window to a maximum of ten seconds and reset after a successful
+ACK. A new attempt always reopens from durable progress. An ambiguous
+Apply terminates the pool without an ACK or a new attempt.
 
 Different batches may observe different cuts, commit in any order and
 share counter keys. A conflict can force retries, especially for a small
@@ -62,49 +59,35 @@ The notification carries no historical body to reinstall.
 The unit of progress is one (Keyspace, Topic, partition, Group). Inspect
 the live policy and pin the subscription to its incarnation and generation.
 The projection Group must be protected, unfiltered and free of quarantine
-or automatic dead-letter advancement. Open one stream per assigned
-partition with one reader. Each worker process shares a [configurable admission gate](governor.md)
-across all partitions. The table lists hard maxima. A smaller batch limit
-reduces event credit to four times that limit.
+or automatic dead-letter advancement. The [Camp worker pool](https://github.com/anaregdesign/camp/tree/v0.1.0/workerpool)
+rotates opportunities among Namespaces and partitions. A worker process
+shares one [governor](governor.md) and one Hitch client. A registration
+holds metadata only. The standalone pool defaults to eight workers, four
+streams, four controls, 1,024 queue entries, 65,536 registrations and
+256 MiB of reservations. Hosted tasks use the host's common limits.
 
-| Bound | Scope |
-| --- | --- |
-| 4 ranges, 64 events, 256 KiB of encoded events | Whole outstanding subscription window per partition |
-| 4 queued frames | Receive channel per stream, including possible redeliveries |
-| 16 distinct projected keys | Initial batch before any local subdivision |
-| 4 transaction slots | Concurrent attempts across all partitions in one process |
+1. A Step reserves one stream, one control and the governor estimate
+   of `(4 + batch keys) MiB` plus 256 KiB. Inspect ownership. A managed
+   non-owner yields. The receive timeout is 500 ms. An idle read holds
+   no worker slot. Another target can run after each Step. The scheduler
+   revisits idle targets after 100 ms. Neither deadline scans documents.
+2. Receive at most one nonempty range, bounded by 256 KiB and four times
+   the configured batch size, at most 64 events. A heartbeat grants no
+   work. Reject gaps, invalid credit and malformed events. Close the stream.
+3. Borrow one worker through `WithWorker` without dropping the existing
+   charges. Reconcile each distinct projected key in serial batches
+   of at most 16. Recheck ownership. Call `AckCompleted` only after
+   successful completion of the entire contiguous range. Require the
+   returned cursor to equal its exclusive end. A cancelled or failed
+   Step leaves incomplete work for redelivery. Each Step uses a 30 s
+   deadline. Cancellation joins work before releasing resources.
+4. SDK reconnects may replay unfinished work. The next Step uses Hitch's
+   durable cursor. Late guarded updates from a former owner may still
+   execute, but cannot authenticate a stale ACK.
 
-The event credit counts encoded notifications. Primary bodies, shadow
-images, generated covering entries, transport buffers and goroutines
-require additional memory. Received duplicates can occupy channel space
-while an ACK is in flight. The credit bounds unique outstanding
-work at Hitch. Measure process RSS independently. The manifest and controller
-bound partition count to 256.
-
-1. Collect the delivered prefix already available when processing starts.
-   Never wait to fill a batch. A readiness frame or heartbeat supplies
-   no work. The first outstanding range begins at the durable cursor,
-   allowing for an ACK confirmed after the frame was generated. Later
-   ranges begin at the previous exclusive end. Discard already confirmed
-   redeliveries. An in-wave duplicate token must denote the same interval.
-   Reject a gap, overlap, invalid credit or malformed event.
-2. Select each key with asynchronous indexes once across this prefix.
-   Other enrolled collections have no projection effect. Divide selected
-   keys into disjoint batches and process them concurrently under the
-   shared bound. Collect every outcome before deciding on the ACK.
-3. After confirmed success submit the distinct tokens in range order to
-   `AckCompleted`. Require the returned cursor to equal the exclusive
-   end of the prefix. An uncertain ACK may already have committed. Retry
-   only the identical vector within the assignment or reopen from durable
-   progress. No local cursor is a recovery authority.
-4. Reconnects may replay incomplete ranges with the same tokens. The
-   oldest outstanding deadline remains effective. Expiry or reassignment
-   invalidates the window and allows a different grouping of the
-   unacknowledged suffix. Late guarded updates from a former owner can
-   still execute. They satisfy the same projection invariant and cannot
-   authenticate a stale ACK. A mismatched assignment requires fresh
-   inspection. Keep the same cluster incarnation on every reopen. See
-   [background failure handling and telemetry](projection-operations.md).
+The pool bounds reservations. Measure RSS separately for transport
+buffers, allocator overhead, registration metadata and other activity.
+The model's general four-range ceiling includes this single-range policy.
 
 ## Assignment and retention
 

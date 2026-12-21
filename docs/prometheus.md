@@ -13,7 +13,7 @@ user may request, on which data, and supplies a trusted caller identity to the
 using its service credentials for a user. Each product continues to enforce
 its existing identity checks, resource grants, data isolation and operator
 boundaries. Keep management credentials separate. There is no shared role
-database or policy language. Server and metrics access retain the existing
+namespace or policy language. Server and metrics access retain the existing
 product authentication requirements.
 
 ## Glossary and metric names

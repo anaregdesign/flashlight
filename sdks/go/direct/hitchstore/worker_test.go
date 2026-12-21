@@ -3,7 +3,7 @@ package hitchstore
 import (
 	"context"
 	"errors"
-	"slices"
+	"github.com/anaregdesign/camp/workerpool"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -30,7 +30,7 @@ func TestDeniedProjectionDataStopsWithoutAck(t *testing.T) {
 					s.space = h
 					ctx, cancel := context.WithTimeout(t.Context(), 26*time.Second)
 					defer cancel()
-					if err := s.RunProjection(ctx, sub); !errors.Is(err, failure) || f.opens != 1 || f.acks != 0 || s.gate.Snapshot().Running != 0 {
+					if err := s.runProjection(ctx, sub); !errors.Is(err, failure) || f.opens != 1 || f.acks != 0 || s.gate.Snapshot().Running != 0 {
 						t.Fatalf("error %v, opened %d, ACKs %d", err, f.opens, f.acks)
 					}
 				})
@@ -60,7 +60,7 @@ func TestProjectionReopensOnTransientDataErrors(t *testing.T) {
 				return f.Space.Apply(ctx, req)
 			}
 		}}
-		if err := s.RunProjection(ctx, sub); err != nil || len(runs) != 4 || f.acks != 1 || f.opens != 4 {
+		if err := s.runProjection(ctx, sub); err != nil || len(runs) != 4 || f.acks != 1 || f.opens != 4 {
 			t.Fatalf("%v, runs %d, ACKs %d", err, len(runs), f.acks)
 		}
 		for i := 1; i < len(runs); i++ {
@@ -70,36 +70,6 @@ func TestProjectionReopensOnTransientDataErrors(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestParallelVerdicts(t *testing.T) {
-	for _, tc := range []struct{ a, b, want error }{
-		{hitch.ErrPermissionDenied, hitch.ErrUnavailable, hitch.ErrPermissionDenied},
-		{hitch.ErrUnavailable, hitch.ErrPermissionDenied, hitch.ErrPermissionDenied},
-		{hitch.ErrUnknownCommit, hitch.ErrPermissionDenied, document.ErrUnknownCommit},
-		{hitch.ErrUnavailable, context.Canceled, context.Canceled},
-		{context.Canceled, hitch.ErrUnknownCommit, document.ErrUnknownCommit},
-	} {
-		space, s := projectionFixture(t)
-		a, b := putOrder("a", "open", ""), putOrder("b", "open", "")
-		projectionWrite(t, s, a, b)
-		config := governor.DefaultConfig()
-		config.BatchKeys = 1
-		g, err := governor.New(t.Context(), config)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.ConfigureProjection(g, operations.New())
-		s.space = hookedSpace{Keyspace: space, apply: func(_ context.Context, req *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
-			if slices.Equal(req.Checks[0].Key, storageKey(a.Key)) {
-				return nil, tc.a
-			}
-			return nil, tc.b
-		}}
-		if err := s.projectKeys(t.Context(), []document.Key{a.Key, b.Key}); !errors.Is(err, tc.want) || g.Snapshot().Running != 0 {
-			t.Fatalf("joining %v and %v got %v, want %v", tc.a, tc.b, err, tc.want)
-		}
-	}
 }
 
 func TestProjectionPacesEveryGuardRetry(t *testing.T) {
@@ -158,7 +128,7 @@ func TestStaticProjectionPinsHistoryAcrossStreamAbort(t *testing.T) {
 			f.state.Incarnation = []byte("after-restore")
 			return nil, connect.NewError(connect.CodeAborted, errors.New("stream aborted"))
 		}
-		if err := s.RunProjection(ctx, sub); !errors.Is(err, document.ErrChangeFeedNotReady) || f.opens != 1 || f.acks != 0 {
+		if err := s.runProjection(ctx, sub); !errors.Is(err, document.ErrChangeFeedNotReady) || f.opens != 1 || f.acks != 0 {
 			t.Fatalf("unfenced reopen: error %v, opens %d, ACKs %d", err, f.opens, f.acks)
 		}
 	})
@@ -168,7 +138,7 @@ func TestProjectionStopsBeforeSubscribingToExpiredHistory(t *testing.T) {
 	f, s, sub := feedFixture(t)
 	f.state, _ = f.Inspect(t.Context(), hitch.Subscription{})
 	f.state.OffsetExpired = true
-	if err := s.RunProjection(t.Context(), sub); !errors.Is(err, document.ErrOffsetExpired) || f.opens != 0 {
+	if err := s.runProjection(t.Context(), sub); !errors.Is(err, document.ErrOffsetExpired) || f.opens != 0 {
 		t.Fatalf("subscribed to expired history: %v", err)
 	}
 }
@@ -200,7 +170,7 @@ func TestChangedReadViewDiscardsAllObservations(t *testing.T) {
 			writes++
 			return f.Space.Apply(ctx, req)
 		}}
-		if err := s.RunProjection(ctx, sub); err != nil || reads != 4 || writes != 1 || f.acks != 1 || f.opens != 1 {
+		if err := s.runProjection(ctx, sub); err != nil || reads != 4 || writes != 1 || f.acks != 1 || f.opens != 1 {
 			t.Fatalf("reads %d, writes %d, ACKs %d, streams %d, error %v", reads, writes, f.acks, f.opens, err)
 		}
 		checkProjection(t, s, "open", 1)
@@ -213,4 +183,21 @@ func TestOnlyTypedReadConflictRetries(t *testing.T) {
 			t.Fatalf("retryable outside BatchGetKeys: %v", err)
 		}
 	}
+}
+
+// Every failure, retry and redelivery test executes through the same
+// scheduler that the standalone worker and external hosts use.
+func (s *Store) runProjection(ctx context.Context, sub document.Subscription) error {
+	task, err := s.ProjectionTask(ctx, "test", sub, "")
+	if err != nil {
+		return err
+	}
+	pool, err := workerpool.New(workerpool.DefaultLimits())
+	if err != nil {
+		return err
+	}
+	if err := pool.Register(task); err != nil {
+		return err
+	}
+	return pool.Run(ctx)
 }

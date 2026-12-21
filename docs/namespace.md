@@ -1,9 +1,7 @@
 # Flashlight Namespace
 
-[Issue #145](https://github.com/anaregdesign/flashlight/issues/145) tracks
-this target contract. The implementation at
-[`cba955d`](https://github.com/anaregdesign/flashlight/tree/cba955d68be9975fc8834e18fd24fe4e3e984ec9)
-still uses Database. This breaking release starts with empty storage.
+[Issue #145](https://github.com/anaregdesign/flashlight/issues/145) defines
+the fresh-storage contract for the Flashlight SDKs and Server.
 
 The caller selects `flint`. Flashlight resolves `flashlight.flint`. The
 public path is **Namespace → Collection → Document**. The same Namespace
@@ -20,8 +18,8 @@ The NS references below identify those requirements.
 
 | ID | Term | Meaning | FL-NS |
 | --- | --- | --- | --- |
-| FN01 | Database | Current public selector equal to a registered Hitch Keyspace name. | 01, 02 |
-| FN02 | Namespace | Logical name grouping Collections, secondary indexes and change progress. Replaces Database at the same level. | 01–05 |
+| FN01 | Product | Fixed Flashlight service identifier `flashlight`. | 01, 02 |
+| FN02 | Namespace | Logical name grouping Collections, secondary indexes and change progress. | 01–05 |
 | FN03 | Binding | The pair of the fixed product `flashlight` and one Namespace. | 01–05 |
 | FN04 | Keyspace | Dedicated Hitch storage destination of one Binding. | 01, 02, 03, 05 |
 | FN05 | Registry | Validated set of Bindings fixed at startup. | 01, 02 |
@@ -31,7 +29,7 @@ The NS references below identify those requirements.
 ## Requirements
 
 **FL-NS-01** Resolve one Hitch Keyspace per Binding (NS-01, NS-02, NS-04).
-Replace the Database selector with one Namespace.
+Require one explicit logical name on every request.
 Build a nonempty Registry in Flashlight. Require a full ASCII match of
 `^[a-z][a-z0-9-]*$` for each Namespace. Concatenate the literal
 `flashlight.` and the unchanged name. The prefix takes 11 bytes, leaving
@@ -59,9 +57,7 @@ for serving, initialization, projection, management and rebuild. Resolve
 one Binding per operation through the Registry. Reject omitted, malformed
 or unregistered names before touching the target data or advancing progress.
 
-Delete the Database API and settings, raw Keyspace overrides,
-compatibility-only adapters, aliases, fallback codecs, dual reads and
-dual writes. Generate and test only the new contract. Never infer a default.
+Forbid raw Keyspace overrides, alternate selectors and inferred defaults.
 
 Keep existing mTLS, Document, metrics, probe and change Group grants.
 All Document callers can use all registered Namespaces. A Group selects
@@ -79,8 +75,7 @@ moving progress. A replica change alone preserves valid continuations.
 Keep [external watches](changes.md) separate from the reserved projection Group.
 
 **FL-NS-04** Share projection capacity (NS-12 to NS-14).
-Today [one projection handle](hosting.md#hosting-a-projection-worker)
-runs until shutdown. Expose bounded Steps using the same product logic
+[Projection handles](hosting.md#hosting-a-projection-worker) expose bounded Steps using the same product logic
 standalone and hosted. Keep `flashlight` independently runnable for RPCs.
 The separate `flashlight-project` process owns one SharedWorkerPool.
 Under Carabiner, borrow the host's pool. An RPC-only process creates none.

@@ -1,32 +1,32 @@
 # Flashlight SDK for Node.js and Bun
 
-Use `flashlight-sdk` to connect to the [Flashlight document database](https://github.com/anaregdesign/flashlight) from a server application. The package ships ES modules and TypeScript declarations. It uses binary Protobuf over ConnectRPC with verified mutual TLS.
+Use `flashlight-sdk` to connect to the [Flashlight document store](https://github.com/anaregdesign/flashlight) from a server application. The package ships ES modules and TypeScript declarations. It uses binary Protobuf over ConnectRPC with verified mutual TLS.
 
 | Package | Flashlight Server | Runtimes |
 | --- | --- | --- |
-| `flashlight-sdk@0.1.1` | `v0.13.3` | Node.js 22+ or Bun 1.3.14 |
+| `flashlight-sdk@0.2.0` | `v0.19.0` | Node.js 22+ or Bun 1.3.14 |
 
 Flashlight can introduce breaking changes in every `v0.*.*` release, including patch releases. Pin the version paired with your Server.
 
 ## Install
 
 ```sh
-npm install --save-exact flashlight-sdk@0.1.1
+npm install --save-exact flashlight-sdk@0.2.0
 # or
-bun add --exact flashlight-sdk@0.1.1
+bun add --exact flashlight-sdk@0.2.0
 ```
 
 To install directly from a Flashlight checkout, run `npm ci && npm pack` in `sdks/node/`. The generated bindings are committed. From your application directory, use the path to the tarball.
 
 ```sh
-npm install /path/to/flashlight/sdks/node/flashlight-sdk-0.1.1.tgz
+npm install /path/to/flashlight/sdks/node/flashlight-sdk-0.2.0.tgz
 # or
-bun add /path/to/flashlight/sdks/node/flashlight-sdk-0.1.1.tgz
+bun add /path/to/flashlight/sdks/node/flashlight-sdk-0.2.0.tgz
 ```
 
 ## Create, patch and read a document
 
-Start with a registered database named `blog` and a [Document client certificate](https://github.com/anaregdesign/flashlight/blob/main/docs/mutual-tls.md). Set the HTTPS URL to a host named in the Server certificate. Supply PEM strings or bytes. Keep private keys outside your source tree.
+Start with a registered namespace named `blog` and a [Document client certificate](https://github.com/anaregdesign/flashlight/blob/main/docs/mutual-tls.md). Set the HTTPS URL to a host named in the Server certificate. Supply PEM strings or bytes. Keep private keys outside your source tree.
 
 ```js
 import { readFileSync } from "node:fs";
@@ -38,7 +38,7 @@ const client = new Client({
   cert: readFileSync("/certs/client.crt"),
   key: readFileSync("/certs/client.key"),
 });
-const db = client.database("blog");
+const db = client.namespace("blog");
 const key = { collection: "users", id: "001" };
 const updateTime = await db.put(key, '{"name":"Aki","visits":9007199254740993}', {
   condition: { exists: false },
@@ -50,7 +50,7 @@ const visits = doc.fields.visits.kind;
 if (visits.case === "integerValue") console.log(doc.key.id, visits.value); // 001 9007199254740993n
 ```
 
-Each database handle shares the client's transport. The Server authorizes the client certificate for all registered databases. The example requires a fresh key. A repeated create returns `Code.AlreadyExists`.
+Each namespace handle shares the client's transport. The Server authorizes the client certificate for all registered namespaces. The example requires a fresh key. A repeated create returns `Code.AlreadyExists`.
 
 Omit `mask` to read all fields or pass `mask: []` for just the key and timestamps. Use `profile.country` for nested fields and `` metadata.`display.name` `` for a literal dot in a field name. The stored `id` field is independent of `doc.key.id`.
 

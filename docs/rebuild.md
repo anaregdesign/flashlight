@@ -4,7 +4,7 @@
 repair sweep to [asynchronous projections](projection-engine.md). Keep source
 writes and projection workers stopped throughout a repair, including pauses
 between attempts. Use the same Keyspace, manifest and cluster for the entire
-sweep. Run at most one rebuild on that database. A rebuild needs internally
+sweep. Run at most one rebuild on that namespace. A rebuild needs internally
 consistent shadows, covers and counts and retained deletion markers.
 
 A pass orders the asynchronously indexed collections by name, then scans
@@ -33,7 +33,7 @@ acknowledges a change delivery or moves a Group cursor.
 
 ### What identifies a repair
 
-The same database name and manifest can occur on both sides of a restore.
+The same namespace name and manifest can occur on both sides of a restore.
 Even within one cluster incarnation a primary can change behind the
 checkpoint when writes resume. Compare the exact Keyspace, manifest digest,
 Hitch cluster incarnation and a fresh operator-supplied run ID on every
@@ -54,7 +54,7 @@ the current attempt without advancing the durable checkpoint.
 
 ## Run and resume
 
-Set the [Hitch connection and database](configuration.md) settings. Start
+Set the [Hitch connection and namespace](configuration.md) settings. Start
 `flashlight-rebuild` with neither a run ID nor a checkpoint path for a
 one-shot sweep. For resumable work, choose a new run ID and an unused path
 in an existing private directory on persistent storage.
@@ -65,7 +65,7 @@ export FLASHLIGHT_REBUILD_CHECKPOINT_FILE=/var/lib/flashlight/repair-7826
 flashlight-rebuild
 ```
 
-On interruption, keep the database quiescent. Inspect any unknown commit
+On interruption, keep the namespace quiescent. Inspect any unknown commit
 first. With the same environment and file, explicitly resume using
 
 ```sh
@@ -93,7 +93,7 @@ previous or newly published progress is safe for the same repair.
 
 Progress counts confirmed nonempty pages and primary records across all
 attempts, including deletion markers, without estimating a total. An empty
-database can complete at zero pages. Check representative covers and counts
+namespace can complete at zero pages. Check representative covers and counts
 before resuming writes. For expired subscriptions and external effects use
 [the gap recovery procedure](changes.md#recover-after-a-gap).
 

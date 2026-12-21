@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/camp/workerpool"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdks/go"
@@ -30,7 +31,7 @@ func TestExternalHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.Keyspaces(), []string{"flashlight", "secondary"}) {
+	if !slices.Equal(cfg.Keyspaces(), []string{"flashlight.flashlight", "flashlight.secondary"}) {
 		t.Fatal(cfg.Keyspaces())
 	}
 	roots := x509.NewCertPool()
@@ -91,12 +92,12 @@ func TestExternalHost(t *testing.T) {
 	rt, url := open()
 	const name = "flashlight"
 	key := sdk.Key{Collection: "notes", ID: "hosted"}
-	db := sdk.NewClient(app, url).Database(name)
+	db := sdk.NewClient(app, url).Namespace(name)
 	if _, err := db.Put(ctx, key, `{"status":"hosted"}`, sdk.Exists(false)); err != nil {
 		t.Fatal(err)
 	}
 	for _, endpoint := range []string{url, os.Getenv("FIXTURE_PEER")} {
-		product := sdk.NewClient(app, endpoint).Database(name)
+		product := sdk.NewClient(app, endpoint).Namespace(name)
 		if got, err := product.Get(ctx, key); err != nil || got.Fields["status"].GetStringValue() != "hosted" {
 			t.Fatal("Get", got, err)
 		}
@@ -113,7 +114,7 @@ func TestExternalHost(t *testing.T) {
 		if page, err := product.Query(ctx, sdk.Query{Collection: "tickets", Index: "by_status", EqualPrefix: tuple, AllowEventual: true}); err != nil || len(page.Documents) != 1 {
 			t.Fatal("Query", page, err)
 		}
-		if _, err := sdk.NewClient(monitor, endpoint).Database(name).Put(ctx, key, `{"status":"forbidden"}`, nil); connect.CodeOf(err) != connect.CodePermissionDenied {
+		if _, err := sdk.NewClient(monitor, endpoint).Namespace(name).Put(ctx, key, `{"status":"forbidden"}`, nil); connect.CodeOf(err) != connect.CodePermissionDenied {
 			t.Fatal("metrics grant allowed Apply", err)
 		}
 		if _, err := product.Get(ctx, sdk.Key{Collection: "notes", ID: "absent"}); connect.CodeOf(err) != connect.CodeNotFound {
@@ -129,7 +130,7 @@ func TestExternalHost(t *testing.T) {
 	receive := func(url string) *pb.WatchChangesResponse {
 		api := pbconnect.NewDocumentServiceClient(app, url)
 		watch := func() (*connect.ServerStreamForClient[pb.WatchChangesResponse], error) {
-			return api.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Database: name, Consumer: "ticket-audit"}))
+			return api.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Namespace: name, Consumer: "ticket-audit"}))
 		}
 		stream, err := watch()
 		if err != nil {
@@ -163,7 +164,39 @@ func TestExternalHost(t *testing.T) {
 		t.Fatalf("watch: %v", stream.Err())
 		return nil
 	}
+	other := sdk.NewClient(app, url).Namespace("secondary")
+	if _, err := other.Put(ctx, key, `{"status":"other"}`, sdk.Exists(false)); err != nil {
+		t.Fatal(err)
+	}
 	first := receive(url)
+	// A real outstanding range at offset zero in the other Namespace must
+	// survive an ACK carrying the primary Namespace's token.
+	api := pbconnect.NewDocumentServiceClient(app, os.Getenv("FIXTURE_PEER"))
+	otherPage := func() *pb.WatchChangesResponse {
+		stream, err := api.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Namespace: "secondary", Consumer: "ticket-audit"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		for stream.Receive() {
+			if len(stream.Msg().Changes) > 0 {
+				return stream.Msg()
+			}
+		}
+		t.Fatal("secondary stream", stream.Err())
+		return nil
+	}
+	before := otherPage()
+	if _, err := api.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "secondary", Consumer: "ticket-audit", AckToken: first.AckToken})); err == nil {
+		t.Fatal("cross-Namespace ACK accepted")
+	}
+	after := otherPage()
+	if before.NextOffset != after.NextOffset || !bytes.Equal(before.Changes[0].EventId, after.Changes[0].EventId) {
+		t.Fatal("secondary progress moved")
+	}
+	if _, err := api.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "secondary", Consumer: "ticket-audit", AckToken: after.AckToken})); err != nil {
+		t.Fatal("secondary ACK", err)
+	}
 	rt.Drain()
 	if rt.Ready(ctx) {
 		t.Fatal("ready during drain")
@@ -179,21 +212,26 @@ func TestExternalHost(t *testing.T) {
 	if first.NextOffset != again.NextOffset || !bytes.Equal(first.Changes[0].EventId, again.Changes[0].EventId) {
 		t.Fatal("lost unacknowledged change")
 	}
-	ack, err := pbconnect.NewDocumentServiceClient(app, url).AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: name, Consumer: "ticket-audit", AckToken: again.AckToken}))
+	ack, err := pbconnect.NewDocumentServiceClient(app, url).AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: name, Consumer: "ticket-audit", AckToken: again.AckToken}))
 	if err != nil || ack.Msg.NextOffset != again.NextOffset+1 {
 		t.Fatal("ACK during watch saturation", ack, err)
 	}
 	t.Run("projection", func(t *testing.T) {
-		testProjection(t, ctx, sdk.NewClient(app, url).Database(name))
+		testProjection(t, ctx, sdk.NewClient(app, url).Namespace(name))
 	})
 }
 
 // The standalone worker has stopped. Only this independently opened projection
 // can advance the async index. Write during both gaps and resume on the same
 // assignment. The count must converge to one despite possible redelivery.
-func testProjection(t *testing.T, ctx context.Context, db *sdk.Database) {
-	cfg, err := hosting.LoadProjection(os.LookupEnv)
-	if err != nil || !slices.Equal(cfg.Keyspaces(), []string{"flashlight"}) {
+func testProjection(t *testing.T, ctx context.Context, db *sdk.Namespace) {
+	cfg, err := hosting.LoadProjection(func(key string) (string, bool) {
+		if key == "FLASHLIGHT_NAMESPACES" {
+			return `["flashlight"]`, true
+		}
+		return os.LookupEnv(key)
+	})
+	if err != nil || !slices.Equal(cfg.Keyspaces(), []string{"flashlight.flashlight"}) {
 		t.Fatal(cfg.Keyspaces(), err)
 	}
 	for i, status := range []string{"pending-first", "pending-next"} {
@@ -215,7 +253,18 @@ func testProjection(t *testing.T, ctx context.Context, db *sdk.Database) {
 		run, stop := context.WithCancel(ctx)
 		t.Cleanup(stop)
 		finished := make(chan error, 1)
-		go func() { finished <- p.RunWorkers(run) }()
+		if i == 0 {
+			pool, err := workerpool.New(workerpool.DefaultLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.RegisterWorkers(pool); err != nil {
+				t.Fatal(err)
+			}
+			go func() { finished <- pool.Run(run) }()
+		} else {
+			go func() { finished <- p.RunWorkers(run) }()
+		}
 		for {
 			n, err := db.Count(ctx, "tickets", "by_status", tuple)
 			if err != nil || n > 1 {

@@ -55,7 +55,7 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 
 	got, err := client.Put(t.Context(), key, `{"active":true}`, sdk.Exists(false))
 	if err != nil || !got.Equal(updated) {
@@ -75,7 +75,7 @@ func TestSingleOperationMethodsUseApply(t *testing.T) {
 	for i, op := range want {
 		select {
 		case request := <-requests:
-			if !proto.Equal(request, &pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{op}}) {
+			if !proto.Equal(request, &pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{op}}) {
 				t.Errorf("request %d = %v, want one operation %v", i, request, op)
 			}
 		default:
@@ -112,7 +112,7 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 			Change:          &pb.Operation_Put{Put: &pb.Put{Body: receiptBody}},
 		},
 	}
-	wantRequest := &pb.ApplyRequest{Database: "test", Batch: operations}
+	wantRequest := &pb.ApplyRequest{Namespace: "test", Batch: operations}
 	wantResponse := &pb.ApplyResponse{UpdateTime: timestamppb.New(testTime(2))}
 	path, handler := pbconnect.NewDocumentServiceHandler(applyServer{
 		apply: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
@@ -126,7 +126,7 @@ func TestApplySendsUpdateTimeCheckWithMutations(t *testing.T) {
 	mux.Handle(path, handler)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 
 	put, err := sdk.PutOperation(sdk.Key{Collection: "tokens", ID: "new"}, `{"active":true}`, sdk.Exists(false))
 	if err != nil {
@@ -175,7 +175,7 @@ func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
 			return nil, err
 		}
 		return nil, io.ErrUnexpectedEOF
-	})}, server.URL).Database("test")
+	})}, server.URL).Namespace("test")
 	put, err := sdk.PutOperation(key, `{"active":true}`, sdk.Exists(false))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestApplyDoesNotReplayAfterResponseLoss(t *testing.T) {
 	if got := attempts.Load(); got != 1 {
 		t.Fatalf("server received %d Apply requests, want one", got)
 	}
-	client = sdk.NewClient(server.Client(), server.URL).Database("test")
+	client = sdk.NewClient(server.Client(), server.URL).Namespace("test")
 	doc, err := client.Get(t.Context(), key)
 	if err != nil || doc.Key != key || !proto.Equal(&pb.MapValue{Fields: doc.Fields}, body) || !doc.UpdateTime.Equal(updated) || !doc.CreateTime.Equal(testTime(0)) {
 		t.Fatalf("Get after reconnect = %v, %v", doc, err)
@@ -239,7 +239,7 @@ func TestSDKChecksWritesAndReturnedUpdateTime(t *testing.T) {
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL).Namespace("test")
 
 	if _, err := client.Apply(t.Context(), sdk.TypedPutOperation(key, nil, nil)); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("typed Put with a missing body returned %v, want invalid argument", err)
@@ -284,7 +284,7 @@ func TestApplyValidatesUpdateTimePresence(t *testing.T) {
 			})
 			server := httptest.NewServer(handler)
 			t.Cleanup(server.Close)
-			client := sdk.NewClient(server.Client(), server.URL, connect.WithProtoJSON()).Database("test")
+			client := sdk.NewClient(server.Client(), server.URL, connect.WithProtoJSON()).Namespace("test")
 			updated, err := client.Apply(t.Context(), test.operations...)
 			if updated != nil || (err != nil) != test.wantError {
 				t.Fatalf("Apply = %v, %v, want no update time and error=%t", updated, err, test.wantError)
@@ -300,7 +300,7 @@ func TestJSONWritesRejectInvalidObjectsBeforeRPC(t *testing.T) {
 	client := sdk.NewClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		requests.Add(1)
 		return nil, errors.New("unexpected RPC for an invalid JSON object")
-	})}, "http://example.invalid").Database("test")
+	})}, "http://example.invalid").Namespace("test")
 
 	for _, body := range []string{
 		"", "{", "[]", "null", "{} {}", `{"active":true,"active":false}`,
@@ -336,10 +336,10 @@ func wireUpdatedAt(at time.Time) *pb.Precondition {
 	return &pb.Precondition{ConditionType: &pb.Precondition_UpdateTime{UpdateTime: timestamppb.New(at)}}
 }
 
-func TestDatabaseHandlesShareTransport(t *testing.T) {
+func TestNamespaceHandlesShareTransport(t *testing.T) {
 	_, handler := pbconnect.NewDocumentServiceHandler(applyServer{apply: func(req *pb.ApplyRequest) (*pb.ApplyResponse, error) {
-		if req.Database != req.Batch[0].Key.Id {
-			t.Errorf("wrong database: %v", req)
+		if req.Namespace != req.Batch[0].Key.Id {
+			t.Errorf("wrong namespace: %v", req)
 		}
 		return &pb.ApplyResponse{UpdateTime: timestamppb.New(testTime(1))}, nil
 	}})
@@ -348,8 +348,8 @@ func TestDatabaseHandlesShareTransport(t *testing.T) {
 		handler.ServeHTTP(recorder, req)
 		return recorder.Result(), nil
 	})}, "http://flashlight.test")
-	blog, sns := client.Database("blog"), client.Database("sns")
-	for name, db := range map[sdk.ID]*sdk.Database{"blog": blog, "sns": sns} {
+	blog, sns := client.Namespace("blog"), client.Namespace("sns")
+	for name, db := range map[sdk.ID]*sdk.Namespace{"blog": blog, "sns": sns} {
 		if _, err := db.Put(t.Context(), sdk.Key{Collection: "users", ID: name}, "{}", nil); err != nil {
 			t.Fatal(err)
 		}

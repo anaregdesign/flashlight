@@ -67,7 +67,7 @@ GOFLAGS= GOWORK="$work/go.work" CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C "$
     -o "$fixture_dir/measure" ./integration
 go version -m "$fixture_dir/measure" >&2
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
-fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
+fixture_start_stores --env 'HITCH_STORE_MESSAGING=[{"keyspace":"flashlight.flashlight","id":"changes","partitions":1,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"]},"retention_bytes":1048576,"retain_until_ack":true}]'
 fixture_flashlight --rm --name "$fixture_name-client" --cpus 4 --entrypoint /measure \
     --mount "type=bind,source=$fixture_dir/measure,target=/measure,readonly" \
     --env FLASHLIGHT_PROJECTION_BENCHMARK=disposable "$fixture_hitch_image" \

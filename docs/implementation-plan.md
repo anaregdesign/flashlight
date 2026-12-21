@@ -1,6 +1,6 @@
 # Implementation and verification
 
-Flashlight owns the public document API, immutable index catalog, and construction of guarded mutations. Hitch owns the ordered replicated Keyspace and transaction execution. The [database specification](database-design.md) defines the implemented contract. The previous embedded database plan is [historical](https://github.com/anaregdesign/flashlight/blob/d1a33cab2274818f10c3373005e9687fa648fb77/docs/implementation-plan.md), not a maintenance runbook for Hitch deployments.
+Flashlight owns the public document API, immutable index catalog, and construction of guarded mutations. Hitch owns the ordered replicated Keyspace and transaction execution. The [namespace specification](database-design.md) defines the implemented contract. The previous embedded namespace plan is [historical](https://github.com/anaregdesign/flashlight/blob/d1a33cab2274818f10c3373005e9687fa648fb77/docs/implementation-plan.md), not a maintenance runbook for Hitch deployments.
 
 | Area | Verification |
 | --- | --- |

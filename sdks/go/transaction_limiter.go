@@ -9,21 +9,21 @@ import (
 // TransactionLimiter bounds concurrent transactions in a caller-selected group.
 // Multiple goroutines can use the same limiter for a group of contended keys.
 type TransactionLimiter struct {
-	client *Database
+	client *Namespace
 	slots  chan struct{}
 }
 
-// NewTransactionLimiter creates a limiter for one Database and one caller-selected
+// NewTransactionLimiter creates a limiter for one Namespace and one caller-selected
 // group. Create separate limiters for unrelated groups so they can run independently.
 // A limiter only coordinates calls made through that instance in this process.
-func NewTransactionLimiter(client *Database, maxConcurrent int) (*TransactionLimiter, error) {
+func NewTransactionLimiter(client *Namespace, maxConcurrent int) (*TransactionLimiter, error) {
 	if client == nil || maxConcurrent < 1 {
 		return nil, invalidTransaction(errors.New("transaction limiter requires a client and a positive concurrency limit"))
 	}
 	return &TransactionLimiter{client: client, slots: make(chan struct{}, maxConcurrent)}, nil
 }
 
-// RunTransaction waits for a slot under ctx before executing Database.RunTransaction.
+// RunTransaction waits for a slot under ctx before executing Namespace.RunTransaction.
 // The slot covers the entire transaction, including retries. The callback must
 // keep the supplied context and must not wait for another transaction through
 // this limiter.

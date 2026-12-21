@@ -252,7 +252,7 @@ func TestProjectionMalformedDecisionStopsWithoutRetryOrAck(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 				f.onAck = cancel
-				err := s.RunProjection(ctx, sub)
+				err := s.runProjection(ctx, sub)
 				if !errors.Is(err, document.ErrUnknownCommit) || attempts != 1 || f.acks != 0 || f.opens != 1 {
 					t.Fatalf("error %v, attempts %d, ACKs %d, streams %d", err, attempts, f.acks, f.opens)
 				}

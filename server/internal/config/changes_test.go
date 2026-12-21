@@ -10,7 +10,7 @@ import (
 
 func TestLoadInitializerChangeFeed(t *testing.T) {
 	const name = "FLASHLIGHT_CHANGES"
-	env := databaseEnv()
+	env := namespaceEnv()
 	const valid = `{"topic":"orders","partitions":256,"collections":["orders"]}`
 	env[name] = valid
 	_, _, feed, err := LoadInitializer(lookup(env))
@@ -37,7 +37,7 @@ func TestLoadInitializerChangeFeed(t *testing.T) {
 }
 
 func TestLoadServerRejectsMisspelledChangeBinding(t *testing.T) {
-	env := databaseEnv()
+	env := namespaceEnv()
 	const name = "FLASHLIGHT_TLS_CHANGE_GROUPS"
 	env[name] = `[{"uri":"spiffe://apps/consumer","group":"billing","grop":"audit"}]`
 	if _, err := LoadServer(lookup(env)); err == nil || !strings.Contains(err.Error(), name) {
@@ -48,7 +48,7 @@ func TestLoadServerRejectsMisspelledChangeBinding(t *testing.T) {
 func TestLoadWorkerIdentityAndPartition(t *testing.T) {
 	const consumer = "FLASHLIGHT_PROJECTION_CONSUMER"
 	const partition = "FLASHLIGHT_PROJECTION_PARTITION"
-	env := databaseEnv()
+	env := namespaceEnv()
 	env[consumer] = "projector-1"
 	env[partition] = "255"
 	_, sub, err := LoadWorker(lookup(env))
@@ -77,7 +77,7 @@ func TestLoadWorkerIdentityAndPartition(t *testing.T) {
 }
 
 func TestManagedWorkerRejectsMixedAssignmentModes(t *testing.T) {
-	env := databaseEnv()
+	env := namespaceEnv()
 	env[workerPrincipal.name] = "projector"
 	env[workerConsumer.name] = "uid"
 	if _, sub, err := LoadWorker(lookup(env)); err != nil || sub.Principal != "projector" {
@@ -90,7 +90,7 @@ func TestManagedWorkerRejectsMixedAssignmentModes(t *testing.T) {
 }
 
 func TestManagementConfiguration(t *testing.T) {
-	env := databaseEnv()
+	env := namespaceEnv()
 	env[changes.name] = `{"topic":"changes","partitions":1,"collections":["orders"]}`
 	env[workerPrincipal.name] = "projector"
 	env[workerSelector.name] = "app=projector"
@@ -102,7 +102,7 @@ func TestManagementConfiguration(t *testing.T) {
 	delete(env, hitchKey.name)
 	env[operatorCert.name] = "op.pem"
 	env[operatorKey.name] = "op.key"
-	if m, err := LoadManagement(lookup(env)); err != nil || m.Selector == "" || len(m.Groups) != 1 || m.Database.CertificateFile != "op.pem" {
+	if m, err := LoadManagement(lookup(env)); err != nil || m.Selector == "" || len(m.Groups) != 1 || m.Namespace.CertificateFile != "op.pem" {
 		t.Fatalf("settings %+v, %v", m, err)
 	}
 	for _, bad := range []string{"flashlight-projections", "bad group"} {

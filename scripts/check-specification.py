@@ -19,6 +19,7 @@ SECTIONS = {
 }
 # The reference must lead to the file defining each requirement in the range.
 CONTRACTS = {
+    "FL-NS": (5, "docs/namespace.md", r"^\*\*{}\*\* "),
     "FL-HOST": (6, "docs/hosting.md", r"^\*\*{}\*\* "),
     "GO": (6, "sdks/go/contract.md", r"^## {} "),
     "CFG": (7, "docs/environment.md", r"^\| {} \|"),
@@ -81,4 +82,4 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit(f"Accepted invalid {path} after replacing {old}")
-    print("Checked README, service contract, 31 requirements and seven negative cases")
+    print("Checked README, service contract, 36 requirements and seven negative cases")

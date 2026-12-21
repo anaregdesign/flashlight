@@ -30,7 +30,7 @@ host omits the address, serving certificate and key, header size, read, header
 read, idle and shutdown timeouts. Supplying any of these, even empty, fails.
 Both paths apply [the same defaults and route checks](configuration.md).
 A missing optional setting uses its default. An explicit empty value fails.
-Choose one Hitch route and initialize each database separately.
+Choose one Hitch route and initialize each Namespace separately.
 
 **FL-HOST-02** The host requires TLS 1.3 or later with a verified client
 certificate. Accept a Document request or scrape only when the chain is
@@ -61,7 +61,7 @@ storage observations and optional Apply latency samples. The Server registers
 process collectors once. The external host controls its process metrics.
 Each product exposes a separate protected scrape.
 
-**FL-HOST-06** The hosting package opens existing databases before serving.
+**FL-HOST-06** The hosting package opens existing Namespaces before serving.
 Mounting starts no listener or projection worker. The host checks readiness
 under a deadline, begins drain before shutdown and waits for calls before
 releasing borrowed clients. Startup failure releases acquired resources.
@@ -83,10 +83,13 @@ explicitly. Opening a Document Runtime still starts none. See the
 | G24 | trace | Ordered inputs and observations shared by Lean and Go. | 03 |
 | G41 | external consumer | Temporary Go module outside the product importing its public API. | 03 |
 
-**FL-EVT-01** Load one dedicated Keyspace and consumer with either a static
+**FL-EVT-01** Load registered Namespaces and one consumer with either a static
 partition or a managed principal. Reject both together or neither. Validate
 the existing manifest and asynchronous feed before returning a projection
-handle. The host may call `RunWorkers` once. The worker uses the reserved
+handle. The host calls `RegisterWorkers` once before starting the shared Camp pool.
+The standalone command calls `RunWorkers` once and owns that pool.
+Each worker returns after a bounded read or one completed delivery.
+Idle reads hold no active worker slot. The worker uses the reserved
 Group and acts on Hitch deliveries. It acknowledges only after processing.
 Keep the existing retry limits. Timers may inspect assignments, sample
 metrics and delay retries. They never trigger document scans.
@@ -96,10 +99,9 @@ Return terminal errors to the host even during drain. Keep initialization,
 management and rebuild explicit.
 
 **FL-EVT-02** Every authorized Document identity can read and write every
-registered database in its Runtime. A Group only selects change progress.
-For applications with different grants use distinct Runtime instances,
-dedicated Keyspaces and separate Hitch credentials. Check each worker
-Keyspace against its application before opening storage.
+registered Namespace in its Runtime. A Group only selects change progress.
+Check each dedicated Keyspace against the registered Namespaces before
+opening storage.
 
 **FL-EVT-03** Compare the assignment choices and each worker lifecycle
 trace against the public operations. Run the external consumer against

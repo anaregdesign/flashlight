@@ -23,7 +23,7 @@ import (
 )
 
 type options struct {
-	database          string
+	namespace         string
 	endpoint          string
 	ca                string
 	cert              string
@@ -58,7 +58,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	var c options
 	flags := flag.NewFlagSet("flashlight-bench", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.StringVar(&c.database, "database", "flashlight", "Database name")
+	flags.StringVar(&c.namespace, "namespace", "flashlight", "Namespace name")
 	flags.StringVar(&c.endpoint, "url", "http://127.0.0.1:8080", "Flashlight base URL")
 	flags.StringVar(&c.ca, "ca", "", "TLS server CA PEM file (default system roots)")
 	flags.StringVar(&c.cert, "cert", "", "Document API client certificate PEM file")
@@ -178,7 +178,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if !c.responseGzip {
 		clientOptions = append(clientOptions, connect.WithAcceptCompression("gzip", nil, nil))
 	}
-	client := sdk.NewClient(documentHTTP, c.endpoint, clientOptions...).Database(c.database)
+	client := sdk.NewClient(documentHTTP, c.endpoint, clientOptions...).Namespace(c.namespace)
 	var hotTransactions transactionRunner = client
 	if c.txConcurrency > 0 {
 		hotTransactions, err = sdk.NewTransactionLimiter(client, c.txConcurrency)

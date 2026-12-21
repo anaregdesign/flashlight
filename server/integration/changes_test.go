@@ -29,7 +29,7 @@ func removeTicket(id string) *pb.Operation {
 }
 
 func ticketQuery(status string) *pb.QueryRequest {
-	return &pb.QueryRequest{Database: "flashlight", Collection: "tickets", Index: "by_status", AllowEventual: true,
+	return &pb.QueryRequest{Namespace: "flashlight", Collection: "tickets", Index: "by_status", AllowEventual: true,
 		EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: status}}}}
 }
 
@@ -48,7 +48,7 @@ func projectionState(t *testing.T, ctx context.Context, client pbconnect.Documen
 		}
 		req.PageToken = page.NextPageToken
 	}
-	count, err := client.Count(ctx, connect.NewRequest(&pb.CountRequest{Database: "flashlight",
+	count, err := client.Count(ctx, connect.NewRequest(&pb.CountRequest{Namespace: "flashlight",
 		Collection: req.Collection, Index: req.Index, Tuple: req.EqualPrefix,
 	}))
 	if err != nil {
@@ -63,7 +63,7 @@ func waitForTickets(t *testing.T, ctx context.Context, client pbconnect.Document
 	// catches a stale payload even when the indexed tuple has not changed.
 	var expected []*pb.Document
 	for _, id := range want {
-		result, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Database: "flashlight", Key: &pb.DocumentKey{Collection: "tickets", Id: id}}))
+		result, err := client.Get(ctx, connect.NewRequest(&pb.GetRequest{Namespace: "flashlight", Key: &pb.DocumentKey{Collection: "tickets", Id: id}}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ type ticketWatch struct {
 func watchTickets(t *testing.T, ctx context.Context, client pbconnect.DocumentServiceClient, origin bool) *ticketWatch {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
-	stream, err := client.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Database: liveDatabase(ctx), Consumer: ticketConsumer, RequireOrigin: origin}))
+	stream, err := client.WatchChanges(ctx, connect.NewRequest(&pb.WatchChangesRequest{Namespace: liveNamespace(ctx), Consumer: ticketConsumer, RequireOrigin: origin}))
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -140,13 +140,13 @@ func requireWatchError(t *testing.T, ctx context.Context, client pbconnect.Docum
 func TestLiveChanges(t *testing.T) {
 	ctx, first := liveClient(t)
 	_, peer := liveClientAt(t, os.Getenv("FLASHLIGHT_TEST_PEER_URL"))
-	requireWatchError(t, ctx, first, &pb.WatchChangesRequest{Database: "flashlight", Consumer: ticketConsumer, Partition: 1}, connect.CodeInvalidArgument)
+	requireWatchError(t, ctx, first, &pb.WatchChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, Partition: 1}, connect.CodeInvalidArgument)
 	watch := watchTickets(t, ctx, first, true)
 	defer func() { watch.close() }()
 	if ready := watch.receive(t); ready.EndOffset != 0 {
 		t.Fatalf("expected empty readiness frame: %v", ready)
 	}
-	requireWatchError(t, ctx, peer, &pb.WatchChangesRequest{Database: "flashlight", Consumer: "other"}, connect.CodeAborted)
+	requireWatchError(t, ctx, peer, &pb.WatchChangesRequest{Namespace: "flashlight", Consumer: "other"}, connect.CodeAborted)
 
 	a := ticket("a", "open", "initial")
 	created := apply(t, ctx, first, a)
@@ -173,7 +173,7 @@ func TestLiveChanges(t *testing.T) {
 	both := apply(t, ctx, peer, ticket("b", "open", "second"), ticket("c", "hold", "third"))
 
 	// Neither an aborted transaction nor an unenrolled collection emits events.
-	_, err := first.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Database: "flashlight", Batch: []*pb.Operation{ticket("ghost", "open", ""), a}}))
+	_, err := first.Apply(ctx, connect.NewRequest(&pb.ApplyRequest{Namespace: "flashlight", Batch: []*pb.Operation{ticket("ghost", "open", ""), a}}))
 	requireCode(t, err, connect.CodeAlreadyExists)
 	outside := order("outside", "open", "")
 	outside.Key.Collection = "untracked"
@@ -236,14 +236,14 @@ func TestLiveChanges(t *testing.T) {
 		if next == 0 {
 			bad := bytes.Clone(page.AckToken)
 			bad[0] ^= 1
-			_, err = peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: ticketConsumer, AckToken: bad}))
+			_, err = peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, AckToken: bad}))
 			requireCode(t, err, connect.CodeAborted)
-			_, err = peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: "other", AckToken: page.AckToken}))
+			_, err = peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: "other", AckToken: page.AckToken}))
 			requireCode(t, err, connect.CodeAborted)
 		}
 		next += uint64(len(page.Changes))
 		for _, client := range []pbconnect.DocumentServiceClient{peer, first} {
-			ack, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
+			ack, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
 			if err != nil || ack.Msg.NextOffset != next {
 				t.Fatalf("ACK or duplicate ACK = %v, %v, want cursor %d", ack, err, next)
 			}
@@ -253,7 +253,7 @@ func TestLiveChanges(t *testing.T) {
 		}
 	}
 	// The first token is no longer the most recently acknowledged token.
-	_, err = first.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: ticketConsumer, AckToken: firstPush.AckToken}))
+	_, err = first.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, AckToken: firstPush.AckToken}))
 	requireCode(t, err, connect.CodeAborted)
 	// A fresh subscription gives an immediate frame even while the worker
 	// Group is offline. Check for bogus notices after a quiet interval.
@@ -325,7 +325,7 @@ func TestLiveCatchUp(t *testing.T) {
 		}
 		if len(page.Changes) > 0 {
 			next += uint64(len(page.Changes))
-			ack, err := peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
+			ack, err := peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
 			if err != nil || ack.Msg.NextOffset != next {
 				t.Fatalf("catch-up ACK: %v %v", ack, err)
 			}
@@ -386,7 +386,7 @@ func TestLiveFiltered(t *testing.T) {
 		if page.NextOffset != start.EndOffset+1 || len(page.Changes) != 1 || page.Changes[0].Key.Collection != "tickets" {
 			t.Fatal("filter failed")
 		}
-		ack, err := filtered.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
+		ack, err := filtered.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken}))
 		if err != nil || ack.Msg.NextOffset != start.EndOffset+2 {
 			t.Fatalf("filtered ACK: %v %v", ack, err)
 		}
@@ -411,7 +411,7 @@ func TestLiveReplayExpiry(t *testing.T) {
 	// Cross the two-second replay horizon while the protected audit Group
 	// still holds the physical record. Expired work must remain unconfirmed.
 	time.Sleep(2200 * time.Millisecond)
-	_, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Database: "replay", Consumer: ticketConsumer, AckToken: page.AckToken}))
+	_, err := client.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{Namespace: "replay", Consumer: ticketConsumer, AckToken: page.AckToken}))
 	requireCode(t, err, connect.CodeOutOfRange)
 	watch.close()
 	again := watchTickets(t, ctx, client, false)
@@ -448,7 +448,7 @@ func TestLiveChangesReopen(t *testing.T) {
 			next++
 		}
 		ack, err := peer.AckChanges(ctx, connect.NewRequest(&pb.AckChangesRequest{
-			Database: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken,
+			Namespace: "flashlight", Consumer: ticketConsumer, AckToken: page.AckToken,
 		}))
 		if err != nil || ack.Msg.NextOffset != next {
 			t.Fatalf("cross-replica ACK after restart: %v %v", ack, err)

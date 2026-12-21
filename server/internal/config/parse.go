@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/management"
-	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 func nonempty(raw string) (string, error) {
@@ -83,10 +83,10 @@ func jsonArray[T any](raw string) ([]T, error) {
 	return values, nil
 }
 
-func parseDatabases(raw string) ([]string, error) {
+func parseNamespaces(raw string) ([]string, error) {
 	var names []string
 	if err := json.Unmarshal([]byte(raw), &names); err != nil || len(names) == 0 {
-		return nil, errors.New("expected a nonempty JSON array of database names")
+		return nil, errors.New("expected a nonempty JSON array of namespace names")
 	}
 	seen := make(map[string]bool, len(names))
 	for _, name := range names {
@@ -94,7 +94,7 @@ func parseDatabases(raw string) ([]string, error) {
 			return nil, err
 		}
 		if seen[name] {
-			return nil, errors.New("duplicate database")
+			return nil, errors.New("duplicate namespace")
 		}
 		seen[name] = true
 	}
@@ -102,10 +102,7 @@ func parseDatabases(raw string) ([]string, error) {
 }
 
 func keyspaceName(raw string) (string, error) {
-	if !hitch.ValidKeyspace(raw) {
-		return "", errors.New("must be a canonical Hitch keyspace name")
-	}
-	return raw, nil
+	return sdk.NamespaceKeyspace(raw)
 }
 
 func parseFeed(raw string) (*document.ChangeFeed, error) {

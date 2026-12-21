@@ -12,7 +12,7 @@ The [Go SDK glossary](../sdks/go/contract.md#glossary) defines Client,
 Direct, Remote and trusted host. The [environment](environment.md) defines
 the product prefix and setting scope. [Authentication](authentication.md#glossary)
 defines the application identity and grant. [Prometheus](prometheus.md)
-defines handler and admission measurements. [Document and database design](database-design.md) and the [storage glossary](storage-contracts.md#glossary) cover product terms.
+defines handler and admission measurements. [Document and namespace design](database-design.md) and the [storage glossary](storage-contracts.md#glossary) cover product terms.
 
 The [hosting glossary](hosting.md#glossary) defines the host and shared service boundary.
 
@@ -20,6 +20,7 @@ The [hosting glossary](hosting.md#glossary) defines the host and shared service 
 
 | IDs | Contract | Responsibility |
 | --- | --- | --- |
+| FL-NS-01 to FL-NS-05 | [Namespace](namespace.md) | Resolve an explicit Namespace, isolate data and share projection capacity. |
 | FL-HOST-01 to FL-HOST-06 | [Hosting](hosting.md) | Load and mount the authenticated Document API and its metrics. Drain the Runtime before releasing storage. |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
@@ -28,12 +29,11 @@ The [hosting glossary](hosting.md#glossary) defines the host and shared service 
 | OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness independently after access checks. |
 | DOC-01 to DOC-03 | [Verification](verification.md) | Keep the contract, checks and README navigable in the same order across products. |
 
-[FL-NS-01 to FL-NS-05](namespace.md) define the proposed breaking change to Namespace.
-The released service still uses Database.
+
 
 ## Accepted and rejected examples
 
-- **Accepted** — A Document caller reads a permitted database. A metrics caller scrapes the Server.
+- **Accepted** — A Document caller reads a registered Namespace. A metrics caller scrapes the Server.
 - **Rejected** — A metrics identity cannot read a document. A change request cannot select a Group reserved for projections.
 
 See the [identity examples](authentication.md#accepted-and-rejected-examples)
@@ -46,7 +46,7 @@ claims, executable tests, assumptions and remaining limits.
 
 ## Migration
 
-Server v0.16.0 requires mTLS even on loopback. Configure a nonempty
+Use only fresh, explicitly initialized Keyspaces. Each listener requires mTLS even on loopback. Configure a nonempty
 `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` list. Use disjoint Document, metrics
 and probe identities. Probes accept any of those three roles. Background
 metrics require the same incoming TLS files when enabled. Supply a client

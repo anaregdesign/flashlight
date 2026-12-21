@@ -60,7 +60,7 @@ func TestMetricContract(t *testing.T) {
 	}
 	defer closeStore()
 	auth := server.Access()
-	runtime, err := direct.Open(t.Context(), direct.Config{Databases: spaces, Callers: auth.Callers(), Limits: direct.Limits{MaxInFlight: settings.HTTP.MaxInFlight}})
+	runtime, err := direct.Open(t.Context(), direct.Config{Namespaces: spaces, Callers: auth.Callers(), Limits: direct.Limits{MaxInFlight: settings.HTTP.MaxInFlight}})
 	if err != nil {
 		t.Fatal(err)
 	}

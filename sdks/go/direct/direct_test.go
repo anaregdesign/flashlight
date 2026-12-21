@@ -18,9 +18,9 @@ import (
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
-func clients(t *testing.T, space hitchstore.Keyspace) (*direct.Runtime, *sdk.Database, *sdk.Database) {
+func clients(t *testing.T, space hitchstore.Keyspace) (*direct.Runtime, *sdk.Namespace, *sdk.Namespace) {
 	t.Helper()
-	cfg := direct.Config{Databases: []hitchstore.Keyspace{space}, Callers: map[string]string{"reader": "", "watcher": "audit"}}
+	cfg := direct.Config{Namespaces: []hitchstore.Keyspace{space}, Callers: map[string]string{"reader": "", "watcher": "audit"}}
 	rt, err := direct.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func clients(t *testing.T, space hitchstore.Keyspace) (*direct.Runtime, *sdk.Dat
 	mux.Handle(rt.Handler(func(context.Context) string { return "reader" }))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return rt, client.Database("test"), sdk.NewClient(srv.Client(), srv.URL).Database("test")
+	return rt, client.Namespace("test"), sdk.NewClient(srv.Client(), srv.URL).Namespace("test")
 }
 
 func initialized(t *testing.T) *hitchtest.Space {
@@ -63,7 +63,7 @@ func TestClientParity(t *testing.T) {
 	_, local, remote := clients(t, space)
 	ctx := t.Context()
 	checkRouteParity(t, func(id, route, op string) error {
-		db := map[string]*sdk.Database{"direct": local, "remote": remote}[route]
+		db := map[string]*sdk.Namespace{"direct": local, "remote": remote}[route]
 		key := sdk.Key{Collection: "orders", ID: sdk.ID(id)}
 		switch op {
 		case "write":
@@ -95,7 +95,7 @@ func TestRouteOperationsAndContention(t *testing.T) {
 	_, local, remote := clients(t, initialized(t))
 	for _, p := range []struct {
 		id       string
-		db, peer *sdk.Database
+		db, peer *sdk.Namespace
 	}{{"direct", local, remote}, {"remote", remote, local}} {
 		t.Run(p.id, func(t *testing.T) {
 			ctx := t.Context()
@@ -153,7 +153,7 @@ func TestCallerAndShutdown(t *testing.T) {
 	rt, local, remote := clients(t, space)
 	_, err := rt.NewClient("intruder")
 	requireCode(t, err, connect.CodePermissionDenied)
-	for _, db := range []*sdk.Database{local, remote} {
+	for _, db := range []*sdk.Namespace{local, remote} {
 		sub := sdk.Subscription{Consumer: "one"}
 		s, err := db.WatchChanges(ctx, sub)
 		if err != nil {
@@ -169,13 +169,13 @@ func TestCallerAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A bound caller reaches the domain check, but this database has no feed.
-	_, err = watcher.Database("test").AckChanges(ctx, sdk.Subscription{Consumer: "one"}, make([]byte, 32))
+	// A bound caller reaches the domain check, but this namespace has no feed.
+	_, err = watcher.Namespace("test").AckChanges(ctx, sdk.Subscription{Consumer: "one"}, make([]byte, 32))
 	requireCode(t, err, connect.CodeFailedPrecondition)
 	_, deny := rt.Handler(nil)
 	srv := httptest.NewServer(deny)
 	defer srv.Close()
-	db := sdk.NewClient(srv.Client(), srv.URL).Database("test")
+	db := sdk.NewClient(srv.Client(), srv.URL).Namespace("test")
 	attempts := space.Attempts()
 	key := sdk.Key{Collection: "orders", ID: "rejected"}
 	_, err = db.Put(ctx, key, `{}`, nil)
@@ -190,7 +190,7 @@ func TestCallerAndShutdown(t *testing.T) {
 	}
 	_, err = rt.NewClient("reader")
 	requireCode(t, err, connect.CodeFailedPrecondition)
-	for _, client := range []*sdk.Database{local, remote} {
+	for _, client := range []*sdk.Namespace{local, remote} {
 		_, err = client.Put(ctx, key, `{}`, nil)
 		requireCode(t, err, connect.CodeFailedPrecondition)
 	}
@@ -211,7 +211,7 @@ func (s lostReply) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.A
 func TestNoFallbackAfterLostReply(t *testing.T) {
 	space := lostReply{initialized(t)}
 	_, local, remote := clients(t, space)
-	for i, db := range []*sdk.Database{local, remote} {
+	for i, db := range []*sdk.Namespace{local, remote} {
 		key := sdk.Key{Collection: "orders", ID: []sdk.ID{"first", "second"}[i]}
 		before := space.Attempts()
 		_, err := db.RunTransaction(t.Context(), []sdk.Key{key}, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error) {
@@ -233,10 +233,10 @@ func TestNoFallbackAfterLostReply(t *testing.T) {
 func TestOpenRejectsInvalidBindings(t *testing.T) {
 	s := initialized(t)
 	for _, c := range []direct.Config{
-		{}, {Databases: []hitchstore.Keyspace{s}, Callers: map[string]string{"a": document.ProjectionGroup}},
-		{Databases: []hitchstore.Keyspace{s}, Callers: map[string]string{"": "x"}},
-		{Databases: []hitchstore.Keyspace{s, s}, Callers: map[string]string{"a": ""}},
-		{Databases: []hitchstore.Keyspace{hitchtest.New()}, Callers: map[string]string{"a": ""}},
+		{}, {Namespaces: []hitchstore.Keyspace{s}, Callers: map[string]string{"a": document.ProjectionGroup}},
+		{Namespaces: []hitchstore.Keyspace{s}, Callers: map[string]string{"": "x"}},
+		{Namespaces: []hitchstore.Keyspace{s, s}, Callers: map[string]string{"a": ""}},
+		{Namespaces: []hitchstore.Keyspace{hitchtest.New()}, Callers: map[string]string{"a": ""}},
 	} {
 		if _, err := direct.Open(t.Context(), c); err == nil {
 			t.Fatal("invalid runtime accepted")
@@ -288,7 +288,7 @@ func TestMalformedGoValues(t *testing.T) {
 	space := initialized(t)
 	_, local, remote := clients(t, space)
 	attempts := space.Attempts()
-	for _, db := range []*sdk.Database{local, remote} {
+	for _, db := range []*sdk.Namespace{local, remote} {
 		var nilScalar *sdk.Scalar_StringValue
 		bad := &sdk.Scalar{Value: nilScalar}
 		_, err := db.Query(t.Context(), sdk.Query{Collection: "orders", Index: "by_status", EqualPrefix: []*sdk.Scalar{bad}})
@@ -322,7 +322,7 @@ func TestCanceledBeforeCall(t *testing.T) {
 			defer cancel()
 			cause, code = context.DeadlineExceeded, connect.CodeDeadlineExceeded
 		}
-		for _, db := range []*sdk.Database{remote, local} {
+		for _, db := range []*sdk.Namespace{remote, local} {
 			_, err := db.Get(ctx, sdk.Key{Collection: "orders", ID: "canceled"})
 			if !errors.Is(err, cause) {
 				t.Fatalf("expected %v, got %v", cause, err)
@@ -330,4 +330,26 @@ func TestCanceledBeforeCall(t *testing.T) {
 			requireCode(t, err, code)
 		}
 	}
+}
+
+func TestNamespaceListHistory(t *testing.T) {
+	ctx := t.Context()
+	first := initialized(t)
+	_, local, remote := clients(t, first)
+	for _, id := range []sdk.ID{"a", "b"} {
+		if _, err := local.Put(ctx, sdk.Key{Collection: "orders", ID: id}, `{"status":"ok"}`, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := remote.List(ctx, "orders", 1, "")
+	if err != nil || page.NextPageToken == "" {
+		t.Fatal(page, err)
+	}
+	_, peer, _ := clients(t, first)
+	if tail, err := peer.List(ctx, "orders", 1, page.NextPageToken); err != nil || len(tail.Documents) != 1 {
+		t.Fatal(tail, err)
+	}
+	_, fresh, _ := clients(t, initialized(t))
+	_, err = fresh.List(ctx, "orders", 1, page.NextPageToken)
+	requireCode(t, err, connect.CodeInvalidArgument)
 }

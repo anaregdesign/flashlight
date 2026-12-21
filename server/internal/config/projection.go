@@ -9,7 +9,7 @@ import (
 
 // Projection is the immutable snapshot for a single worker identity.
 type Projection struct {
-	db       Database
+	db       Namespace
 	worker   Worker
 	governor governor.Config
 	metrics  *operations.Metrics
@@ -30,12 +30,9 @@ func LoadProjection(lookup Lookup) (Projection, error) {
 	return Projection{db: db, worker: worker, governor: limits}, nil
 }
 
-// Keyspaces returns the worker's single database for the host's grant check.
+// Keyspaces lists all projection destinations for the host's grant check.
 func (p Projection) Keyspaces() []string {
-	if p.db.Keyspace == "" {
-		return nil
-	}
-	return []string{p.db.Keyspace}
+	return reservations(p.db.Names)
 }
 
 // WithWorkerMetrics connects the standalone command's protected listener.
@@ -44,6 +41,6 @@ func WithWorkerMetrics(p Projection, m *operations.Metrics) Projection {
 	return p
 }
 
-func UnpackProjection(p Projection) (Database, Worker, governor.Config, *operations.Metrics) {
+func UnpackProjection(p Projection) (Namespace, Worker, governor.Config, *operations.Metrics) {
 	return p.db, p.worker, p.governor, p.metrics
 }

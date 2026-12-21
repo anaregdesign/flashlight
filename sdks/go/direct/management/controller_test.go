@@ -71,7 +71,7 @@ func (a *fakeAdmin) Rebalance(_ context.Context, p hitch.RebalancePlan) ([]*hitc
 }
 
 func settings() Config {
-	return Config{Keyspace: "space", Feed: &document.ChangeFeed{Topic: "changes", Partitions: 2, Collections: []string{"orders"}}, Principal: "projector", Workers: []string{"pod-b", "pod-a"}}
+	return Config{Namespace: "space", Feed: &document.ChangeFeed{Topic: "changes", Partitions: 2, Collections: []string{"orders"}}, Principal: "projector", Workers: []string{"pod-b", "pod-a"}}
 }
 
 func TestReconcileAfterPartialAssignmentAndControllerRestart(t *testing.T) {

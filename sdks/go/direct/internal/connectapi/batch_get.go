@@ -13,7 +13,7 @@ import (
 )
 
 func (h *handler) BatchGet(ctx context.Context, req *connect.Request[pb.BatchGetRequest]) (*connect.Response[pb.BatchGetResponse], error) {
-	service, resolveErr := h.services.resolve(req.Msg.GetDatabase())
+	service, resolveErr := h.services.resolve(req.Msg.GetNamespace())
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

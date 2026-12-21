@@ -78,7 +78,7 @@ func TestHostingConfiguration(t *testing.T) {
 		}
 		keys := cfg.Keyspaces()
 		keys[0] = "forged"
-		if !slices.Equal(cfg.Keyspaces(), []string{"test"}) {
+		if !slices.Equal(cfg.Keyspaces(), []string{"flashlight.test"}) {
 			t.Fatal("mutable registry")
 		}
 	}
@@ -141,7 +141,7 @@ func TestHostingTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	var closed atomic.Int32
-	cfg = config.WithDatabases(cfg, func(config.Server) ([]hitchstore.Keyspace, func(), error) {
+	cfg = config.WithNamespaces(cfg, func(config.Server) ([]hitchstore.Keyspace, func(), error) {
 		return []hitchstore.Keyspace{space}, func() { closed.Add(1) }, nil
 	})
 	rt, err := hosting.Open(t.Context(), cfg)
@@ -166,7 +166,7 @@ func TestHostingTrust(t *testing.T) {
 		client := newMTLSHTTPClient(t, roots, signer.issueSANs(t, time.Now().Add(-time.Minute), time.Now().Add(time.Hour), ids[row[1]]...))
 		api := pbconnect.NewDocumentServiceClient(client, server.URL)
 		k := &pb.DocumentKey{Collection: "checks", Id: strconv.Itoa(i)}
-		put := connect.NewRequest(&pb.ApplyRequest{Database: "test", Batch: []*pb.Operation{{Key: k, Change: &pb.Operation_Put{Put: &pb.Put{Body: documenttest.Object(`{"value":true}`)}}}}})
+		put := connect.NewRequest(&pb.ApplyRequest{Namespace: "test", Batch: []*pb.Operation{{Key: k, Change: &pb.Operation_Put{Put: &pb.Put{Body: documenttest.Object(`{"value":true}`)}}}}})
 		put.Header().Set("X-Forwarded-Client-Cert", testDocumentClientURI)
 		before := space.Attempts()
 		_, err := api.Apply(t.Context(), put)
@@ -178,13 +178,13 @@ func TestHostingTrust(t *testing.T) {
 			t.Fatalf("%v Apply = %s, writes = %d", row, got, space.Attempts()-before)
 		}
 		if got == "allowed" {
-			if _, err := api.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Database: "test", Key: k})); err != nil {
+			if _, err := api.Get(t.Context(), connect.NewRequest(&pb.GetRequest{Namespace: "test", Key: k})); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := api.AckChanges(t.Context(), connect.NewRequest(&pb.AckChangesRequest{Database: "test"})); connect.CodeOf(err) != connect.CodePermissionDenied {
+			if _, err := api.AckChanges(t.Context(), connect.NewRequest(&pb.AckChangesRequest{Namespace: "test"})); connect.CodeOf(err) != connect.CodePermissionDenied {
 				t.Fatal("unbound ACK", err)
 			}
-			stream, err := api.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{Database: "test"}))
+			stream, err := api.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{Namespace: "test"}))
 			if err == nil {
 				if stream.Receive() {
 					t.Fatal("watch without group")
@@ -251,7 +251,7 @@ func TestHostingTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	rt, err := direct.Open(ctx, direct.Config{Databases: spaces, Callers: map[string]string{"app": "audit"}, Limits: direct.Limits{MaxInFlight: 1}})
+	rt, err := direct.Open(ctx, direct.Config{Namespaces: spaces, Callers: map[string]string{"app": "audit"}, Limits: direct.Limits{MaxInFlight: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

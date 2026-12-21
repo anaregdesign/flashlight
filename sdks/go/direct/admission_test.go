@@ -18,7 +18,7 @@ import (
 
 func admittedRuntime(t *testing.T, limits direct.Limits) *direct.Runtime {
 	t.Helper()
-	rt, err := direct.Open(t.Context(), direct.Config{Databases: []hitchstore.Keyspace{initialized(t)}, Callers: map[string]string{"app": "audit"}, Limits: limits})
+	rt, err := direct.Open(t.Context(), direct.Config{Namespaces: []hitchstore.Keyspace{initialized(t)}, Callers: map[string]string{"app": "audit"}, Limits: limits})
 	if err != nil {
 		t.Fatal(err)
 	}

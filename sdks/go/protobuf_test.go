@@ -11,9 +11,9 @@ import (
 
 // Method expressions and composite types require identity with existing callers' types.
 var (
-	_ func(sdk.Key, *pb.MapValue, *sdk.Precondition) sdk.Operation                                  = sdk.TypedPutOperation
-	_ func(sdk.Key, *pb.MapValue, sdk.DocumentMask, *sdk.Precondition) (sdk.Operation, error)       = sdk.TypedPatchOperation
-	_ func(*sdk.Database, context.Context, sdk.Collection, sdk.Index, []*pb.Scalar) (uint64, error) = (*sdk.Database).Count
+	_ func(sdk.Key, *pb.MapValue, *sdk.Precondition) sdk.Operation                                   = sdk.TypedPutOperation
+	_ func(sdk.Key, *pb.MapValue, sdk.DocumentMask, *sdk.Precondition) (sdk.Operation, error)        = sdk.TypedPatchOperation
+	_ func(*sdk.Namespace, context.Context, sdk.Collection, sdk.Index, []*pb.Scalar) (uint64, error) = (*sdk.Namespace).Count
 
 	_ map[string]*pb.Value     = sdk.Document{}.Fields
 	_ []*pb.Scalar             = sdk.Query{}.EqualPrefix

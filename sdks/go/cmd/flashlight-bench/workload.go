@@ -35,7 +35,7 @@ var (
 
 type worker struct {
 	options
-	client          *sdk.Database
+	client          *sdk.Namespace
 	hotTransactions transactionRunner
 	random          *rand.Rand
 	payload         *rand.PCG
@@ -54,7 +54,7 @@ type transactionRunner interface {
 	RunTransaction(context.Context, []sdk.Key, func(context.Context, []sdk.BatchGetResult) ([]sdk.Operation, error)) (*time.Time, error)
 }
 
-func measure(ctx context.Context, c options, client *sdk.Database, hotTransactions transactionRunner, retentionPositions []uint64, runID string, duration time.Duration) report {
+func measure(ctx context.Context, c options, client *sdk.Namespace, hotTransactions transactionRunner, retentionPositions []uint64, runID string, duration time.Duration) report {
 	result := newReport(c, duration)
 	workers := make([]worker, c.workers)
 	start := make(chan struct{})

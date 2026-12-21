@@ -1,7 +1,7 @@
-// Package sdk provides a Go client for the Flashlight document database.
+// Package sdk provides a Go client for the Flashlight document namespace.
 //
-// Select a database with [Client.Database] before issuing operations.
-// [Database.Put], [Database.Patch], [PutOperation], and [PatchOperation] accept a
+// Select a namespace with [Client.Namespace] before issuing operations.
+// [Namespace.Put], [Namespace.Patch], [PutOperation], and [PatchOperation] accept a
 // single JSON object as a string. Malformed JSON, duplicate keys, and trailing
 // values return INVALID_ARGUMENT before an RPC is sent. Integer literals use
 // int64 when possible, then uint64. Other number literals use exact decimals.

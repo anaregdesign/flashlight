@@ -37,7 +37,7 @@ func TestQueryOverConnect(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := &pb.QueryRequest{Database: "test",
+			request := &pb.QueryRequest{Namespace: "test",
 				AllowEventual: test.allowEventual,
 				Collection:    "orders", Index: "by_status_and_date", PageSize: 1, PageToken: "page-one", Mask: test.wire,
 				EqualPrefix: []*pb.Scalar{{Value: &pb.Scalar_StringValue{StringValue: "pending"}}},
@@ -53,7 +53,7 @@ func TestQueryOverConnect(t *testing.T) {
 			})
 			server := httptest.NewServer(handler)
 			t.Cleanup(server.Close)
-			client := sdk.NewClient(server.Client(), server.URL, test.options...).Database("test")
+			client := sdk.NewClient(server.Client(), server.URL, test.options...).Namespace("test")
 			page, err := client.Query(t.Context(), sdk.Query{
 				AllowEventual: test.allowEventual,
 				Collection:    "orders", Index: "by_status_and_date", PageSize: 1, PageToken: "page-one",
@@ -85,7 +85,7 @@ func (s queryServer) Count(_ context.Context, request *connect.Request[pb.CountR
 }
 
 func TestCountOverConnect(t *testing.T) {
-	request := &pb.CountRequest{Database: "test",
+	request := &pb.CountRequest{Namespace: "test",
 		Collection: "orders", Index: "by_status_and_date",
 		Tuple: []*pb.Scalar{
 			{Value: &pb.Scalar_StringValue{StringValue: "pending"}},
@@ -103,7 +103,7 @@ func TestCountOverConnect(t *testing.T) {
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := sdk.NewClient(server.Client(), server.URL, connect.WithProtoJSON()).Database("test")
+	client := sdk.NewClient(server.Client(), server.URL, connect.WithProtoJSON()).Namespace("test")
 	got, err := client.Count(t.Context(), "orders", "by_status_and_date", request.Tuple)
 	if err != nil || got != want {
 		t.Fatalf("Count = %d, %v, want %d", got, err, uint64(want))

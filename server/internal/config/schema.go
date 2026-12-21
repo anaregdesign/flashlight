@@ -24,16 +24,16 @@ const (
 // Every setting read by a Flashlight command is declared here. The command
 // loaders share these declarations with the generated configuration reference.
 var (
-	// Database selection and Hitch connection.
-	databaseNames = declare(variable[[]string]{
-		name: "FLASHLIGHT_DATABASES", meaning: "Distinct initialized databases served by this endpoint",
-		scope: "Server, hosting", rule: required, parse: parseDatabases,
-		format: "nonempty JSON array of Keyspace names", example: `["blog","sns"]`,
+	// Namespace selection and Hitch connection.
+	namespaceNames = declare(variable[[]string]{
+		name: "FLASHLIGHT_NAMESPACES", meaning: "Distinct initialized Namespace names",
+		scope: "Server, hosting, project", rule: required, parse: parseNamespaces,
+		format: "nonempty JSON array of logical Namespace names", example: `["blog","sns"]`,
 	})
-	hitchKeyspace = declare(variable[string]{
-		name: "FLASHLIGHT_HITCH_KEYSPACE", meaning: "Dedicated Hitch Keyspace for one database",
-		scope: "init, project, manage, rebuild", rule: required, parse: keyspaceName,
-		format: "canonical Keyspace name", example: "blog",
+	namespaceSetting = declare(variable[string]{
+		name: "FLASHLIGHT_NAMESPACE", meaning: "Logical Namespace for a single target",
+		scope: "init, manage, rebuild", rule: required, parse: func(name string) (string, error) { _, err := keyspaceName(name); return name, err },
+		format: "ASCII [a-z][a-z0-9-]*, 1 to 53 bytes", example: "blog",
 	})
 	hitchMode = declare(variable[HitchMode]{
 		name: "FLASHLIGHT_HITCH_MODE", meaning: "Hitch connection mode",

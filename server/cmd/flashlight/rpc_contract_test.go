@@ -87,7 +87,7 @@ func TestRPCContractMutualTLS(t *testing.T) {
 		endpoint := baseURL + "/" + string(descriptor.FullName()) + "/" + string(method.Name())
 		for _, wire := range wires {
 			input := dynamicpb.NewMessage(method.Input())
-			input.Set(method.Input().Fields().ByName("database"), protoreflect.ValueOfString("test"))
+			input.Set(method.Input().Fields().ByName("namespace"), protoreflect.ValueOfString("test"))
 			payload, err := wire.marshal(input)
 			if err != nil {
 				t.Fatal(err)
@@ -107,7 +107,7 @@ func TestRPCContractMutualTLS(t *testing.T) {
 							opts = append(opts, connect.WithProtoJSON())
 						}
 						client := pbconnect.NewDocumentServiceClient(role.client, baseURL, opts...)
-						stream, err := client.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{Database: "test", Consumer: "audit"}))
+						stream, err := client.WatchChanges(t.Context(), connect.NewRequest(&pb.WatchChangesRequest{Namespace: "test", Consumer: "audit"}))
 						if err == nil {
 							defer stream.Close()
 							if stream.Receive() {
