@@ -11,7 +11,7 @@ An index belongs to one collection and consists of one to four ordered field des
 Supply a JSON array in `FLASHLIGHT_INDEXES` when initializing a dedicated, empty Keyspace. This example declares a compound index. Configure the [Hitch connection](configuration.md#hitch-connection) before running the initializer.
 
 ```sh
-FLASHLIGHT_DATABASE=shop FLASHLIGHT_INDEXES='[{"collection":"orders","name":"by_status_created","fields":[
+FLASHLIGHT_HITCH_KEYSPACE=shop FLASHLIGHT_INDEXES='[{"collection":"orders","name":"by_status_created","fields":[
   {"path":["status"],"type":"string"},
   {"path":["created_at"],"type":"timestamp"}
 ]}]' flashlight-init

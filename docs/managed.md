@@ -4,7 +4,7 @@
 
 ## Bootstrap and provision
 
-Run a separate manager and worker pool per database. In this example set `FLASHLIGHT_DATABASE=flashlight` on the manager, initializer and workers. Register that name in the Server’s `FLASHLIGHT_DATABASES` array. Reserve the Topic for explicit Flashlight publications. On every Store of a **new** cluster, use identical bootstrap settings. This example grants the `server` coordinator permission to publish and protects the `projector` coordinator's Group from offset zero. The Topic also offers replay up to one hour or 1 MiB per partition, whichever expires first.
+Run a separate manager and worker pool per database. In this example set `FLASHLIGHT_HITCH_KEYSPACE=flashlight` on the manager, initializer and workers. Register that name in the Server’s `FLASHLIGHT_DATABASES` array. Reserve the Topic for explicit Flashlight publications. On every Store of a **new** cluster, use identical bootstrap settings. This example grants the `server` coordinator permission to publish and protects the `projector` coordinator's Group from offset zero. The Topic also offers replay up to one hour or 1 MiB per partition, whichever expires first.
 
 ```sh
 export HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=flashlight,coordinator/projector=flashlight,operator/ops=flashlight
@@ -61,7 +61,7 @@ rules:
 name: controller
 command: ["/usr/local/bin/flashlight-manage"]
 env:
-  - {name: FLASHLIGHT_DATABASE, value: flashlight}
+  - {name: FLASHLIGHT_HITCH_KEYSPACE, value: flashlight}
   - {name: FLASHLIGHT_CHANGES, value: '{"topic":"changes","partitions":4,"collections":["tickets","users"]}'}
   - {name: FLASHLIGHT_PROJECTION_PRINCIPAL, value: projector}
   - {name: FLASHLIGHT_PROJECTION_SELECTOR, value: "app=flashlight-project,cluster=primary,database=flashlight"}
@@ -70,7 +70,7 @@ env:
 name: worker
 command: ["/usr/local/bin/flashlight-project"]
 env:
-  - {name: FLASHLIGHT_DATABASE, value: flashlight}
+  - {name: FLASHLIGHT_HITCH_KEYSPACE, value: flashlight}
   - {name: FLASHLIGHT_PROJECTION_PRINCIPAL, value: projector}
   - name: FLASHLIGHT_PROJECTION_CONSUMER
     valueFrom:

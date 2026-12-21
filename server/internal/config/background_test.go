@@ -9,7 +9,7 @@ import (
 )
 
 func TestLoadBackgroundMetricsAddress(t *testing.T) {
-	const name = "FLASHLIGHT_BACKGROUND_METRICS_ADDR"
+	const name = "FLASHLIGHT_METRICS_LISTEN_ADDR"
 	if addr, err := LoadMetrics(lookup(nil)); err != nil || addr != "" {
 		t.Fatalf("metrics enabled by default: %q, %v", addr, err)
 	}

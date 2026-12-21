@@ -6,7 +6,7 @@ Install the SDK in your application's Go module and pull the Server image for th
 
 ```sh
 go get github.com/anaregdesign/flashlight/sdks/go@v0.14.0
-image=ghcr.io/anaregdesign/flashlight:v0.14.0
+image=ghcr.io/anaregdesign/flashlight:v0.15.0
 docker pull "$image"
 ```
 
@@ -26,7 +26,7 @@ docker build --tag "$image" .
 Provision a [Hitch cluster](configuration.md#hitch-connection) and reserve a fresh, empty Keyspace. Grant the service principal access on every Store, for example `HITCH_STORE_KEYSPACE_GRANTS=coordinator/server=authrecords`. In Direct mode, ensure all advertised origins are reachable from the Docker network (`hitch-network` below). Write the following to `hitch.env`.
 
 ```dotenv
-FLASHLIGHT_DATABASE=authrecords
+FLASHLIGHT_HITCH_KEYSPACE=authrecords
 FLASHLIGHT_DATABASES=["authrecords"]
 FLASHLIGHT_HITCH_MODE=direct
 FLASHLIGHT_HITCH_SEEDS=1=https://store-1:8443,2=https://store-2:8443,3=https://store-3:8443
@@ -38,7 +38,7 @@ FLASHLIGHT_HITCH_KEY_FILE=/hitch-tls/coordinator-key.pem
 For Gateway mode use the following complete `hitch.env` instead. Give the `server` client access to `authrecords` on each Gateway, as in the [principal mapping example](hitch.md#authorize-the-route). Only the Gateway endpoint must be reachable from `hitch-network`.
 
 ```dotenv
-FLASHLIGHT_DATABASE=authrecords
+FLASHLIGHT_HITCH_KEYSPACE=authrecords
 FLASHLIGHT_DATABASES=["authrecords"]
 FLASHLIGHT_HITCH_MODE=gateway
 FLASHLIGHT_HITCH_ENDPOINT=https://gateway:8443

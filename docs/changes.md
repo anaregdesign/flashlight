@@ -24,7 +24,7 @@ The Store policy is static. Do not change it in place or during restore. Keep th
 With the [Hitch connection variables](configuration.md#hitch-connection) set, run the initializer once on an empty Keyspace. The feed and index catalog are immutable. The example adds one asynchronous index and a materialized count per status.
 
 ```sh
-export FLASHLIGHT_DATABASE=flashlight
+export FLASHLIGHT_HITCH_KEYSPACE=flashlight
 export FLASHLIGHT_DATABASES='["flashlight"]'
 FLASHLIGHT_CHANGES='{"topic":"changes","partitions":1,"collections":["tickets"]}' \
 FLASHLIGHT_INDEXES='[{"collection":"tickets","name":"by_status","fields":[{"path":["status"],"type":"string"}],"async":true,"count":true}]' \

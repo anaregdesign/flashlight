@@ -47,7 +47,7 @@ func TestServeClosesStorageOnBindFailure(t *testing.T) {
 }
 
 func TestServeRejectsPlaintextOutsideLoopback(t *testing.T) {
-	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": "0.0.0.0:0"})
+	lookup := testEnv(map[string]string{"FLASHLIGHT_LISTEN_ADDR": "0.0.0.0:8080"})
 	err := serve(t.Context(), lookup, func(string, string) (net.Listener, error) {
 		t.Error("serve tried to bind a plaintext listener outside loopback")
 		return nil, errors.New("unexpected listen call")
@@ -62,7 +62,7 @@ func TestServeRejectsInvalidCertificateBeforeBinding(t *testing.T) {
 	certFile := filepath.Join(root, "missing-cert.pem")
 	keyFile := filepath.Join(root, "missing-key.pem")
 	lookup := testEnv(map[string]string{
-		"FLASHLIGHT_LISTEN_ADDR":   "127.0.0.1:0",
+		"FLASHLIGHT_LISTEN_ADDR":   "127.0.0.1:8080",
 		"FLASHLIGHT_TLS_CERT_FILE": certFile,
 		"FLASHLIGHT_TLS_KEY_FILE":  keyFile,
 	})
