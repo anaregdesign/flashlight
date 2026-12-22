@@ -29,12 +29,12 @@ func TestSingleKeyspaceAndServerRegistry(t *testing.T) {
 	values["FLASHLIGHT_NAMESPACES"] = `["blog","sns"]`
 	values["SEARCHLIGHT_HITCH_MODE"] = "gateway"
 	values["WHISTLE_HITCH_KEYSPACE"] = "other"
-	db, _, _, err := LoadInitializer(lookup(values))
+	db, _, _, _, err := LoadInitializer(lookup(values))
 	if err != nil || db.Keyspace != "flashlight.blog" || db.Mode != Direct {
 		t.Fatalf("initializer: %v, %v", db, err)
 	}
 	delete(values, "FLASHLIGHT_NAMESPACE")
-	if _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), namespaceSetting.name) {
+	if _, _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), namespaceSetting.name) {
 		t.Fatalf("missing Keyspace: %v", err)
 	}
 	values["FLASHLIGHT_NAMESPACE"] = ""
@@ -56,7 +56,7 @@ func TestCommandExamples(t *testing.T) {
 	}{
 		{"Server", "", func(l Lookup) error { _, err := LoadServer(l); return err }},
 		{"hosting", "", func(l Lookup) error { _, err := LoadHosted(l); return err }},
-		{"init", "", func(l Lookup) error { _, _, _, err := LoadInitializer(l); return err }},
+		{"init", "", func(l Lookup) error { _, _, _, _, err := LoadInitializer(l); return err }},
 		{"probe", "", func(l Lookup) error { _, err := LoadProbe(l); return err }},
 		{"project", workerPrincipal.name, loadProject},
 		{"project", workerPartition.name, loadProject},

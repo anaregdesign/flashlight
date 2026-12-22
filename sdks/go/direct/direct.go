@@ -1,5 +1,5 @@
 // Package direct executes Flashlight operations in a trusted Go process.
-// It borrows initialized Hitch Keyspaces and never starts a listener or worker.
+// It borrows initialized Hitch Keyspaces and never starts a listener or projection worker.
 package direct
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"sync"
 
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/sdks/go"
@@ -30,6 +31,8 @@ type Config struct {
 	Limits                Limits
 	ApplyLatencyOutput    string
 	IncludeProcessMetrics bool
+	// CollectTTL schedules cleanup for collections enabled in their manifests.
+	CollectTTL bool
 }
 
 // Runtime holds an immutable registry. The host owns all Hitch clients.
@@ -41,6 +44,7 @@ type Runtime struct {
 	ready     func(context.Context) bool
 	lifetime  context.Context
 	stop      context.CancelFunc
+	cleanup   sync.WaitGroup
 }
 
 // Open checks every existing manifest before returning a usable runtime.
@@ -90,8 +94,12 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		stop()
 		return nil, err
 	}
-	return &Runtime{services: services, callers: maps.Clone(cfg.Callers), ready: hitchstore.Readiness(stores),
-		lifetime: lifetime, stop: stop, telemetry: telemetry, admission: newAdmission(cfg.Limits, telemetry)}, nil
+	r := &Runtime{services: services, callers: maps.Clone(cfg.Callers), ready: hitchstore.Readiness(stores),
+		lifetime: lifetime, stop: stop, telemetry: telemetry, admission: newAdmission(cfg.Limits, telemetry)}
+	if cfg.CollectTTL {
+		r.startTTL(stores)
+	}
+	return r, nil
 }
 
 // Close prevents new work and requests cancellation of outstanding calls.
@@ -99,6 +107,7 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 func (r *Runtime) Close() error {
 	r.Drain()
 	r.stop()
+	r.cleanup.Wait()
 	r.telemetry.Wait()
 	return nil
 }

@@ -22,6 +22,7 @@ The [hosting glossary](hosting.md#glossary) defines the host and shared service 
 | --- | --- | --- |
 | FL-NS-01 to FL-NS-05 | [Namespace](namespace.md) | Resolve an explicit Namespace, isolate data and share projection capacity. |
 | FL-HOST-01 to FL-HOST-06 | [Hosting](hosting.md) | Load and mount the authenticated Document API and its metrics. Drain the Runtime before releasing storage. |
+| TTL-01 to TTL-04 | [Document TTL](document-ttl.md) | Select disposable data explicitly, fence renewal and delete in bounded passes. |
 | GO-01 to GO-06 | [Go SDK](../sdks/go/contract.md) | Bind the caller and execution route. Share behavior across Direct and Remote. |
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |

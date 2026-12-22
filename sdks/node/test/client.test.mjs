@@ -79,6 +79,15 @@ test("List and Query follow short pages and Count preserves uint64", async () =>
   assert.equal(await db.count("users", "names", ["Aki"]), large);
 });
 
+test("Document TTL preserves microseconds in Put and masked reads", async () => {
+  const doc = { ...key, id: "ttl" };
+  const expireTime = { seconds: 1700000000n, nanos: 123456000 };
+  await db.put(doc, { name: "Aki" }, { expireTime });
+  assert.deepEqual((await db.get(doc, { mask: [] })).expireTime, expireTime);
+  await assert.rejects(db.put(doc, {}, { expireTime: { ...expireTime, nanos: 1 } }), TypeError);
+  await assert.rejects(db.apply([{ type: "patch", key: doc, mask: [], body: {}, expireTime }]), TypeError);
+});
+
 test("conditional writes preserve timestamps and submit one atomic batch", async () => {
   const doc = { ...key, id: "conditional" };
   const updateTime = await db.put(doc, { name: "Aki" }, { condition: { exists: false } });

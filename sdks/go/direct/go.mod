@@ -5,8 +5,8 @@ go 1.26.11
 require (
 	connectrpc.com/connect v1.21.1
 	github.com/anaregdesign/camp v0.4.0
-	github.com/anaregdesign/flashlight/pb v0.11.0
-	github.com/anaregdesign/flashlight/sdks/go v0.16.0
+	github.com/anaregdesign/flashlight/pb v0.12.0
+	github.com/anaregdesign/flashlight/sdks/go v0.17.0
 	github.com/anaregdesign/hitch/sdk v0.18.0
 	github.com/prometheus/client_golang v1.25.0
 	google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7

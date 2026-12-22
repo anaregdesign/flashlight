@@ -94,6 +94,7 @@ type Operation struct {
 	Body         *pb.MapValue
 	Precondition *Precondition
 	UpdateMask   *FieldMask
+	ExpireTime   *UpdateTime
 }
 
 // Check evaluates an operation against the committed version of its key.

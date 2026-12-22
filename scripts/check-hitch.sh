@@ -93,7 +93,7 @@ fixture_init '[
   {"collection":"orders","name":"status_3","fields":[{"path":["status"],"type":"string"}]},
   {"collection":"orders","name":"status_4","fields":[{"path":["status"],"type":"string"}]},
   {"collection":"tickets","name":"by_status","async":true,"count":true,"fields":[{"path":["status"],"type":"string"}]}
-]' --env FLASHLIGHT_CHANGES="$feed" > "$fixture_dir/init.log" 2>&1
+]' --env FLASHLIGHT_CHANGES="$feed" --env 'FLASHLIGHT_TTL_COLLECTIONS=["temporary"]' > "$fixture_dir/init.log" 2>&1
 fixture_keyspace=secondary fixture_init '[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]' --env FLASHLIGHT_CHANGES="$feed"
 # Both Keyspaces have a configured projection Group. The data identity can
 # initialize secondary, but the operator is only granted flashlight and replay.
@@ -122,7 +122,8 @@ export FLASHLIGHT_TEST_PEER_URL="https://$(docker port "$fixture_name-peer" 8080
 export FLASHLIGHT_TEST_CERT_DIR="$fixture_dir/document"
 fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
 fixture_wait_for_status "$FLASHLIGHT_TEST_PEER_URL/readyz" 204
-go -C server test -mod=readonly -count=1 -run '^TestLiveHitch(Peer)?$' -v ./integration
+go -C server test -mod=readonly -count=1 -run '^TestLiveHitch(Peer|TTL)?$' -v ./integration | tee "$fixture_dir/document.log"
+grep -q '^--- PASS: TestLiveHitchTTL ' "$fixture_dir/document.log"
 
 check_changes() {
     go -C server test -mod=readonly -count=1 -timeout=120s -run "^$1$" -v ./integration

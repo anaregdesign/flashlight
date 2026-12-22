@@ -42,6 +42,7 @@ export interface Document {
   key: Key;
   fields: Record<string, pb.Value>;
   createTime: Timestamp;
+  expireTime?: Timestamp;
   updateTime: Timestamp;
 }
 
@@ -126,7 +127,9 @@ function decodeDocument(doc?: pb.Document): Document {
       (createTime.seconds === updateTime.seconds && createTime.nanos > updateTime.nanos)) {
     throw new Error("document creation time follows update time");
   }
-  return { key: keyOf(doc.key), fields: doc.fields, createTime, updateTime };
+  const result: Document = { key: keyOf(doc.key), fields: doc.fields, createTime, updateTime };
+  if (doc.expireTime !== undefined) result.expireTime = checkedTime(doc.expireTime);
+  return result;
 }
 
 function decodePage(page: pb.ListResponse | pb.QueryResponse): Page {
@@ -207,8 +210,8 @@ export class Namespace {
     return undefined;
   }
 
-  async put(key: Key, body: Body, options: WriteOptions = {}): Promise<Timestamp> {
-    return (await this.apply([{ type: "put", key, body, condition: options.condition }], options))!;
+  async put(key: Key, body: Body, options: WriteOptions & { expireTime?: Timestamp } = {}): Promise<Timestamp> {
+    return (await this.apply([{ type: "put", key, body, condition: options.condition, expireTime: options.expireTime }], options))!;
   }
 
   /** Selected paths absent from the supplied body are deleted. */

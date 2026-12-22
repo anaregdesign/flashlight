@@ -7,6 +7,7 @@ import Configuration
 import Assignment
 import ClientParity
 import Flashlight
+import DocumentTTL
 import Governor
 import Operations
 import Pipeline
@@ -46,6 +47,15 @@ run_cmd do
       `Hosting.drain_blocks, `Hosting.cleanup, `Hosting.recovered,
       `Hosting.Worker.exclusive, `Hosting.Worker.start_iff, `Hosting.Worker.closed,
       `Hosting.Worker.at_most_once, `Hosting.Worker.access_iff, `Hosting.Worker.group_independent,
+      `Flashlight.DocumentTTL.observe_iff, `Flashlight.DocumentTTL.plan_iff,
+      `Flashlight.DocumentTTL.replacement_safe, `Flashlight.DocumentTTL.atomic_delete,
+      `Flashlight.DocumentTTL.initial_consistent, `Flashlight.DocumentTTL.trace_consistent,
+      `Flashlight.DocumentTTL.unknown_needs_reconciliation, `Flashlight.DocumentTTL.bounded,
+      `Flashlight.DocumentTTL.work_bound, `Flashlight.DocumentTTL.first_pass,
+      `Flashlight.DocumentTTL.progresses, `Flashlight.DocumentTTL.late_insertion,
+      `Flashlight.DocumentTTL.Examples.boundary, `Flashlight.DocumentTTL.Examples.stale_replica,
+      `Flashlight.DocumentTTL.Examples.deadline_alone_loses_recreation,
+      `Flashlight.DocumentTTL.Examples.concurrent_collectors, `Flashlight.DocumentTTL.Examples.lost_reply,
       `Flashlight.nextTime_valid_and_fresh, `Flashlight.never_retry_unknown,
       `Flashlight.Projection.Operations.decision_exact, `Flashlight.Projection.Operations.reply_retry_iff,
       `Flashlight.Projection.Operations.malformed_reply_stops, `Flashlight.Watch.valid_key_lengths,
@@ -70,3 +80,23 @@ run_cmd do
   unless count > 0 do
     throwError "Empty proof audit"
   logInfo m!"Verified axiom dependencies for {count} theorem declarations in {models.size} models."
+
+-- Pin the Document TTL decision independently of the model's predicates.
+open Flashlight Flashlight.DocumentTTL in
+example (index : DocumentTTL.Index) (before : DocumentTTL.Store) (a : Attempt) :
+    (plan index before a).isSome = true ↔
+      (a.hint.scope = a.current ∧ a.hint.key = a.key ∧ a.current.enabled = true ∧
+        minTime ≤ a.hint.deadline ∧ a.hint.deadline ≤ maxTime ∧ a.hint.deadline ≤ a.now ∧
+        a.now ≤ maxTime ∧
+        ∃ doc, (before a.key).record = some (.live doc) ∧ doc.updated = a.hint.version ∧
+          doc.body.selected = true ∧ doc.body.deadline = some a.hint.deadline) ∧
+      a.matched ∧ a.size.fits := plan_iff index before a
+
+open Flashlight Flashlight.DocumentTTL in
+example (index : DocumentTTL.Index) (enabled : Nat → Bool) (before : DocumentTTL.Store)
+    (a : Attempt) (ok : Allowed before a) (effect : Projection.tookEffect a.outcome) :
+    (step index before a a.key).record = some (.marker a.hint.version) ∧
+    (step index before a a.key).entries = [] ∧
+    changes index enabled before a a.key = (if enabled a.key then [.delete] else []) ∧
+    ∀ k, k ≠ a.key → step index before a k = before k ∧ changes index enabled before a k = [] :=
+  (atomic_delete index enabled before a).1 ⟨ok, effect⟩

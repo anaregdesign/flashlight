@@ -21,4 +21,6 @@ fixture_start_stores --env 'HITCH_STORE_MESSAGING=[
 fixture_flashlight --rm --entrypoint /runner \
     --mount "type=bind,source=$fixture_dir/runner,target=/runner,readonly" \
     --mount "type=bind,source=$fixture_dir/$fixture_admin,target=/operator,readonly" \
-    --env FLASHLIGHT_SCALE_FIXTURE=disposable "$fixture_hitch_image" -test.v -test.run '^TestScaleProjection$' -test.timeout=5m
+    --env FLASHLIGHT_SCALE_FIXTURE=disposable "$fixture_hitch_image" -test.v -test.run '^Test(ScaleProjection|LiveTTLRecovery)$' -test.timeout=5m | tee "$fixture_dir/scale.log"
+grep -q '^--- PASS: TestScaleProjection ' "$fixture_dir/scale.log"
+grep -q '^--- PASS: TestLiveTTLRecovery ' "$fixture_dir/scale.log"

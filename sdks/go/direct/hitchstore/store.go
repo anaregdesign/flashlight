@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	manifestVersion = 5
-	maxHitchEntries = 128
-	maxHitchMessage = 4 << 20
-	maxHitchKey     = 16 << 10
-	maxHitchValue   = 512 << 10
+	manifestVersion    = 5
+	ttlManifestVersion = 6
+	maxHitchEntries    = 128
+	maxHitchMessage    = 4 << 20
+	maxHitchKey        = 16 << 10
+	maxHitchValue      = 512 << 10
 )
 
 var (
@@ -55,6 +56,7 @@ type Observer interface {
 type Store struct {
 	space     Keyspace
 	history   string
+	ttl       []string
 	catalog   []byte
 	indexes   indexCatalog
 	feed      *document.ChangeFeed
@@ -67,6 +69,7 @@ type Store struct {
 }
 
 type manifest struct {
+	TTL     []string                   `json:"ttl,omitempty"`
 	History string                     `json:"history"`
 	Feed    *document.ChangeFeed       `json:"feed,omitempty"`
 	Version int                        `json:"version"`
@@ -87,7 +90,13 @@ func NamespaceName(space Keyspace) (string, error) {
 	return name, nil
 }
 
-func Initialize(ctx context.Context, space Keyspace, definitions []document.IndexDefinition, feed *document.ChangeFeed) error {
+// Initialize provisions one immutable policy. Only the optional named
+// collections permit selection for Document TTL on full Put.
+func Initialize(ctx context.Context, space Keyspace, definitions []document.IndexDefinition, feed *document.ChangeFeed, ttl ...string) error {
+	version, err := policyVersion(ttl)
+	if err != nil {
+		return err
+	}
 	if _, err := NamespaceName(space); err != nil {
 		return err
 	}
@@ -107,7 +116,7 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 			}
 		}
 	}
-	data, err := json.Marshal(manifest{History: rand.Text(), Feed: feed, Version: manifestVersion, Indexes: definitions})
+	data, err := json.Marshal(manifest{History: rand.Text(), Feed: feed, Version: version, TTL: ttl, Indexes: definitions})
 	if err != nil {
 		return err
 	}
@@ -161,7 +170,10 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		return nil, ErrUninitialized
 	}
 	var m manifest
-	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion || m.Feed != nil && m.Feed.RoutingRevision == 0 || len(m.History) != 26 || bytes.ContainsAny([]byte(m.History), ":/") {
+	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Feed != nil && m.Feed.RoutingRevision == 0 || len(m.History) != 26 || bytes.ContainsAny([]byte(m.History), ":/") {
+		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
+	}
+	if version, err := policyVersion(m.TTL); err != nil || m.Version != version {
 		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
 	}
 	if err := m.Feed.Validate(m.Indexes); err != nil {
@@ -175,7 +187,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{history: m.History, gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
+	s := &Store{history: m.History, ttl: m.TTL, gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if keyspace, ok := space.(*hitch.Keyspace); ok && m.Feed != nil {
 		if _, err := layout(ctx, keyspace, m.Feed); err != nil {

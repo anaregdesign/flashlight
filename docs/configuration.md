@@ -32,6 +32,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_HITCH_OPERATOR_KEY_FILE` | Hitch operator private key, forbidden for data clients | manage | required | PEM file path | — | `/hitch/operator.key` | true |
 | `FLASHLIGHT_HITCH_OPERATION_TIMEOUT` | Deadline for each Hitch operation or subscription opening attempt | Server, hosting, init, project, manage, rebuild | optional | positive Go duration | `10s` | `5s` | false |
 | `FLASHLIGHT_INDEXES` | Secondary index definitions installed at Keyspace initialization | init | optional | JSON array of index definitions | — | `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]` | false |
+| `FLASHLIGHT_TTL_COLLECTIONS` | Immutable opt-in collections for Document TTL | init | optional | JSON array of distinct collection names | — | `["sessions"]` | false |
 | `FLASHLIGHT_CHANGES` | Immutable change feed for selected collections | init, manage | required for manage, optional for init | JSON object | — | `{"topic":"events","partitions":4,"collections":["orders"]}` | false |
 | `FLASHLIGHT_LISTEN_ADDR` | HTTPS listener address with mandatory mTLS | Server | optional | host:port (1–65535) | `127.0.0.1:8080` | `127.0.0.1:8080` | false |
 | `FLASHLIGHT_TLS_CERT_FILE` | Server certificate chain for enabled listeners | Server, project, manage, rebuild | required | PEM file path | — | `/tls/server.pem` | false |

@@ -1,11 +1,11 @@
 # Flashlight Go SDK
 
-Use Remote with Flashlight Server `v0.20.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
+Use Remote with Flashlight Server `v0.21.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
 
 ## Install
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.16.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.17.0
 ```
 
 To upgrade, change the final path component of each Flashlight Go SDK import from `/sdk` to `/sdks/go`. Calls such as `sdk.NewClient` keep the same package name. Run `go mod tidy` and test the application after updating imports. Go releases use the GitHub tag prefix `sdks/go/v`.
@@ -31,6 +31,15 @@ func readUser(ctx context.Context, httpClient *http.Client, baseURL string) (sdk
 ```
 
 For updates, use the [write and query examples](../../docs/service-client-release.md#write-and-patch-with-json). Reconcile an uncertain commit before submitting another write. For [change streams](../../docs/changes.md#consume-changes), acknowledge a delivery only after its effects are durable.
+
+## Select a document for cleanup
+
+In a collection enabled for [Document TTL](../../docs/document-ttl.md),
+use `op, err = op.WithTTL(deadline)` on a full Put before `Apply` or
+returning it from a transaction. Supply an exact microsecond timestamp.
+Reads include the optional `Document.ExpireTime` even with an empty mask.
+Replacing the document without a deadline removes the selection. A patch
+keeps it. Applications still enforce access deadlines.
 
 ## Develop from a checkout
 

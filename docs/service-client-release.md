@@ -5,14 +5,14 @@
 Install the SDK in your application's Go module and pull the Server image for the examples below.
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.16.0
-image=ghcr.io/anaregdesign/flashlight:v0.20.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.17.0
+image=ghcr.io/anaregdesign/flashlight:v0.21.0
 docker pull "$image"
 ```
 
-Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.11.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
+Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.12.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
 
-The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release requires Flashlight manifest version 5.
+The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release uses manifest version 5 without [Document TTL](document-ttl.md) or 6 with it. The expiry index below illustrates application-owned deletion. An ordinary timestamp field never enables automatic cleanup.
 
 ## Start the Server with an expiry index
 

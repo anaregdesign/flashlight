@@ -18,3 +18,4 @@ cat "$tmp/results"
 for suite in SDK Store Governor Scale; do
     grep -q "^--- PASS: TestLean$suite " "$tmp/results"
 done
+scripts/check-ttl.sh

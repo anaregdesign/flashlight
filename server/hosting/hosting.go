@@ -63,7 +63,7 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	h := settings.HTTP
 	sdk, err := direct.Open(ctx, direct.Config{
-		Namespaces: spaces, Callers: auth.Callers(),
+		Namespaces: spaces, Callers: auth.Callers(), CollectTTL: true,
 		Limits:             direct.Limits{MaxInFlight: h.MaxInFlight, RequestTimeout: h.RequestTimeout, WriteTimeout: h.WriteTimeout},
 		ApplyLatencyOutput: settings.ApplyLatencyOutput, IncludeProcessMetrics: standalone,
 	})

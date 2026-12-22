@@ -3,7 +3,7 @@
 Use the [Go SDK contract](../contract.md) with a trusted Go application that may hold Hitch credentials. Install the Direct module to run the document engine inside the application. Remote clients need only [the common module](../README.md).
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.17.0
+go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.18.0
 ```
 
 ## Read from an initialized namespace
@@ -52,6 +52,14 @@ Use `mux.Handle(runtime.Handler(identity))` with an identity function of type `f
 Each Runtime shares two admission pools across its HTTP handlers. Set `Config.Limits` to change the defaults of 32 unary calls, 32 watches, 20 seconds per unary request and 30 seconds per stream write or flush. A zero field selects the default. The Handler admits verified callers before decoding. Each message is bounded at 4 MiB with a further 64 KiB HTTP framing allowance. A watch can remain idle beyond the unary deadline. An occupied watch pool does not block unary acknowledgements. In-process calls via `Runtime.NewClient` use caller deadlines and bypass HTTP admission and Connect measurements.
 
 `Runtime.Metrics()` serves the private registry without authentication. Protect this separate route before mounting it. Set `IncludeProcessMetrics` on only one Runtime per process if the host does not collect them itself. Set `ApplyLatencyOutput` to publish Apply latency samples to a dedicated absolute path. Avoid duplicate admission and instrumentation.
+
+## Schedule physical cleanup
+
+Enable [Document TTL](../../../docs/document-ttl.md) at initialization
+by listing the collections as the final arguments to `hitchstore.Initialize`.
+Set `direct.Config.CollectTTL` to run bounded maintenance passes for
+those collections. The Server and hosting package set this automatically.
+Drain cancels cleanup. Close waits for the pass to return.
 
 ## Run projections and shut down
 

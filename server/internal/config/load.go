@@ -86,12 +86,13 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 	return settings, nil
 }
 
-func LoadInitializer(lookup Lookup) (Namespace, []document.IndexDefinition, *document.ChangeFeed, error) {
+func LoadInitializer(lookup Lookup) (Namespace, []document.IndexDefinition, *document.ChangeFeed, []string, error) {
 	env := environment{lookup: lookup}
 	settings := env.namespace()
 	definitions := read(&env, indexes)
 	feed := read(&env, changes)
-	return settings, definitions, feed, env.err
+	ttl := read(&env, ttlCollections)
+	return settings, definitions, feed, ttl, env.err
 }
 
 // LoadProbe reads the settings needed to check Server readiness with mTLS.

@@ -130,7 +130,7 @@ Keep dependency direction toward the application core. The document layer owns s
 | `04`, same suffix as the primary key | Last projected live document, absent after reconciliation of a deletion |
 | `05`, same index and typed tuple as a covering key without the ID | Positive unsigned 64-bit big-endian materialized count, absent for zero |
 
-Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 5 and valid index and feed definitions. Each initializer generates a fresh random history identifier persisted in that manifest. List and Query bind continuations to that initialized history across replicas. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
+Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires valid index and feed definitions. Manifest version 5 has no cleanup policy. Version 6 requires a nonempty, immutable list of [Document TTL](document-ttl.md) collections. Both use the same storage codec. Each initializer generates a fresh random history identifier persisted in that manifest. List and Query bind continuations to that initialized history across replicas. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
 
 ### Independent writes and document history
 
