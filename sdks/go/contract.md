@@ -65,12 +65,3 @@ The model classifies calls after authentication and validation. It does not prov
 ## GO-06 Publish in dependency order
 
 Check each module independently. Publish the common module, then the Direct module, then the Server. Verify a clean consumer of each tag and the published Server image. Existing Protobuf paths and stored data retain their formats.
-
-## Change positions (FL-PROJ-SCALE-01)
-
-A reader selects a zero-based partition in its Namespace. The transport
-accepts indices 0 through 131071, derived from the 1 MiB layout budget
-and one 64-bit guard per position. The Server still checks the actual
-Topic count and caller grants. An ACK uses exactly the same Namespace,
-consumer and partition as the frame. A reader does not need assignment
-management permissions. See [Flashlight #148](https://github.com/anaregdesign/flashlight/issues/148).
