@@ -35,3 +35,12 @@ For updates, use the [write and query examples](../../docs/service-client-releas
 ## Develop from a checkout
 
 Run `go test -race ./...` from `sdks/go/` to test against the local Protobuf module. Run `GOWORK=off go test -race ./...` to test the pinned dependency used by applications.
+
+## Change positions (FL-PROJ-SCALE-01)
+
+A reader selects a zero-based partition in its Namespace. The transport
+accepts indices 0 through 131071, derived from the 1 MiB layout budget
+and one 64-bit guard per position. The Server still checks the actual
+Topic count and caller grants. An ACK uses exactly the same Namespace,
+consumer and partition as the frame. A reader does not need assignment
+management permissions. See [Flashlight #148](https://github.com/anaregdesign/flashlight/issues/148).
