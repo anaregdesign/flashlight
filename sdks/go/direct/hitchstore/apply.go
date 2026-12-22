@@ -58,6 +58,9 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 
 	keys := make([][]byte, len(operations))
 	for i, op := range operations {
+		if op.ExpireTime != nil && (op.Kind != document.Put || op.UpdateMask != nil || !op.ExpireTime.Valid() || !s.ttlEnabled(op.Key.Collection)) {
+			return nil, fmt.Errorf("invalid or disabled Document TTL: %w", document.ErrInvalidArgument)
+		}
 		keys[i] = storageKey(op.Key)
 	}
 	for range applyAttempts {
@@ -71,22 +74,11 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		started := time.Now()
-		err = submit(ctx, s.space, request)
-		outcome := "not_applied"
+		err = s.commit(ctx, request)
 		switch {
 		case errors.Is(err, hitch.ErrUnknownCommit):
-			outcome = "unknown"
-		case err == nil:
-			outcome = "committed"
-		}
-		if s.observer != nil {
-			s.observer.ObserveHitchCommit(time.Since(started), outcome)
-		}
-		switch {
-		case outcome == "unknown":
 			return nil, errors.Join(document.ErrUnknownCommit, err)
-		case outcome == "committed":
+		case err == nil:
 			return stamp, nil
 		case err == errCheckFailed, errors.Is(err, hitch.ErrTransactionConflict):
 			// A mismatched observation or explicit transaction conflict is
@@ -98,11 +90,31 @@ func (s *Store) Apply(ctx context.Context, operations []document.Operation) (*do
 	return nil, fmt.Errorf("Hitch transaction could not validate its observations: %w", document.ErrConflict)
 }
 
+func (s *Store) commit(ctx context.Context, request *hitch.ApplyRequest) error {
+	started := time.Now()
+	err := submit(ctx, s.space, request)
+	outcome := "not_applied"
+	switch {
+	case errors.Is(err, hitch.ErrUnknownCommit):
+		outcome = "unknown"
+	case err == nil:
+		outcome = "committed"
+	}
+	if s.observer != nil {
+		s.observer.ObserveHitchCommit(time.Since(started), outcome)
+	}
+	return err
+}
+
 func (s *Store) prepare(ctx context.Context, operations []document.Operation, keys [][]byte) (*hitch.ApplyRequest, *document.UpdateTime, error) {
 	results, err := s.space.BatchGetKeys(ctx, keys)
 	if err != nil {
 		return nil, nil, storageError(err)
 	}
+	return s.plan(ctx, operations, keys, results)
+}
+
+func (s *Store) plan(ctx context.Context, operations []document.Operation, keys [][]byte, results []*hitch.BatchGetResult) (*hitch.ApplyRequest, *document.UpdateTime, error) {
 	if len(results) != len(keys) {
 		return nil, nil, errors.New("incomplete Hitch Apply preparation")
 	}
@@ -164,6 +176,7 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 		case document.Put:
 			body := op.Body
 			if op.UpdateMask != nil {
+				var err error
 				body, err = op.UpdateMask.Merge(previous, op.Body)
 				if err != nil {
 					return nil, nil, err
@@ -176,7 +189,12 @@ func (s *Store) prepare(ctx context.Context, operations []document.Operation, ke
 			if current != nil {
 				created = document.UpdateTime(current.CreateTime.AsTime().UnixMicro())
 			}
-			value, err := encodeDocument(op.Key, created, *stamp, body)
+			expires := op.ExpireTime
+			if op.UpdateMask != nil && current.GetExpireTime() != nil {
+				deadline := document.UpdateTime(current.ExpireTime.AsTime().UnixMicro())
+				expires = &deadline
+			}
+			value, err := encodeDocument(op.Key, created, *stamp, body, expires)
 			if err != nil {
 				return nil, nil, err
 			}

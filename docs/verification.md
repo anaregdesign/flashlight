@@ -28,6 +28,7 @@ The live fixture also needs Docker.
 (cd formal && lake build && lake env lean -DwarningAsError=true Verify.lean)
 scripts/check-client-parity.sh sdks/go/direct
 scripts/check-environment.sh
+scripts/check-ttl.sh
 scripts/check-operations.sh
 scripts/check-authentication.sh
 scripts/check-modules.sh
@@ -111,3 +112,58 @@ after building the models. The CI gate replays the module with
 | FL-NS-03 | The live peer and public host tests check same-ID isolation, indexes, replica continuations, crossed List and Query tokens and rejection of a crossed change ACK with durable redelivery. | Hitch enforces token and assignment fences. No proof of the transport or Hitch implementation. |
 | FL-NS-04 | `ack_iff` and 24 oracle cases check the ACK gate. `TestManagedFence` changes principal, consumer, generation, history and policy. `TestNamespacePoolBounds` compares one and ten registrations using a fake clock. Both observe one receive goroutine, one stream, one control, zero idle and one busy worker, a queue limit of one and 21,233,664 reserved bytes. Cancellation returns all active charges to zero. | The test uses an in-memory feed. One shared client per projection handle and deadlines scoped to active Steps are construction properties. Actual connection counts, timer allocations, byte-level RSS, throughput and fairness under arbitrary failures are unverified. |
 | FL-NS-05 | `scripts/check-hitch.sh` exercises fresh initialization, refusal of populated or inaccessible destinations, durable restart, worker replacement, rebuild and external hosting against three Stores on each route. | Recovery assumes durable Hitch state. The server checks the manifest's feed definition. The projection principal checks the protected Group policy and cursor on opening. |
+
+### Document TTL
+
+[Issue #151](https://github.com/anaregdesign/flashlight/issues/151)
+adds [Document TTL](document-ttl.md) to `12e0964`.
+[DocumentTTL.lean](../formal/DocumentTTL.lean) imports the existing
+Apply and projection models. Run the Lean build and audit above, then
+`(cd formal && lake env leanchecker -v DocumentTTL && sh check-negative.sh)`.
+[Verify.lean](../formal/Verify.lean) checks the decision and successful
+Delete signatures independently of the proof bodies.
+
+| Requirement | Proven in the model | Executable Lean cases |
+| --- | --- | --- |
+| TTL-01 | `observe_iff` characterizes eligibility in both directions. | `boundary` covers equality, early and late samples, disabled policy, absent or invalid deadline and missing selection. |
+| TTL-02 | `plan_iff` requires exact live identity, scope, time, revision match and size admission. `replacement_safe` uses the prior live or marker time across a Put. | `stale_replica`, `concurrent_collectors` and `deadline_alone_loses_recreation` exercise renewal, competing decisions and recreation from an empty store. |
+| TTL-03 | `atomic_delete` covers success and rejection, including both hidden outcomes. `initial_consistent` and `trace_consistent` preserve synchronous indexes over arbitrary cleanup attempts. `unknown_needs_reconciliation` requires a new eligible read before another submission. | `lost_reply` tries blind replay and restart after both outcomes, then reconciles from the primary. |
+| TTL-04 | `bounded` and `work_bound` bound physical keys and candidates. `first_pass` resets missing or stale cursors. `progresses` gives a nonempty page for a positive budget and nonempty suffix. | `late_insertion` witnesses a miss and a later visit with no shared snapshot. |
+
+**Tested** — [The comparison](../scripts/check-ttl.sh) invokes
+[the Lean model](../scripts/verify-ttl.lean) and
+[the production collector](../sdks/go/direct/hitchstore/ttl.go).
+It checks 5,760 deterministic traces covering six optional deadlines,
+eight scan and eight validation samples, five intervening operations and
+three submission outcomes. Each trace compares attempts, unknown commit,
+visibility, the retained version, synchronous query rows and publication
+on a single-key change feed with a Hitch double. It does not model
+the transport. The Go test also exercises scope changes and pagination.
+
+| Requirement | Implementation | Additional tests |
+| --- | --- | --- |
+| TTL-01 | `LoadInitializer`, `Operation.WithTTL`, `Store.Apply` | `TestLoadInitializerTTL`, `TestDocumentTTL`, the Node and Bun loopback fixtures and `TestLiveHitchTTL` |
+| TTL-02 | `Store.reclaim` | `TestTTLFences` covers stale primary reads, manifest and key conflicts. `TestLiveTTLRecovery` races two actual submissions. |
+| TTL-03 | `Store.plan`, `validateBatch` and `Store.commit` | `TestApplyChecksExpandedCountAndWireBudgetBeforeSubmitting` and `TestLiveTTLRecovery` cover limits, injected reply loss before or after a real commit and reopening. |
+| TTL-04 | `Collector.Pass` and `Runtime.startTTL` | `TestTTLWalk`, `TestDocumentTTLLifetime` and two live Servers sharing one policy |
+
+Run [the live checks](../scripts/check-hitch.sh) and repeat
+`scripts/check-scale.sh` with `HITCH_FIXTURE_MODE=direct` and
+`HITCH_FIXTURE_MODE=gateway`. Each uses three disposable Hitch Stores.
+The fault injector wraps the public SDK and drops a successful decision
+or returns an unknown result before dispatch. The tests reopen storage
+with new cursors. The [CI gate](../.github/workflows/ci.yml) reruns both
+routes and compares Lean to Go on the same checkout.
+
+**Assumed** — A valid clock sample uses signed Unix microseconds and
+does not lead the trusted time. Scope and policy are fenced at the
+validation point. The existing Hitch revision, atomicity and marker
+assumptions apply. The model takes revision agreement and encoded size
+as inputs. Natural numbers abstract exact IDs and physical key order.
+A read in the scheduling model supplies a fresh primary observation.
+The page model denotes an exclusive seek over ordered keys.
+
+**Unverified** — Production clock accuracy, every possible crash and
+restore sequence, scheduler fairness, memory and I/O under load and
+eventual collection are outside these checks. An expired Document may
+remain visible indefinitely. The application must enforce access expiry.

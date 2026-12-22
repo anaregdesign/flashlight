@@ -130,7 +130,9 @@ type Document struct {
 	// recreation after deletion. It does not order changes to different keys.
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// The server-assigned time of the current document's creation.
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// Optional inclusive physical cleanup deadline. Does not restrict reads.
+	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -189,6 +191,13 @@ func (x *Document) GetUpdateTime() *timestamppb.Timestamp {
 func (x *Document) GetCreateTime() *timestamppb.Timestamp {
 	if x != nil {
 		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Document) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
 	}
 	return nil
 }
@@ -1575,7 +1584,11 @@ type Put struct {
 	// A supplied mask applies a partial update. A selected field missing from
 	// the supplied body is deleted. An omitted mask replaces all fields.
 	// An empty mask preserves all fields and still advances the update time.
-	UpdateMask    *DocumentMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	UpdateMask *DocumentMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
+	// Select a full Put for Document TTL in an enabled collection. Exact
+	// microseconds only. Omission clears selection on replacement. A masked
+	// write must omit this field and preserves existing selection.
+	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1620,6 +1633,13 @@ func (x *Put) GetBody() *MapValue {
 func (x *Put) GetUpdateMask() *DocumentMask {
 	if x != nil {
 		return x.UpdateMask
+	}
+	return nil
+}
+
+func (x *Put) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
 	}
 	return nil
 }
@@ -2330,14 +2350,16 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\n" +
 	"collection\x18\x01 \x01(\tR\n" +
 	"collection\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xc0\x02\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xfd\x02\n" +
 	"\bDocument\x12,\n" +
 	"\x03key\x18\x01 \x01(\v2\x1a.flashlight.v1.DocumentKeyR\x03key\x12;\n" +
 	"\x06fields\x18\x02 \x03(\v2#.flashlight.v1.Document.FieldsEntryR\x06fields\x12;\n" +
 	"\vupdate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"updateTime\x12;\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\x1aO\n" +
+	"createTime\x12;\n" +
+	"\vexpire_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\x1aO\n" +
 	"\vFieldsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12*\n" +
 	"\x05value\x18\x02 \x01(\v2\x14.flashlight.v1.ValueR\x05value:\x028\x01\"\x98\x01\n" +
@@ -2441,11 +2463,13 @@ const file_flashlight_v1_document_proto_rawDesc = "" +
 	"\x06delete\x18\x03 \x01(\v2\x15.flashlight.v1.DeleteH\x00R\x06delete\x12,\n" +
 	"\x05check\x18\x04 \x01(\v2\x14.flashlight.v1.CheckH\x00R\x05check\x12F\n" +
 	"\x10current_document\x18\x05 \x01(\v2\x1b.flashlight.v1.PreconditionR\x0fcurrentDocumentB\b\n" +
-	"\x06change\"\x88\x01\n" +
+	"\x06change\"\xc5\x01\n" +
 	"\x03Put\x12+\n" +
 	"\x04body\x18\x01 \x01(\v2\x17.flashlight.v1.MapValueR\x04body\x12<\n" +
 	"\vupdate_mask\x18\x03 \x01(\v2\x1b.flashlight.v1.DocumentMaskR\n" +
-	"updateMaskJ\x04\b\x02\x10\x03R\x10current_document\" \n" +
+	"updateMask\x12;\n" +
+	"\vexpire_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTimeJ\x04\b\x02\x10\x03R\x10current_document\" \n" +
 	"\x06DeleteJ\x04\b\x01\x10\x02R\x10current_document\"\x1f\n" +
 	"\x05CheckJ\x04\b\x01\x10\x02R\x10current_document\"y\n" +
 	"\fPrecondition\x12\x18\n" +
@@ -2569,70 +2593,72 @@ var file_flashlight_v1_document_proto_depIdxs = []int32{
 	33, // 1: flashlight.v1.Document.fields:type_name -> flashlight.v1.Document.FieldsEntry
 	35, // 2: flashlight.v1.Document.update_time:type_name -> google.protobuf.Timestamp
 	35, // 3: flashlight.v1.Document.create_time:type_name -> google.protobuf.Timestamp
-	34, // 4: flashlight.v1.MapValue.fields:type_name -> flashlight.v1.MapValue.FieldsEntry
-	5,  // 5: flashlight.v1.ArrayValue.values:type_name -> flashlight.v1.Value
-	0,  // 6: flashlight.v1.Value.null_value:type_name -> flashlight.v1.NullValue
-	3,  // 7: flashlight.v1.Value.map_value:type_name -> flashlight.v1.MapValue
-	4,  // 8: flashlight.v1.Value.array_value:type_name -> flashlight.v1.ArrayValue
-	36, // 9: flashlight.v1.Value.date_value:type_name -> google.type.Date
-	35, // 10: flashlight.v1.Value.timestamp_value:type_name -> google.protobuf.Timestamp
-	1,  // 11: flashlight.v1.GetRequest.key:type_name -> flashlight.v1.DocumentKey
-	11, // 12: flashlight.v1.GetRequest.mask:type_name -> flashlight.v1.DocumentMask
-	2,  // 13: flashlight.v1.GetResponse.document:type_name -> flashlight.v1.Document
-	1,  // 14: flashlight.v1.BatchGetRequest.keys:type_name -> flashlight.v1.DocumentKey
-	11, // 15: flashlight.v1.BatchGetRequest.mask:type_name -> flashlight.v1.DocumentMask
-	10, // 16: flashlight.v1.BatchGetResponse.results:type_name -> flashlight.v1.BatchGetResult
-	2,  // 17: flashlight.v1.BatchGetResult.found:type_name -> flashlight.v1.Document
-	1,  // 18: flashlight.v1.BatchGetResult.missing:type_name -> flashlight.v1.DocumentKey
-	37, // 19: flashlight.v1.DocumentMask.field_paths:type_name -> flashlight.v1.FieldPath
-	11, // 20: flashlight.v1.ListRequest.mask:type_name -> flashlight.v1.DocumentMask
-	2,  // 21: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
-	15, // 22: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
-	16, // 23: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
-	11, // 24: flashlight.v1.QueryRequest.mask:type_name -> flashlight.v1.DocumentMask
-	36, // 25: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
-	35, // 26: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
-	0,  // 27: flashlight.v1.Scalar.null_value:type_name -> flashlight.v1.NullValue
-	15, // 28: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
-	15, // 29: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
-	2,  // 30: flashlight.v1.QueryResponse.documents:type_name -> flashlight.v1.Document
-	19, // 31: flashlight.v1.ApplyRequest.batch:type_name -> flashlight.v1.Operation
-	1,  // 32: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
-	20, // 33: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
-	21, // 34: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
-	22, // 35: flashlight.v1.Operation.check:type_name -> flashlight.v1.Check
-	23, // 36: flashlight.v1.Operation.current_document:type_name -> flashlight.v1.Precondition
-	3,  // 37: flashlight.v1.Put.body:type_name -> flashlight.v1.MapValue
-	11, // 38: flashlight.v1.Put.update_mask:type_name -> flashlight.v1.DocumentMask
-	35, // 39: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
-	35, // 40: flashlight.v1.ApplyResponse.update_time:type_name -> google.protobuf.Timestamp
-	15, // 41: flashlight.v1.CountRequest.tuple:type_name -> flashlight.v1.Scalar
-	1,  // 42: flashlight.v1.DocumentChange.key:type_name -> flashlight.v1.DocumentKey
-	35, // 43: flashlight.v1.DocumentChange.update_time:type_name -> google.protobuf.Timestamp
-	28, // 44: flashlight.v1.WatchChangesResponse.changes:type_name -> flashlight.v1.DocumentChange
-	5,  // 45: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
-	5,  // 46: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
-	6,  // 47: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
-	8,  // 48: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
-	12, // 49: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
-	14, // 50: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
-	18, // 51: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
-	26, // 52: flashlight.v1.DocumentService.Count:input_type -> flashlight.v1.CountRequest
-	29, // 53: flashlight.v1.DocumentService.WatchChanges:input_type -> flashlight.v1.WatchChangesRequest
-	31, // 54: flashlight.v1.DocumentService.AckChanges:input_type -> flashlight.v1.AckChangesRequest
-	7,  // 55: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
-	9,  // 56: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
-	13, // 57: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
-	17, // 58: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
-	24, // 59: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
-	27, // 60: flashlight.v1.DocumentService.Count:output_type -> flashlight.v1.CountResponse
-	30, // 61: flashlight.v1.DocumentService.WatchChanges:output_type -> flashlight.v1.WatchChangesResponse
-	32, // 62: flashlight.v1.DocumentService.AckChanges:output_type -> flashlight.v1.AckChangesResponse
-	55, // [55:63] is the sub-list for method output_type
-	47, // [47:55] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	35, // 4: flashlight.v1.Document.expire_time:type_name -> google.protobuf.Timestamp
+	34, // 5: flashlight.v1.MapValue.fields:type_name -> flashlight.v1.MapValue.FieldsEntry
+	5,  // 6: flashlight.v1.ArrayValue.values:type_name -> flashlight.v1.Value
+	0,  // 7: flashlight.v1.Value.null_value:type_name -> flashlight.v1.NullValue
+	3,  // 8: flashlight.v1.Value.map_value:type_name -> flashlight.v1.MapValue
+	4,  // 9: flashlight.v1.Value.array_value:type_name -> flashlight.v1.ArrayValue
+	36, // 10: flashlight.v1.Value.date_value:type_name -> google.type.Date
+	35, // 11: flashlight.v1.Value.timestamp_value:type_name -> google.protobuf.Timestamp
+	1,  // 12: flashlight.v1.GetRequest.key:type_name -> flashlight.v1.DocumentKey
+	11, // 13: flashlight.v1.GetRequest.mask:type_name -> flashlight.v1.DocumentMask
+	2,  // 14: flashlight.v1.GetResponse.document:type_name -> flashlight.v1.Document
+	1,  // 15: flashlight.v1.BatchGetRequest.keys:type_name -> flashlight.v1.DocumentKey
+	11, // 16: flashlight.v1.BatchGetRequest.mask:type_name -> flashlight.v1.DocumentMask
+	10, // 17: flashlight.v1.BatchGetResponse.results:type_name -> flashlight.v1.BatchGetResult
+	2,  // 18: flashlight.v1.BatchGetResult.found:type_name -> flashlight.v1.Document
+	1,  // 19: flashlight.v1.BatchGetResult.missing:type_name -> flashlight.v1.DocumentKey
+	37, // 20: flashlight.v1.DocumentMask.field_paths:type_name -> flashlight.v1.FieldPath
+	11, // 21: flashlight.v1.ListRequest.mask:type_name -> flashlight.v1.DocumentMask
+	2,  // 22: flashlight.v1.ListResponse.documents:type_name -> flashlight.v1.Document
+	15, // 23: flashlight.v1.QueryRequest.equal_prefix:type_name -> flashlight.v1.Scalar
+	16, // 24: flashlight.v1.QueryRequest.next_range:type_name -> flashlight.v1.Range
+	11, // 25: flashlight.v1.QueryRequest.mask:type_name -> flashlight.v1.DocumentMask
+	36, // 26: flashlight.v1.Scalar.date_value:type_name -> google.type.Date
+	35, // 27: flashlight.v1.Scalar.timestamp_value:type_name -> google.protobuf.Timestamp
+	0,  // 28: flashlight.v1.Scalar.null_value:type_name -> flashlight.v1.NullValue
+	15, // 29: flashlight.v1.Range.lower:type_name -> flashlight.v1.Scalar
+	15, // 30: flashlight.v1.Range.upper:type_name -> flashlight.v1.Scalar
+	2,  // 31: flashlight.v1.QueryResponse.documents:type_name -> flashlight.v1.Document
+	19, // 32: flashlight.v1.ApplyRequest.batch:type_name -> flashlight.v1.Operation
+	1,  // 33: flashlight.v1.Operation.key:type_name -> flashlight.v1.DocumentKey
+	20, // 34: flashlight.v1.Operation.put:type_name -> flashlight.v1.Put
+	21, // 35: flashlight.v1.Operation.delete:type_name -> flashlight.v1.Delete
+	22, // 36: flashlight.v1.Operation.check:type_name -> flashlight.v1.Check
+	23, // 37: flashlight.v1.Operation.current_document:type_name -> flashlight.v1.Precondition
+	3,  // 38: flashlight.v1.Put.body:type_name -> flashlight.v1.MapValue
+	11, // 39: flashlight.v1.Put.update_mask:type_name -> flashlight.v1.DocumentMask
+	35, // 40: flashlight.v1.Put.expire_time:type_name -> google.protobuf.Timestamp
+	35, // 41: flashlight.v1.Precondition.update_time:type_name -> google.protobuf.Timestamp
+	35, // 42: flashlight.v1.ApplyResponse.update_time:type_name -> google.protobuf.Timestamp
+	15, // 43: flashlight.v1.CountRequest.tuple:type_name -> flashlight.v1.Scalar
+	1,  // 44: flashlight.v1.DocumentChange.key:type_name -> flashlight.v1.DocumentKey
+	35, // 45: flashlight.v1.DocumentChange.update_time:type_name -> google.protobuf.Timestamp
+	28, // 46: flashlight.v1.WatchChangesResponse.changes:type_name -> flashlight.v1.DocumentChange
+	5,  // 47: flashlight.v1.Document.FieldsEntry.value:type_name -> flashlight.v1.Value
+	5,  // 48: flashlight.v1.MapValue.FieldsEntry.value:type_name -> flashlight.v1.Value
+	6,  // 49: flashlight.v1.DocumentService.Get:input_type -> flashlight.v1.GetRequest
+	8,  // 50: flashlight.v1.DocumentService.BatchGet:input_type -> flashlight.v1.BatchGetRequest
+	12, // 51: flashlight.v1.DocumentService.List:input_type -> flashlight.v1.ListRequest
+	14, // 52: flashlight.v1.DocumentService.Query:input_type -> flashlight.v1.QueryRequest
+	18, // 53: flashlight.v1.DocumentService.Apply:input_type -> flashlight.v1.ApplyRequest
+	26, // 54: flashlight.v1.DocumentService.Count:input_type -> flashlight.v1.CountRequest
+	29, // 55: flashlight.v1.DocumentService.WatchChanges:input_type -> flashlight.v1.WatchChangesRequest
+	31, // 56: flashlight.v1.DocumentService.AckChanges:input_type -> flashlight.v1.AckChangesRequest
+	7,  // 57: flashlight.v1.DocumentService.Get:output_type -> flashlight.v1.GetResponse
+	9,  // 58: flashlight.v1.DocumentService.BatchGet:output_type -> flashlight.v1.BatchGetResponse
+	13, // 59: flashlight.v1.DocumentService.List:output_type -> flashlight.v1.ListResponse
+	17, // 60: flashlight.v1.DocumentService.Query:output_type -> flashlight.v1.QueryResponse
+	24, // 61: flashlight.v1.DocumentService.Apply:output_type -> flashlight.v1.ApplyResponse
+	27, // 62: flashlight.v1.DocumentService.Count:output_type -> flashlight.v1.CountResponse
+	30, // 63: flashlight.v1.DocumentService.WatchChanges:output_type -> flashlight.v1.WatchChangesResponse
+	32, // 64: flashlight.v1.DocumentService.AckChanges:output_type -> flashlight.v1.AckChangesResponse
+	57, // [57:65] is the sub-list for method output_type
+	49, // [49:57] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_flashlight_v1_document_proto_init() }

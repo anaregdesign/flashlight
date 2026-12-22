@@ -17,7 +17,7 @@ export interface Timestamp {
 export type Precondition = { exists: boolean } | { updateTime: Timestamp };
 
 export type Operation = { key: Key } & (
-  | { type: "put"; body: Body; condition?: Precondition }
+  | { type: "put"; body: Body; condition?: Precondition; expireTime?: Timestamp }
   | { type: "patch"; body: Body; mask: readonly string[]; condition?: Precondition }
   | { type: "delete"; condition?: Precondition }
   | { type: "check"; condition: Precondition }
@@ -46,6 +46,7 @@ function precondition(condition: Precondition | undefined): pb.Precondition | un
 }
 
 export function encodeOperation(op: Operation): pb.Operation {
+  if ("expireTime" in op && op.type !== "put") throw new TypeError("Document TTL requires a full Put");
   const key = op.key;
   const currentDocument = precondition(op.condition);
   switch (op.type) {
@@ -53,8 +54,9 @@ export function encodeOperation(op: Operation): pb.Operation {
     case "patch": {
       const updateMask = op.type === "patch" ? documentMask(op.mask) : undefined;
       const body = encodeBody(op.body);
+      const expireTime = op.type === "put" && op.expireTime !== undefined ? checkedTime(op.expireTime) : undefined;
       return create(pb.OperationSchema, {
-        key, currentDocument, change: { case: "put", value: { body, updateMask } },
+        key, currentDocument, change: { case: "put", value: { body, updateMask, expireTime } },
       });
     }
     case "delete":

@@ -1,8 +1,12 @@
 name = "flashlight"
-defaultTargets = ["Namespace", "Hosting", "Authentication", "ServiceOperations", "Configuration", "ClientParity", "Flashlight", "Projection", "Watch", "Pipeline", "Operations", "Governor", "Rebuild", "Assignment"]
+defaultTargets = ["Namespace", "Hosting", "Authentication", "ServiceOperations", "Configuration", "ClientParity", "Flashlight", "DocumentTTL", "Projection", "Watch", "Pipeline", "Operations", "Governor", "Rebuild", "Assignment"]
 
 [[lean_lib]]
 name = "Flashlight"
+leanOptions = { warningAsError = true }
+
+[[lean_lib]]
+name = "DocumentTTL"
 leanOptions = { warningAsError = true }
 
 [[lean_lib]]

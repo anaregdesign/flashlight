@@ -96,6 +96,9 @@ func (s *Service) Apply(ctx context.Context, operations []Operation) (*UpdateTim
 		if !op.Precondition.valid() || op.Kind == Check && op.Precondition == nil {
 			return nil, fmt.Errorf("operation %d has an invalid precondition: %w", i, ErrInvalidArgument)
 		}
+		if op.ExpireTime != nil && (op.Kind != Put || op.UpdateMask != nil || !op.ExpireTime.Valid()) {
+			return nil, fmt.Errorf("operation %d has an invalid Document TTL: %w", i, ErrInvalidArgument)
+		}
 		switch op.Kind {
 		case Put:
 			var err error

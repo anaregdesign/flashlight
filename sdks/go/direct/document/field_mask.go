@@ -67,6 +67,7 @@ func (m FieldMask) Project(doc *pb.Document) *pb.Document {
 	return &pb.Document{
 		Key:        doc.GetKey(),
 		CreateTime: doc.GetCreateTime(),
+		ExpireTime: doc.GetExpireTime(),
 		UpdateTime: doc.GetUpdateTime(),
 		Fields:     projectMaskFields(doc.GetFields(), m.root.children),
 	}

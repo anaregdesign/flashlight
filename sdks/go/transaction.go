@@ -107,19 +107,18 @@ func guardedOperations(keys []Key, guards map[Key]*Precondition, writes []Operat
 		}
 		delete(guards, key)
 
-		var guarded Operation
-		switch change := wire.GetChange().(type) {
-		case *pb.Operation_Put:
-			guarded = putOperation(key, change.Put.GetBody(), change.Put.GetUpdateMask(), guard)
-		case *pb.Operation_Delete:
-			guarded = DeleteOperation(key, guard)
+		switch wire.GetChange().(type) {
+		case *pb.Operation_Put, *pb.Operation_Delete:
 		default:
 			return nil, fmt.Errorf("transaction operation %d must be a Put or Delete", i)
 		}
 		if err := checkTransactionPrecondition(wire.GetCurrentDocument(), guard.toProto()); err != nil {
 			return nil, fmt.Errorf("transaction operation %d: %w", i, err)
 		}
-		operations = append(operations, guarded)
+		// Install the read guard without reconstructing or dropping Put metadata.
+		operations = append(operations, Operation{message: &pb.Operation{
+			Key: wire.Key, CurrentDocument: guard.toProto(), Change: wire.Change,
+		}})
 	}
 	for _, key := range keys {
 		if guard := guards[key]; guard != nil {

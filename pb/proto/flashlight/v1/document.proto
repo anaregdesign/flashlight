@@ -34,6 +34,8 @@ message Document {
   google.protobuf.Timestamp update_time = 3;
   // The server-assigned time of the current document's creation.
   google.protobuf.Timestamp create_time = 4;
+  // Optional inclusive physical cleanup deadline. Does not restrict reads.
+  google.protobuf.Timestamp expire_time = 5;
 }
 
 message MapValue {
@@ -204,6 +206,10 @@ message Put {
   // the supplied body is deleted. An omitted mask replaces all fields.
   // An empty mask preserves all fields and still advances the update time.
   DocumentMask update_mask = 3;
+  // Select a full Put for Document TTL in an enabled collection. Exact
+  // microseconds only. Omission clears selection on replacement. A masked
+  // write must omit this field and preserves existing selection.
+  google.protobuf.Timestamp expire_time = 4;
 }
 
 message Delete {

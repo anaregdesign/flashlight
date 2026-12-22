@@ -85,6 +85,11 @@ var (
 		scope: "init", rule: optional, parse: jsonArray[document.IndexDefinition],
 		format: "JSON array of index definitions", example: `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]`,
 	})
+	ttlCollections = declare(variable[[]string]{
+		name: "FLASHLIGHT_TTL_COLLECTIONS", meaning: "Immutable opt-in collections for Document TTL",
+		scope: "init", rule: optional, parse: parseTTL,
+		format: "JSON array of distinct collection names", example: `["sessions"]`,
+	})
 	changes = declare(variable[*document.ChangeFeed]{
 		name: "FLASHLIGHT_CHANGES", meaning: "Immutable change feed for selected collections",
 		scope: "init, manage", rule: requirement("required for manage, optional for init"), parse: parseFeed,

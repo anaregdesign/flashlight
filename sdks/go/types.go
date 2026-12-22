@@ -51,6 +51,8 @@ type Document struct {
 	Fields     map[string]*Value
 	UpdateTime time.Time
 	CreateTime time.Time
+	// ExpireTime selects physical cleanup. Enforce access expiry separately.
+	ExpireTime *time.Time
 }
 
 func fromProtoDocument(msg *pb.Document) (Document, error) {
@@ -69,7 +71,16 @@ func fromProtoDocument(msg *pb.Document) (Document, error) {
 	if created.After(updated) {
 		return Document{}, errors.New("server returned a create time after the update time")
 	}
+	var expires *time.Time
+	if raw := msg.GetExpireTime(); raw != nil {
+		deadline, err := parseMicrosecondTime(raw)
+		if err != nil {
+			return Document{}, fmt.Errorf("invalid document expire time: %w", err)
+		}
+		expires = &deadline
+	}
 	return Document{
+		ExpireTime: expires,
 		Key:        fromProtoKey(key),
 		Fields:     msg.GetFields(),
 		UpdateTime: updated,
@@ -231,6 +242,22 @@ func putOperation(key Key, body *MapValue, mask *pb.DocumentMask, condition *Pre
 			UpdateMask: mask,
 		}},
 	}}
+}
+
+// WithTTL returns a new full Put selected for physical cleanup at or after
+// deadline. Requires a collection enrolled at initialization. Use an exact
+// microsecond deadline. A full Put without WithTTL removes the selection.
+// Patches preserve it. Reads can still see expired documents until deletion.
+func (op Operation) WithTTL(deadline time.Time) (Operation, error) {
+	put := op.message.GetPut()
+	t := timestamppb.New(deadline)
+	if put == nil || put.GetUpdateMask() != nil || !t.IsValid() || t.Nanos%1000 != 0 {
+		return Operation{}, connect.NewError(connect.CodeInvalidArgument, errors.New("Document TTL requires a full Put and a valid microsecond timestamp"))
+	}
+	return Operation{message: &pb.Operation{
+		Key: op.message.Key, CurrentDocument: op.message.CurrentDocument,
+		Change: &pb.Operation_Put{Put: &pb.Put{Body: put.Body, ExpireTime: t}},
+	}}, nil
 }
 
 // DeleteOperation creates a conditional deletion in a batch.

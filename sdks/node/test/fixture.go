@@ -84,6 +84,9 @@ func document(key *pb.DocumentKey, mask *pb.DocumentMask) (*pb.Document, error) 
 		return nil, invalid()
 	}
 	doc := &pb.Document{Key: key, CreateTime: updated, UpdateTime: updated, Fields: map[string]*pb.Value{}}
+	if key.Id == "ttl" {
+		doc.ExpireTime = updated
+	}
 	if mask == nil {
 		doc.Fields["visits"] = &pb.Value{Kind: &pb.Value_IntegerValue{IntegerValue: large}}
 	} else if len(mask.FieldPaths) == 0 {
@@ -176,6 +179,9 @@ func (s *service) Apply(_ context.Context, req *connect.Request[pb.ApplyRequest]
 			return nil, err
 		}
 		if put := op.GetPut(); put != nil {
+			if op.Key.GetId() == "ttl" && !proto.Equal(put.ExpireTime, updated) {
+				return nil, invalid()
+			}
 			if op.Key.GetId() == "conditional" {
 				want := &pb.Precondition{ConditionType: &pb.Precondition_Exists{Exists: false}}
 				if put.UpdateMask != nil {

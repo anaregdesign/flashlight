@@ -105,6 +105,14 @@ func keyspaceName(raw string) (string, error) {
 	return sdk.NamespaceKeyspace(raw)
 }
 
+func parseTTL(raw string) ([]string, error) {
+	names, err := jsonArray[string](raw)
+	if err != nil {
+		return nil, err
+	}
+	return names, document.ValidateTTL(names)
+}
+
 func parseFeed(raw string) (*document.ChangeFeed, error) {
 	var f document.ChangeFeed
 	d := json.NewDecoder(strings.NewReader(raw))

@@ -17,7 +17,7 @@ const (
 	documentPrefix              = 1
 	markerPrefix           byte = 0
 	initialUpdateTime           = document.MinUpdateTime - 1
-	maxDocumentRecordBytes      = document.MaxBodyBytes + document.MaxCollectionBytes + document.MaxIDBytes + 64
+	maxDocumentRecordBytes      = document.MaxBodyBytes + document.MaxCollectionBytes + document.MaxIDBytes + 96
 )
 
 func collectionPrefix(collection string) []byte {
@@ -86,11 +86,15 @@ func decodeRow(record *hitch.Record, key document.Key, encoded []byte) (document
 	return documentRow{live: live, last: document.UpdateTime(live.UpdateTime.AsTime().UnixMicro())}, nil
 }
 
-func encodeDocument(key document.Key, created, updated document.UpdateTime, body *pb.MapValue) ([]byte, error) {
-	return proto.MarshalOptions{Deterministic: true}.Marshal(&document.Document{
+func encodeDocument(key document.Key, created, updated document.UpdateTime, body *pb.MapValue, expires *document.UpdateTime) ([]byte, error) {
+	doc := &document.Document{
 		Key:    &pb.DocumentKey{Collection: key.Collection, Id: key.ID},
 		Fields: body.GetFields(), CreateTime: created.Proto(), UpdateTime: updated.Proto(),
-	})
+	}
+	if expires != nil {
+		doc.ExpireTime = expires.Proto()
+	}
+	return proto.MarshalOptions{Deterministic: true}.Marshal(doc)
 }
 
 func decodeRecord(record *hitch.Record, key document.Key, encoded []byte) (*document.Document, error) {
@@ -102,6 +106,11 @@ func decodeRecord(record *hitch.Record, key document.Key, encoded []byte) (*docu
 	options := proto.UnmarshalOptions{RecursionLimit: 3*document.MaxValueDepth + 4}
 	if err := options.Unmarshal(data, doc); err != nil {
 		return nil, fmt.Errorf("decode stored document: %w", err)
+	}
+	if doc.ExpireTime != nil {
+		if _, err := document.ParseUpdateTime(doc.ExpireTime); err != nil {
+			return nil, errors.New("invalid stored Document TTL")
+		}
 	}
 	created, createErr := document.ParseUpdateTime(doc.GetCreateTime())
 	updated, updateErr := document.ParseUpdateTime(doc.GetUpdateTime())

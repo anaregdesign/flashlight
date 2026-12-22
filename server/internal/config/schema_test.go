@@ -107,12 +107,12 @@ func TestLoadServerOverrides(t *testing.T) {
 func TestLoadInitializer(t *testing.T) {
 	values := namespaceEnv()
 	values["FLASHLIGHT_INDEXES"] = `[{"collection":"orders","name":"by_status","fields":[{"path":["status"],"type":"string"}]}]`
-	_, got, _, err := LoadInitializer(lookup(values))
+	_, got, _, _, err := LoadInitializer(lookup(values))
 	if err != nil || len(got) != 1 || got[0].Name != "by_status" {
 		t.Fatalf("initializer catalog = %+v, %v", got, err)
 	}
 	values["FLASHLIGHT_INDEXES"] = `null`
-	if _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_INDEXES") {
+	if _, _, _, _, err := LoadInitializer(lookup(values)); err == nil || !strings.Contains(err.Error(), "FLASHLIGHT_INDEXES") {
 		t.Fatalf("initializer accepted a non-array catalog: %v", err)
 	}
 }
@@ -203,7 +203,7 @@ func TestGatewayCommandSettings(t *testing.T) {
 	}
 	server, err := LoadServer(lookup(env))
 	check("server", server.Namespace, err)
-	init, _, _, err := LoadInitializer(lookup(env))
+	init, _, _, _, err := LoadInitializer(lookup(env))
 	check("init", init, err)
 	worker, _, err := LoadWorker(lookup(env))
 	check("project", worker, err)

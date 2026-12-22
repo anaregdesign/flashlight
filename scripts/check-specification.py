@@ -21,6 +21,7 @@ SECTIONS = {
 CONTRACTS = {
     "FL-NS": (5, "docs/namespace.md", r"^\*\*{}\*\* "),
     "FL-HOST": (6, "docs/hosting.md", r"^\*\*{}\*\* "),
+    "TTL": (4, "docs/document-ttl.md", r"^\*\*{}\*\* "),
     "GO": (6, "sdks/go/contract.md", r"^## {} "),
     "CFG": (7, "docs/environment.md", r"^\| {} \|"),
     "AUTH": (3, AUTH, r"^\*\*{}\*\* "),
@@ -82,4 +83,4 @@ if __name__ == "__main__":
         except ValueError:
             continue
         raise SystemExit(f"Accepted invalid {path} after replacing {old}")
-    print("Checked README, service contract, 36 requirements and seven negative cases")
+    print("Checked README, service contract, 40 requirements and seven negative cases")

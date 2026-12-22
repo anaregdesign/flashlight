@@ -13,7 +13,7 @@ func TestLoadInitializerChangeFeed(t *testing.T) {
 	env := namespaceEnv()
 	const valid = `{"topic":"orders","partitions":256,"collections":["orders"]}`
 	env[name] = valid
-	_, _, feed, err := LoadInitializer(lookup(env))
+	_, _, feed, _, err := LoadInitializer(lookup(env))
 	if err != nil || feed == nil || feed.Topic != "orders" || feed.Partitions != 256 || !feed.Includes("orders") {
 		t.Fatalf("feed = %+v, %v", feed, err)
 	}
@@ -29,7 +29,7 @@ func TestLoadInitializerChangeFeed(t *testing.T) {
 	} {
 		t.Run(reason, func(t *testing.T) {
 			env[name] = input
-			if _, _, _, err := LoadInitializer(lookup(env)); err == nil || !strings.Contains(err.Error(), name) {
+			if _, _, _, _, err := LoadInitializer(lookup(env)); err == nil || !strings.Contains(err.Error(), name) {
 				t.Fatalf("invalid feed %q: %v", input, err)
 			}
 		})
@@ -119,5 +119,21 @@ func TestManagementConfiguration(t *testing.T) {
 	delete(env, workerSelector.name)
 	if m, err := LoadManagement(lookup(env)); err != nil || m.Workers == nil {
 		t.Fatalf("missing explicit empty roster: %v", err)
+	}
+}
+
+func TestLoadInitializerTTL(t *testing.T) {
+	env := namespaceEnv()
+	const name = "FLASHLIGHT_TTL_COLLECTIONS"
+	env[name] = `["orders","outcomes"]`
+	_, _, _, ttl, err := LoadInitializer(lookup(env))
+	if err != nil || len(ttl) != 2 || ttl[0] != "orders" || ttl[1] != "outcomes" {
+		t.Fatal(ttl, err)
+	}
+	for _, raw := range []string{"", "null", `["orders","orders"]`, `["bad/key"]`, `[""]`, `[] []`} {
+		env[name] = raw
+		if _, _, _, _, err := LoadInitializer(lookup(env)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatal(raw, err)
+		}
 	}
 }

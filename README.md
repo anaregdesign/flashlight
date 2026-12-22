@@ -26,8 +26,8 @@ Use Remote to call a Flashlight Server over ConnectRPC. Use Direct to run the sa
 
 | Client | Install |
 | --- | --- |
-| [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.16.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.17.0` |
+| [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.17.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.18.0` |
 | [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.3.0` |
 
 Start with [two namespaces on one endpoint](#shared-endpoint), [field masks in Go](#firestore-style-field-paths) or [typed reads and writes in Node.js](sdks/node/README.md).
@@ -37,6 +37,8 @@ Start with [two namespaces on one endpoint](#shared-endpoint), [field masks in G
 ## Configuration
 
 Select the storage connection with `FLASHLIGHT_HITCH_MODE`. Initialize each fresh Keyspace with `flashlight-init` and set `FLASHLIGHT_NAMESPACES` on every replica. The [service setup](docs/service-client-release.md#start-the-server-with-an-expiry-index) includes a Docker deployment and an expiry index.
+
+For [Document TTL](docs/document-ttl.md), enroll disposable collections with `FLASHLIGHT_TTL_COLLECTIONS` at initialization. Only a full Put carrying an explicit deadline selects data for deletion. Applications must enforce access deadlines even if physical cleanup stops.
 
 See the [configuration reference](docs/configuration.md) for settings and examples. The [environment contract](docs/environment.md) defines how the Server handles missing, empty and conflicting values.
 
@@ -187,7 +189,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of namespaces. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 5, Hitch Store format 13 and logical backup format 7. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters.
+The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 5 without Document TTL or 6 with it, Hitch Store format 13 and logical backup format 7. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters.
 
 Projection workers [process independent partitions on a shared pool](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or select a fixed partition for all registered Namespaces. Keep the projection Group protected. [Monitor lag and capacity](docs/operations.md#monitoring-background-work), [limit background work](docs/governor.md) and review the [failure and ACK rules](docs/projection-operations.md). See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
@@ -234,10 +236,10 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 | Component | Version | Used by |
 | --- | --- | --- |
-| Flashlight Go SDK | [`sdks/go/v0.16.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.16.0) | Go applications |
-| Flashlight Direct Go SDK | [`sdks/go/direct/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.17.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.20.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.20.0) | `ghcr.io/anaregdesign/flashlight:v0.20.0` |
-| Flashlight Protobuf | [`pb/v0.11.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.11.0) | Flashlight SDK and Server |
+| Flashlight Go SDK | [`sdks/go/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.17.0) | Go applications |
+| Flashlight Direct Go SDK | [`sdks/go/direct/v0.18.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.18.0) | Trusted Go hosts and Flashlight Server |
+| Flashlight Server | [`server/v0.21.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.21.0) | `ghcr.io/anaregdesign/flashlight:v0.21.0` |
+| Flashlight Protobuf | [`pb/v0.12.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.12.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.18.0`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.18.0) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.17.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.17.0) beta | Hitch SDK |
 | Hitch Store and Gateway | [`v0.23.1`](https://github.com/anaregdesign/hitch/releases/tag/v0.23.1) | Flashlight storage cluster and optional Gateway endpoint |

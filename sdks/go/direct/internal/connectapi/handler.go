@@ -147,6 +147,13 @@ func fromOperation(operation *pb.Operation) (document.Operation, error) {
 			return document.Operation{}, err
 		}
 		op.UpdateMask = mask
+		if raw := change.Put.GetExpireTime(); raw != nil {
+			deadline, err := document.ParseUpdateTime(raw)
+			if err != nil || mask != nil {
+				return document.Operation{}, document.ErrInvalidArgument
+			}
+			op.ExpireTime = &deadline
+		}
 	case *pb.Operation_Delete:
 		if change.Delete == nil {
 			return document.Operation{}, document.ErrInvalidArgument
