@@ -82,7 +82,7 @@ func TestWatchChangesValidatesBeforeOpening(t *testing.T) {
 		t.Error("invalid subscription reached transport")
 		return nil, errors.New("unexpected request")
 	})}, "http://flashlight.test").Namespace("test")
-	for _, sub := range []sdk.Subscription{{}, {Consumer: "worker", Partition: 256}, {Consumer: string(bytes.Repeat([]byte("w"), 65))}} {
+	for _, sub := range []sdk.Subscription{{}, {Consumer: "worker", Partition: 131072}, {Consumer: string(bytes.Repeat([]byte("w"), 65))}} {
 		if _, err := client.WatchChanges(t.Context(), sub); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("invalid subscription %+v: %v", sub, err)
 		}
@@ -92,7 +92,7 @@ func TestWatchChangesValidatesBeforeOpening(t *testing.T) {
 func TestWatchChangesReconnectsFromDurablePosition(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	sub := sdk.Subscription{Consumer: "worker", Partition: 3, RequireOrigin: true}
+	sub := sdk.Subscription{Consumer: "worker", Partition: 131071, RequireOrigin: true}
 	var opens atomic.Int32
 	disconnect := make(chan struct{})
 	client := changeClient(t, changeServer{
@@ -270,7 +270,7 @@ func TestWatchChangesStopsOnServerStatus(t *testing.T) {
 func TestWatchRedeliversFailedPrefixAndConfirmsWholeDelivery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	sub := sdk.Subscription{Consumer: "worker", Partition: 3, RequireOrigin: true}
+	sub := sdk.Subscription{Consumer: "worker", Partition: 131071, RequireOrigin: true}
 	// A retryable transport code returned by the handler is still a handler error.
 	failed := connect.NewError(connect.CodeUnavailable, errors.New("effect not durable"))
 	var calls []uint64

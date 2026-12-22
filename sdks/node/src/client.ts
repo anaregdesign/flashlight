@@ -135,7 +135,7 @@ function decodePage(page: pb.ListResponse | pb.QueryResponse): Page {
 
 function validateSubscription({ consumer, partition }: Subscription) {
   if (!consumer || Buffer.byteLength(consumer) > 64 ||
-      !Number.isInteger(partition) || partition < 0 || partition >= 256) {
+      !Number.isInteger(partition) || partition < 0 || partition >= 131072) {
     throw new TypeError("invalid change subscription");
   }
 }

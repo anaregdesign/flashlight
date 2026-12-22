@@ -1,6 +1,6 @@
 {
   "name": "flashlight-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript client for the Flashlight document database on Node.js and Bun",
   "license": "MIT",
   "type": "module",

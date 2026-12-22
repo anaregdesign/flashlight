@@ -1,11 +1,11 @@
 # Flashlight Go SDK
 
-Use Remote with Flashlight Server `v0.19.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
+Use Remote with Flashlight Server `v0.20.0` or [Direct](direct/) in a trusted process. Both use the same [Client API and contract](contract.md). The SDK imports the matching Protobuf module and exposes document fields, query operands and commit error details through package `sdk`.
 
 ## Install
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go@v0.15.0
+go get github.com/anaregdesign/flashlight/sdks/go@v0.16.0
 ```
 
 To upgrade, change the final path component of each Flashlight Go SDK import from `/sdk` to `/sdks/go`. Calls such as `sdk.NewClient` keep the same package name. Run `go mod tidy` and test the application after updating imports. Go releases use the GitHub tag prefix `sdks/go/v`.

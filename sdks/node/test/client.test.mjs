@@ -109,7 +109,10 @@ test("an unknown commit outcome retains its Connect detail without replay", asyn
 });
 
 test("WatchChanges exposes heartbeats, exact offsets and an explicit ACK token", async () => {
-  const sub = { consumer: "test", partition: 1 };
+  const invalid = { consumer: "test", partition: 131072 };
+  await assert.rejects(db.watchChanges(invalid).next(), TypeError);
+  await assert.rejects(db.ackChanges(invalid, new Uint8Array([1])), TypeError);
+  const sub = { consumer: "test", partition: 131071 };
   const frames = [];
   for await (const frame of db.watchChanges(sub, { timeoutMs: 5000 })) frames.push(frame);
   assert.equal(frames.length, 2);
@@ -126,10 +129,10 @@ test("WatchChanges exposes heartbeats, exact offsets and an explicit ACK token",
 });
 
 test("WatchChanges reports expired offsets and cancels pending reads", async () => {
-  const expired = db.watchChanges({ consumer: "expired", partition: 1 });
+  const expired = db.watchChanges({ consumer: "expired", partition: 131071 });
   await assert.rejects(expired.next(), { code: Code.OutOfRange });
   const controller = new AbortController();
-  const idle = db.watchChanges({ consumer: "idle", partition: 1 }, { signal: controller.signal });
+  const idle = db.watchChanges({ consumer: "idle", partition: 131071 }, { signal: controller.signal });
   assert.equal((await idle.next()).value.changes.length, 0);
   const pending = idle.next();
   controller.abort();
