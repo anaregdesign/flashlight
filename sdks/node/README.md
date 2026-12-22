@@ -4,24 +4,24 @@ Use `flashlight-sdk` to connect to the [Flashlight document store](https://githu
 
 | Package | Flashlight Server | Runtimes |
 | --- | --- | --- |
-| `flashlight-sdk@0.2.0` | `v0.19.0` | Node.js 22+ or Bun 1.3.14 |
+| `flashlight-sdk@0.3.0` | `v0.20.0` | Node.js 22+ or Bun 1.3.14 |
 
 Flashlight can introduce breaking changes in every `v0.*.*` release, including patch releases. Pin the version paired with your Server.
 
 ## Install
 
 ```sh
-npm install --save-exact flashlight-sdk@0.2.0
+npm install --save-exact flashlight-sdk@0.3.0
 # or
-bun add --exact flashlight-sdk@0.2.0
+bun add --exact flashlight-sdk@0.3.0
 ```
 
 To install directly from a Flashlight checkout, run `npm ci && npm pack` in `sdks/node/`. The generated bindings are committed. From your application directory, use the path to the tarball.
 
 ```sh
-npm install /path/to/flashlight/sdks/node/flashlight-sdk-0.2.0.tgz
+npm install /path/to/flashlight/sdks/node/flashlight-sdk-0.3.0.tgz
 # or
-bun add /path/to/flashlight/sdks/node/flashlight-sdk-0.2.0.tgz
+bun add /path/to/flashlight/sdks/node/flashlight-sdk-0.3.0.tgz
 ```
 
 ## Create, patch and read a document

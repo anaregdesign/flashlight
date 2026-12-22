@@ -62,7 +62,7 @@ type ChangeStream struct {
 // WatchChanges opens lazily. An empty frame signals readiness or a
 // heartbeat. Acknowledge a nonempty delivery only after durable processing.
 func (c *Namespace) WatchChanges(ctx context.Context, sub Subscription) (*ChangeStream, error) {
-	if sub.Consumer == "" || len(sub.Consumer) > 64 || sub.Partition >= 256 {
+	if sub.Consumer == "" || len(sub.Consumer) > 64 || sub.Partition >= (1<<20)/8 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid change subscription"))
 	}
 	if ctx.Err() != nil {

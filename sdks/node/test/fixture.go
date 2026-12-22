@@ -206,7 +206,7 @@ func (*service) Count(_ context.Context, req *connect.Request[pb.CountRequest]) 
 
 func (*service) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchChangesRequest], stream *connect.ServerStream[pb.WatchChangesResponse]) error {
 	m := req.Msg
-	if m.Namespace != "blog" || m.Partition != 1 {
+	if m.Namespace != "blog" || m.Partition != 131071 {
 		return invalid()
 	}
 	switch m.Consumer {
@@ -238,7 +238,7 @@ func (*service) WatchChanges(ctx context.Context, req *connect.Request[pb.WatchC
 
 func (*service) AckChanges(_ context.Context, req *connect.Request[pb.AckChangesRequest]) (*connect.Response[pb.AckChangesResponse], error) {
 	m := req.Msg
-	if m.Namespace != "blog" || m.Consumer != "test" || m.Partition != 1 || !bytes.Equal(m.AckToken, token) {
+	if m.Namespace != "blog" || m.Consumer != "test" || m.Partition != 131071 || !bytes.Equal(m.AckToken, token) {
 		return nil, invalid()
 	}
 	return connect.NewResponse(&pb.AckChangesResponse{NextOffset: large}), nil
