@@ -14,7 +14,7 @@ with the evidence at the same revision.
 | AUTH-01 | [Authentication](../formal/Authentication.lean) proves `exact`, `unauthenticated`, `ambiguous` and `header_independent`. | [TestAuthenticationVectors](../server/internal/httpserver/identity_contract_test.go) |
 | AUTH-02 | `allowed_iff` and `closed` characterize membership and empty grants. | [Live TLS checks](../scripts/check-hitch.sh) |
 | AUTH-03 | `direct_parity` compares decisions given the same identity and grant. | [Direct and Remote calls](../sdks/go/direct) |
-| MET-01 to MET-04 and OPS-01 to OPS-02 | [ServiceOperations](../formal/ServiceOperations.lean) models the vocabulary and probe outcomes. | [Scrape and probe checks](../scripts/check-operations.sh) |
+| MET-01 to MET-04 and OPS-01 to OPS-02 | [ServiceOperations](../formal/ServiceOperations.lean) models the vocabulary and probe outcomes. [HP-01 to HP-04](prometheus.md#health-probes) include 60 Lean cases and separate lifecycle tests. | [Scrape and probe checks](../scripts/check-operations.sh) |
 | DOC-01 | Check the service and verification sections in order. | [Document checks](../scripts/check-specification.py) |
 | DOC-02 | Check requirement links, IDs and missing sections. | [CI](../.github/workflows/ci.yml) |
 | DOC-03 | Check README sections and links to the shared contracts. | [README](../README.md) |

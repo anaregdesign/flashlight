@@ -1,12 +1,11 @@
 # Administration
 
-Flashlight ships six commands in the Server image. [Choose Direct or Gateway](hitch.md) for every command except the HTTPS probe. All read their settings from the [environment](configuration.md); there is no Flashlight Admin RPC.
+Flashlight ships five commands in the Server image. [Choose Direct or Gateway](hitch.md) for every command. All read their settings from the [environment](configuration.md); there is no Flashlight Admin RPC.
 
 | Command | Responsibility |
 | --- | --- |
 | `flashlight` | Open every registered, initialized Hitch Keyspace and serve the Document API. |
 | `flashlight-init` | Validate the index and change feed definitions and install a manifest in a new, empty Keyspace. |
-| `flashlight-probe` | Check the Server's authenticated HTTPS readiness. |
 | `flashlight-project` | Consume a fixed partition or the current managed assignment and reconcile asynchronous covering rows and counts. |
 | `flashlight-manage` | [Provision external Groups and reconcile projection assignments](managed.md) using a separate operator credential. |
 | `flashlight-rebuild` | Sweep current primaries and deletion markers for all asynchronous indexes. |

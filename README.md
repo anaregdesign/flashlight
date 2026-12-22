@@ -46,11 +46,11 @@ See the [configuration reference](docs/configuration.md) for settings and exampl
 
 RPCs and metrics require mutual TLS 1.3. Give each client a certificate with exactly one URI SAN. Use an absolute URI with a host and match it exactly to the grants for its role. See the [authentication contract](docs/authentication.md).
 
-All Document identities can access every registered namespace. Change delivery requires a Group binding. Use separate metrics and probe identities. The [local mTLS guide](docs/mutual-tls.md#local-development) covers certificate issuance and rotation. These checks apply on loopback and to background metrics too.
+All Document identities can access every registered namespace. Change delivery requires a Group binding. Use a dedicated metrics identity. The [local mTLS guide](docs/mutual-tls.md#local-development) covers certificate issuance and rotation. These checks apply on loopback and to background metrics too.
 
 ## Operations
 
-Use authenticated `/livez` to check the process and `/readyz` to check all registered manifests. Grant the scraper access to `/metrics` separately. Check [Flashlight metrics](#prometheus-metrics) and [projection lag](docs/operations.md#monitoring-background-work) before changing capacity.
+Set `FLASHLIGHT_HEALTH_ADDR=127.0.0.1:8081` for private HTTP probes. Use `/livez` to check the process and `/readyz` to check all registered manifests. Both accept GET and HEAD without credentials. Grant the scraper access to `/metrics` separately. Check [Flashlight metrics](#prometheus-metrics) and [projection lag](docs/operations.md#monitoring-background-work) before changing capacity.
 
 Use the [Prometheus contract](docs/prometheus.md) to compare RPC latency, traffic and admission across services.
 
@@ -244,7 +244,7 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Hitch Protobuf | [`pb/v0.17.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.17.0) beta | Hitch SDK |
 | Hitch Store and Gateway | [`v0.23.1`](https://github.com/anaregdesign/hitch/releases/tag/v0.23.1) | Flashlight storage cluster and optional Gateway endpoint |
 
-Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in the dependent modules. Publish the common SDK, Direct module and Server in that order. Use `scripts/check-modules.sh --tidy` to refresh prepublication checksums after source changes. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
+Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in the dependent modules. Publish the common SDK, Direct module and Server in that order. Use `scripts/check-modules.sh --tidy` to refresh prepublication checksums after source changes. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [five commands](docs/admin.md) at the tagged version.
 
 Server releases also publish `ghcr.io/anaregdesign/flashlight:vX.Y.Z` for Linux amd64 and arm64. Use the instructions at the matching `server/vX.Y.Z` tag. The [service client guide](docs/service-client-release.md) covers matching modules, mTLS, expiry indexes, and update-time checks.
 

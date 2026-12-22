@@ -166,8 +166,8 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 			t.Fatal(err)
 		}
 		response.Body.Close()
-		if response.StatusCode != http.StatusNoContent {
-			t.Fatalf("%s = HTTP %d, want 204", path, response.StatusCode)
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s = HTTP %d, want 404", path, response.StatusCode)
 		}
 	}
 
@@ -191,7 +191,7 @@ func testServeAssembledApplicationAndGracefulShutdown(t *testing.T, scheme strin
 		t.Fatalf("TLS connection used %s, want HTTP/2", response.Proto)
 	}
 	if scheme == "http1" {
-		request, err := http.NewRequestWithContext(deadline, http.MethodGet, baseURL+"/livez", nil)
+		request, err := http.NewRequestWithContext(deadline, http.MethodGet, baseURL+"/metrics", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

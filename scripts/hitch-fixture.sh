@@ -155,19 +155,15 @@ fixture_start_server() {
     local role=$1
     shift
     fixture_server --detach --name "$fixture_name-$role" --publish 127.0.0.1::8080 \
+        --publish 127.0.0.1::8081 --env FLASHLIGHT_HEALTH_ADDR=:8081 \
         "$@" "$fixture_image" >/dev/null
 }
 
-fixture_status() {
-    curl --silent --noproxy '*' --max-time 2 --output /dev/null --write-out '%{http_code}' \
-        --cacert "$fixture_dir/ca.pem" --cert "$fixture_dir/document/cert.pem" \
-        --key "$fixture_dir/document/key.pem" "$1"
-}
-
 fixture_wait_for_status() {
-    local url=$1 want=$2 attempt status
+    local url want=$3 attempt status
+    url="http://$(docker port "$fixture_name-$1" 8081/tcp)/$2"
     for ((attempt=0; attempt<120; attempt++)); do
-        if status=$(fixture_status "$url") && [[ $status = "$want" ]]; then
+        if status=$(curl --silent --noproxy '*' --max-time 3 --output /dev/null --write-out '%{http_code}' "$url") && [[ $status = "$want" ]]; then
             return 0
         fi
         sleep 0.25

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,15 +31,6 @@ func parseListenAddr(raw string) (string, error) {
 		return "", errors.New("expected host and numeric port between 1 and 65535")
 	}
 	return raw, nil
-}
-
-func readinessURL(raw string) (*url.URL, error) {
-	value, err := url.Parse(raw)
-	if err != nil || value.Scheme != "https" || value.Hostname() == "" || value.User != nil ||
-		value.EscapedPath() != "/readyz" || value.RawQuery != "" || value.ForceQuery || strings.Contains(raw, "#") {
-		return nil, errors.New("must be an HTTPS URL with a host and /readyz path, without user info, query, or fragment")
-	}
-	return value, nil
 }
 
 func duration(raw string) (time.Duration, error) {

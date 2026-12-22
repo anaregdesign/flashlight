@@ -33,7 +33,6 @@ import (
 const (
 	testDocumentClientURI = "spiffe://flashlight.test/services/app"
 	testMetricsClientURI  = "spiffe://flashlight.test/services/prometheus"
-	testProbeClientURI    = "spiffe://flashlight.test/services/probe"
 )
 
 func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
@@ -48,7 +47,6 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 	app := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
 	monitor := newMTLSHTTPClient(t, serverRoots, issue(clients, testMetricsClientURI))
-	probe := newMTLSHTTPClient(t, serverRoots, issue(clients, testProbeClientURI))
 	denied := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI+"/extra"))
 	caFile := writeClientCAFile(t, clients.pem)
 	baseEnv := map[string]string{
@@ -59,7 +57,6 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 	metricsEnv := maps.Clone(baseEnv)
 	metricsEnv["FLASHLIGHT_TLS_METRICS_CLIENT_URIS"] = `["` + testMetricsClientURI + `"]`
-	metricsEnv["FLASHLIGHT_TLS_PROBE_CLIENT_URIS"] = `["` + testProbeClientURI + `"]`
 	baseURL, _ := startMTLSServer(t, metricsEnv)
 	waitForMTLSReady(t, app, baseURL)
 
@@ -86,13 +83,10 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 
 	checkMTLSStatus(t, monitor, baseURL+"/metrics", http.StatusOK)
-	checkMTLSStatus(t, monitor, baseURL+"/livez", http.StatusNoContent)
-	checkMTLSStatus(t, probe, baseURL+"/readyz", http.StatusNoContent)
-	checkMTLSStatus(t, probe, baseURL+"/livez", http.StatusNoContent)
-	checkMTLSStatus(t, probe, baseURL+"/metrics", http.StatusForbidden)
+	checkMTLSStatus(t, monitor, baseURL+"/livez", http.StatusNotFound)
 	checkMTLSStatus(t, app, baseURL+"/metrics", http.StatusForbidden)
-	checkMTLSStatus(t, denied, baseURL+"/readyz", http.StatusForbidden)
-	for _, client := range []*http.Client{monitor, probe, denied} {
+	checkMTLSStatus(t, denied, baseURL+"/readyz", http.StatusNotFound)
+	for _, client := range []*http.Client{monitor, denied} {
 		unauthorized := pbconnect.NewDocumentServiceClient(client, baseURL)
 		request := put("unauthorized")
 		request.Header().Set("X-Forwarded-Client-Cert", testDocumentClientURI)
@@ -126,7 +120,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 	legacy := newMTLSHTTPClient(t, serverRoots, issue(clients, testDocumentClientURI))
 	legacy.Transport.(*http.Transport).TLSClientConfig.MaxVersion = tls.VersionTLS12
-	if response, err := legacy.Get(baseURL + "/livez"); err == nil {
+	if response, err := legacy.Get(baseURL + "/metrics"); err == nil {
 		response.Body.Close()
 		t.Fatal("accepted TLS 1.2")
 	}
@@ -143,7 +137,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := newMTLSHTTPClient(t, serverRoots, test.certificate...)
-			if response, err := client.Get(baseURL + "/livez"); err == nil {
+			if response, err := client.Get(baseURL + "/metrics"); err == nil {
 				response.Body.Close()
 				t.Fatalf("client completed HTTPS with status %d", response.StatusCode)
 			}
@@ -166,7 +160,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	newAuthorityApp := newMTLSHTTPClient(t, newServerRoots, newAuthority)
 	check := func(client *http.Client) (int, int, error) {
 		client.CloseIdleConnections()
-		response, err := client.Get(baseURL + "/readyz")
+		response, err := client.Get(baseURL + "/metrics")
 		if err != nil {
 			return 0, 0, err
 		}
@@ -175,7 +169,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	}
 	waitForTLSRevision(t, func() bool {
 		status, protocol, err := check(newAuthorityApp)
-		return err == nil && status == http.StatusNoContent && protocol == 2
+		return err == nil && status == http.StatusForbidden && protocol == 2
 	})
 
 	oldAuthorityApp := newMTLSHTTPClient(t, newServerRoots, issue(clients, testDocumentClientURI))
@@ -185,12 +179,12 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 	config.ClientSessionCache = tls.NewLRUClientSessionCache(1)
 	for range 2 {
 		oldAuthorityApp.CloseIdleConnections()
-		response, err := oldAuthorityApp.Get(baseURL + "/readyz")
+		response, err := oldAuthorityApp.Get(baseURL + "/metrics")
 		if err != nil {
 			t.Fatal(err)
 		}
 		response.Body.Close()
-		if response.StatusCode != http.StatusNoContent || response.TLS.DidResume {
+		if response.StatusCode != http.StatusForbidden || response.TLS.DidResume {
 			t.Fatalf("old CA during overlap = HTTP %d, resumed=%t", response.StatusCode, response.TLS.DidResume)
 		}
 	}
@@ -200,7 +194,7 @@ func TestMutualTLSRolesAndCertificateReplacement(t *testing.T) {
 		_, _, err := check(oldAuthorityApp)
 		return err != nil
 	})
-	if status, protocol, err := check(newAuthorityApp); err != nil || status != http.StatusNoContent || protocol != 2 {
+	if status, protocol, err := check(newAuthorityApp); err != nil || status != http.StatusForbidden || protocol != 2 {
 		t.Fatalf("new CA after retiring old CA = HTTP %d, HTTP/%d, %v", status, protocol, err)
 	}
 	newAuthorityAPI := pbconnect.NewDocumentServiceClient(newAuthorityApp, baseURL)
@@ -272,11 +266,6 @@ func TestMutualTLSRejectsInvalidSettingsBeforeOpeningNamespace(t *testing.T) {
 			"FLASHLIGHT_TLS_CLIENT_CA_FILE":       caFile,
 			"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
 			"FLASHLIGHT_TLS_METRICS_CLIENT_URIS":  documentURIs,
-		}},
-		{"overlapping probe role", "must be disjoint", true, map[string]string{
-			"FLASHLIGHT_TLS_CLIENT_CA_FILE":       caFile,
-			"FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
-			"FLASHLIGHT_TLS_PROBE_CLIENT_URIS":    documentURIs,
 		}},
 		{"missing CA file", "read client CA bundle", true, map[string]string{
 			"FLASHLIGHT_TLS_CLIENT_CA_FILE": caFile + ".missing", "FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS": documentURIs,
@@ -433,6 +422,8 @@ func startMTLSServer(t *testing.T, values map[string]string) (string, func() err
 	return "https://" + address, stop
 }
 
+// A verified Document client has no metrics grant. A 403 proves that
+// the TLS handshake and the independent metrics authorization both ran.
 func waitForMTLSReady(t *testing.T, client *http.Client, baseURL string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -440,7 +431,7 @@ func waitForMTLSReady(t *testing.T, client *http.Client, baseURL string) {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", nil)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/metrics", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +439,7 @@ func waitForMTLSReady(t *testing.T, client *http.Client, baseURL string) {
 		if err == nil {
 			_, _ = io.Copy(io.Discard, response.Body)
 			response.Body.Close()
-			if response.StatusCode == http.StatusNoContent {
+			if response.StatusCode == http.StatusForbidden {
 				return
 			}
 		}

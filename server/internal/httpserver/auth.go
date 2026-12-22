@@ -40,7 +40,6 @@ type Access struct {
 	groups   map[string]string
 	document map[string]struct{}
 	metrics  map[string]struct{}
-	probe    map[string]struct{}
 }
 
 func NewAccess(config Config) (*Access, error) {
@@ -56,7 +55,6 @@ func NewAccess(config Config) (*Access, error) {
 	}{
 		{"document", config.DocumentClientURIs, &auth.document},
 		{"metrics", config.MetricsClientURIs, &auth.metrics},
-		{"probe", config.ProbeClientURIs, &auth.probe},
 	} {
 		identities, err := parseClientURIs(role.uris)
 		if err != nil {
@@ -137,11 +135,19 @@ func denyRPCClient(w http.ResponseWriter, r *http.Request, code connect.Code, st
 }
 
 func (a *Access) ProtectMetrics(next http.Handler) http.Handler {
-	return a.protectRoute(next, a.metrics)
-}
-
-func (a *Access) protectHealth(next http.Handler) http.Handler {
-	return a.protectRoute(next, a.document, a.metrics, a.probe)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := a.identity(r.TLS)
+		if _, ok := a.metrics[id]; ok && id != "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		status := http.StatusForbidden
+		if id == "" {
+			status = http.StatusUnauthorized
+		}
+		closeEarlyHTTP1(w, r)
+		http.Error(w, http.StatusText(status), status)
+	})
 }
 
 func (a Access) Restrict(trust func(*tls.ConnectionState) bool) *Access {
@@ -157,24 +163,4 @@ func (a *Access) identity(state *tls.ConnectionState) string {
 
 func Unavailable(w http.ResponseWriter, r *http.Request) {
 	denyRPCClient(w, r, connect.CodeUnavailable, http.StatusServiceUnavailable)
-}
-
-func (a *Access) protectRoute(next http.Handler, roles ...map[string]struct{}) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity := a.identity(r.TLS)
-		if identity != "" {
-			for _, role := range roles {
-				if _, ok := role[identity]; ok {
-					next.ServeHTTP(w, r)
-					return
-				}
-			}
-		}
-		status := http.StatusForbidden
-		if identity == "" {
-			status = http.StatusUnauthorized
-		}
-		closeEarlyHTTP1(w, r)
-		http.Error(w, http.StatusText(status), status)
-	})
 }
