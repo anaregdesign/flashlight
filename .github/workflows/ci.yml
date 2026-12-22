@@ -87,6 +87,8 @@ jobs:
 
       - name: Check the Server and disposable external host with three Hitch Stores
         run: scripts/check-hitch.sh "${{ matrix.mode }}"
+      - name: Verify 257 projection positions in standalone and shared hosting
+        run: HITCH_FIXTURE_MODE="${{ matrix.mode }}" scripts/check-scale.sh
 
   lean:
     name: Verify Lean storage contracts

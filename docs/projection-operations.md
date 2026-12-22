@@ -53,7 +53,7 @@ and authenticate the local scraper with its own metrics certificate over mTLS. M
 reuse assignment observations. A static worker with metrics enabled also
 samples its own partition periodically. An external consumer belongs to its
 own operator. Never label by namespace contents, Group, worker UID, token or
-error string. Only the configured projection partitions (0–255) and fixed
+error string. Only the configured projection partitions (0–131071) and fixed
 categories are needed. Last ACK time and event totals describe confirmed
 local ACK replies, not exactly-once effects. A process exit may precede a
 scrape. Alert on exits and keep process logs. No worker metric gates /readyz.

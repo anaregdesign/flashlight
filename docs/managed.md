@@ -1,6 +1,6 @@
 # Managed projection workers and subscription policies
 
-[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers use coordinator credentials in Direct mode and matching client credentials in Gateway mode. [Configure principal bindings](hitch.md#authorize-the-route) on each Gateway and grant the three principals Keyspace access on each Store.
+[Flashlight #94](https://github.com/anaregdesign/flashlight/issues/94) uses the [Hitch subscription contract](https://github.com/anaregdesign/hitch/blob/v0.23.0/docs/design/subscriptions.md). A Group has one independent cursor and one assignment per partition. Kubernetes balances Document RPCs across stateless Servers. Hitch holds the assignment, retention policy and cursor. The operator process discovers workers and submits assignments. Workers use coordinator credentials in Direct mode and matching client credentials in Gateway mode. [Configure principal bindings](hitch.md#authorize-the-route) on each Gateway and grant the three principals Keyspace access on each Store.
 
 ## Bootstrap and provision
 
@@ -78,7 +78,7 @@ env:
         fieldPath: metadata.uid
 ```
 
-The controller reads the projected namespace, CA and rotating token from the standard ServiceAccount volume. It lists Pods over HTTPS at `kubernetes.default.svc` and includes only Running, Ready, nonterminating Pods. Keep the selector specific to one worker pool, namespace and cluster. The list must fit 256 selected Pods including terminating Pods and 8 MiB. A failed, truncated or paginated response leaves assignments untouched. Timeouts, network outages, throttling and server failures defer discovery. Rejected credentials, invalid selectors and invalid Pod lists stop the controller. A successful empty observation parks every partition. Ensure worker readiness can succeed before the first assignment.
+The controller reads the projected namespace, CA and rotating token from the standard ServiceAccount volume. It lists Pods over HTTPS at `kubernetes.default.svc` and includes only Running, Ready, nonterminating Pods. Keep the selector specific to one worker pool, namespace and cluster. Each page is limited to 256 Pods and 8 MiB. Keep one resourceVersion and a 1 MiB budget for UID and continuation metadata across pages. A failed or truncated discovery leaves assignments untouched. Expired continuations restart discovery on the next control pass. See [layout and assignment](projection-scale.md). Timeouts, network outages, throttling and server failures defer discovery. Rejected credentials, invalid selectors and invalid Pod lists stop the controller. A successful empty observation parks every partition. Ensure worker readiness can succeed before the first assignment.
 
 ## Recovery and verification
 

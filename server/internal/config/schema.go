@@ -206,7 +206,7 @@ var (
 	workerPartition = declare(variable[int]{
 		name: "FLASHLIGHT_PROJECTION_PARTITION", meaning: "Zero-based partition, forbidden when a principal is set",
 		scope: "project (static)", rule: required, parse: parsePartition,
-		format: "decimal integer 0–255", example: "0",
+		format: "decimal integer 0–131071", example: "0",
 	})
 	workerPrincipal = declare(variable[string]{
 		name: "FLASHLIGHT_PROJECTION_PRINCIPAL", meaning: "Worker principal ID for managed projection assignments",
@@ -216,7 +216,7 @@ var (
 	workerRoster = declare(variable[[]string]{
 		name: "FLASHLIGHT_PROJECTION_WORKERS", meaning: "Explicit worker roster for one-shot assignment, empty array parks the Group",
 		scope: "manage", rule: requirement("roster or selector for assignment"), parse: jsonArray[string],
-		format: "JSON array of up to 256 distinct names", example: `["worker-1","worker-2"]`,
+		format: "JSON array of distinct names within the 1 MiB Hitch roster budget", example: `["worker-1","worker-2"]`,
 	})
 	workerSelector = declare(variable[string]{
 		name: "FLASHLIGHT_PROJECTION_SELECTOR", meaning: "Pod label selector for continuous reconciliation",

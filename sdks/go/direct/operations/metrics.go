@@ -2,6 +2,7 @@
 package operations
 
 import (
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"net/http"
 	"strconv"
 	"time"
@@ -70,13 +71,13 @@ func (m *Metrics) Handler() http.Handler {
 }
 
 func (m *Metrics) Owned(i uint32, active bool) {
-	if m != nil && i < 256 {
+	if m != nil && i < document.MaxProjectionPartitions {
 		m.owned.WithLabelValues(strconv.Itoa(int(i))).Set(flag(active))
 	}
 }
 
 func (m *Metrics) Ack(i uint32, events int) {
-	if m != nil && i < 256 && events > 0 {
+	if m != nil && i < document.MaxProjectionPartitions && events > 0 {
 		id := strconv.Itoa(int(i))
 		m.events.WithLabelValues(id).Add(float64(events))
 		m.ackTime.WithLabelValues(id).SetToCurrentTime()

@@ -1,4 +1,5 @@
 import Lean
+import Assignment
 import Governor
 import Operations
 import Watch
@@ -69,7 +70,19 @@ private def policyCases : List Json :=
         Json.mkObj [("now", toJson now), ("wall", toJson wall), ("latency", toJson latency),
           ("limit", toJson (limit c slow)), ("interval", toJson (spacing c slow))]
 
+open Flashlight.Projection.Assignment in
+private def scaleCases : List Json :=
+  [0, 1, 255, 256, 257, 8192, 131072, 131073].flatMap fun n =>
+    [0,1,2].flatMap fun revision =>
+      [0,1,2].flatMap fun actual =>
+        [n,n+1].flatMap fun observed =>
+          [false,true].map fun same =>
+            Json.mkObj [("count",toJson n), ("revision",toJson revision),
+              ("actual",toJson actual), ("observed",toJson observed), ("same",toJson same),
+              ("accepted",toJson (acceptsLayout n revision observed actual same)),
+              ("page",toJson (pageEnd 256 n))]
+
 def main : IO Unit :=
-  IO.println (Json.mkObj [("keys", toJson keyCases), ("credits", toJson creditCases),
+  IO.println (Json.mkObj [("scale",toJson scaleCases), ("keys", toJson keyCases), ("credits", toJson creditCases),
     ("clocks", toJson clockCases), ("decisions", toJson decisionCases),
     ("configs", toJson configCases), ("policies", toJson policyCases)]).compress

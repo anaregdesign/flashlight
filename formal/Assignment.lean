@@ -15,8 +15,8 @@ the supervisor joins all lanes before reading any result.
 def lane (i : Nat) := i % 8
 def turn (i : Nat) := i / 8
 
-theorem bounded_scan (n i : Nat) (inside : i < n) (limit : n ≤ 256) :
-    lane i < min n 8 ∧ turn i < 32 ∧ lane i + 8 * turn i = i := by
+theorem bounded_scan (n i : Nat) (inside : i < n) :
+    lane i < min n 8 ∧ turn i < (n + 7) / 8 ∧ lane i + 8 * turn i = i := by
   unfold lane turn
   omega
 
@@ -229,11 +229,34 @@ theorem clean_scan (observations : List Result) :
 -- A per-RPC bound and a fair scheduler are assumptions. This bounds only
 -- the longest lane and the subsequent timer, excluding discovery, control
 -- writes, target scans, task drain and any scheduler delay.
-theorem scan_work (n i rpc jitter : Nat) (inside : i < n) (limit : n ≤ 256)
+theorem scan_work (n i rpc jitter : Nat) (inside : i < n)
     (delay : jitter ≤ 4000) :
-    8000 ≤ 8000 + jitter ∧ (turn i + 1) * rpc + (8000 + jitter) ≤ 32 * rpc + 12000 := by
-  have rounds := (bounded_scan n i inside limit).2.1
-  have work := Nat.mul_le_mul_right rpc (show turn i + 1 ≤ 32 by omega)
+    8000 ≤ 8000 + jitter ∧ (turn i + 1) * rpc + (8000 + jitter) ≤ ((n + 7) / 8) * rpc + 12000 := by
+  have rounds := (bounded_scan n i inside).2.1
+  have work := Nat.mul_le_mul_right rpc (show turn i + 1 ≤ (n + 7) / 8 by omega)
   omega
+
+-- One page of the pinned layout. The CAS vector budget is independent
+-- of the number of concurrent calls.
+def pageEnd (i n : Nat) := min n (i + 256)
+
+theorem page_progress (i n : Nat) (h : i < n) :
+    i < pageEnd i n ∧ pageEnd i n ≤ n ∧ pageEnd i n - i ≤ 256 := by
+  unfold pageEnd
+  omega
+
+def acceptsLayout (count revision seen observed : Nat) (same : Bool) : Bool :=
+  same && 0 < count && 8 * count ≤ 1048576 && count == seen &&
+    revision != 0 && revision == observed
+
+theorem layout_exact (n r seen actual : Nat) (same : Bool) :
+    acceptsLayout n r seen actual same = true ↔
+      same = true ∧ 0 < n ∧ n ≤ 131072 ∧ n = seen ∧ r ≠ 0 ∧ r = actual := by
+  simp [acceptsLayout, and_assoc]
+  omega
+
+theorem stale_layout (n r k seen : Nat) (same : Bool) (changed : r ≠ k) :
+    acceptsLayout n r seen k same = false := by
+  simp [acceptsLayout, changed]
 
 end Flashlight.Projection.Assignment

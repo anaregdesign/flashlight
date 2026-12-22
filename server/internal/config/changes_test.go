@@ -23,7 +23,7 @@ func TestLoadInitializerChangeFeed(t *testing.T) {
 		"null":                 "null",
 		"bad topic":            `{"topic":"bad topic","partitions":1,"collections":["orders"]}`,
 		"zero partitions":      `{"topic":"orders","partitions":0,"collections":["orders"]}`,
-		"too many partitions":  `{"topic":"orders","partitions":257,"collections":["orders"]}`,
+		"too many partitions":  `{"topic":"orders","partitions":131073,"collections":["orders"]}`,
 		"no collections":       `{"topic":"orders","partitions":1,"collections":[]}`,
 		"duplicate collection": `{"topic":"orders","partitions":1,"collections":["orders","orders"]}`,
 	} {
@@ -50,9 +50,9 @@ func TestLoadWorkerIdentityAndPartition(t *testing.T) {
 	const partition = "FLASHLIGHT_PROJECTION_PARTITION"
 	env := namespaceEnv()
 	env[consumer] = "projector-1"
-	env[partition] = "255"
+	env[partition] = "256"
 	_, sub, err := LoadWorker(lookup(env))
-	if err != nil || sub.Consumer != env[consumer] || sub.Partition != 255 || sub.Group != document.ProjectionGroup {
+	if err != nil || sub.Consumer != env[consumer] || sub.Partition != 256 || sub.Group != document.ProjectionGroup {
 		t.Fatalf("worker subscription = %+v, %v", sub, err)
 	}
 	for _, name := range []string{consumer, partition} {
@@ -63,7 +63,7 @@ func TestLoadWorkerIdentityAndPartition(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, value string }{
-		{partition, ""}, {partition, "-1"}, {partition, "256"}, {partition, "0x1"},
+		{partition, ""}, {partition, "-1"}, {partition, "131072"}, {partition, "0x1"},
 		{consumer, ""}, {consumer, "bad id"}, {consumer, strings.Repeat("w", 65)},
 	} {
 		t.Run(tc.name+"/"+tc.value, func(t *testing.T) {

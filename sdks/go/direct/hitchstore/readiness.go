@@ -45,6 +45,10 @@ func Readiness(stores map[string]*Store) func(context.Context) bool {
 						return
 					}
 					unavailable := err != nil || !bytes.Equal(response.GetRecord().GetValue(), s.catalog)
+					if space, ok := s.space.(*hitch.Keyspace); ok && s.feed != nil && !unavailable {
+						_, err = layout(ctx, space, s.feed)
+						unavailable = err != nil
+					}
 					if unavailable != bad[i] {
 						bad[i] = unavailable
 						if s.observer != nil {

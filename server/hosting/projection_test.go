@@ -181,7 +181,7 @@ func TestProjectionContract(t *testing.T) {
 				values["FLASHLIGHT_PROJECTION_PRINCIPAL"] = map[string]string{"valid": "projector", "empty": "", "invalid": "?"}[row[1]]
 			}
 			if row[2] != "missing" {
-				values["FLASHLIGHT_PROJECTION_PARTITION"] = map[string]string{"valid": "255", "empty": "", "invalid": "256"}[row[2]]
+				values["FLASHLIGHT_PROJECTION_PARTITION"] = map[string]string{"valid": "256", "empty": "", "invalid": "131072"}[row[2]]
 			}
 			_, err := loadWorker(values)
 			if strconv.FormatBool(err == nil) != row[3] {

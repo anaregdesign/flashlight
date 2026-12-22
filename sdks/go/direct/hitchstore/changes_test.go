@@ -47,7 +47,7 @@ func (s *feedSpace) Inspect(context.Context, hitch.Subscription) (*hitch.Cluster
 	if s.state != nil {
 		return s.state, nil
 	}
-	return &hitch.ClusterInspectResponse{Exists: true, Partitions: 1, Incarnation: []byte("cluster"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true}}, nil
+	return &hitch.ClusterInspectResponse{RoutingRevision: 1, Exists: true, Partitions: 1, Incarnation: []byte("cluster"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true}}, nil
 }
 
 func (s *feedSpace) AckCompleted(ctx context.Context, h hitch.Subscription, tokens [][]byte) (uint64, error) {

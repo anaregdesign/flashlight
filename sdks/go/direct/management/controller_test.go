@@ -24,9 +24,12 @@ type fakeAdmin struct {
 }
 
 func projectionState() *hitch.ClusterInspectResponse {
-	return &hitch.ClusterInspectResponse{Partitions: 2, Exists: true, Incarnation: []byte("live"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true, Principals: []string{"projector"}}}
+	return &hitch.ClusterInspectResponse{RoutingRevision: 1, Partitions: 2, Exists: true, Incarnation: []byte("live"), Policy: &hitch.ClusterSubscriptionPolicy{Protected: true, Principals: []string{"projector"}}}
 }
 
+func (a *fakeAdmin) TopicMetadata(_ context.Context, key, topic string) (*hitch.TopicMetadata, error) {
+	return &hitch.TopicMetadata{Keyspace: key, TopicID: topic, Revision: 1, Incarnation: []byte("live"), Partitions: uint32(len(a.states))}, nil
+}
 func (a *fakeAdmin) Inspect(_ context.Context, t *hitch.ClusterTopicPartition, _ string) (*hitch.ClusterInspectResponse, error) {
 	return a.states[t.Partition], nil
 }
@@ -123,7 +126,7 @@ func TestRebalanceFailsClosed(t *testing.T) {
 		t.Fatal("failed observation parked workers")
 	}
 	for _, names := range [][]string{{"a", "a"}, {"bad id"}, make([]string, 257)} {
-		if validateRoster(names) == nil {
+		if validateRoster(names, "projector") == nil {
 			t.Fatalf("accepted roster size %d", len(names))
 		}
 	}
@@ -131,7 +134,7 @@ func TestRebalanceFailsClosed(t *testing.T) {
 
 func TestExternalGroupPolicyDoesNotResetExistingProgress(t *testing.T) {
 	for _, retention := range []string{"replay", "protected"} {
-		a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{{Incarnation: []byte("live"), Partitions: 2}, {Incarnation: []byte("live"), Partitions: 2}}}
+		a := &fakeAdmin{states: []*hitch.ClusterInspectResponse{{RoutingRevision: 1, Incarnation: []byte("live"), Partitions: 2}, {RoutingRevision: 1, Incarnation: []byte("live"), Partitions: 2}}}
 		m := settings()
 		m.Principal, m.Workers = "", nil
 		m.Groups = []ExternalGroup{{Group: "external", Principal: "reader", Collection: "orders", Retention: retention, Start: "earliest"}}

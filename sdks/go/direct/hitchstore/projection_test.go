@@ -263,6 +263,7 @@ func TestProjectionMalformedDecisionStopsWithoutRetryOrAck(t *testing.T) {
 
 func TestProjectionRebuildIncludesMarkersAcrossPages(t *testing.T) {
 	space, s := projectionFixture(t)
+	s.messages = &feedSpace{Space: space}
 	var ops []document.Operation
 	for i := range 12 {
 		ops = append(ops, putOrder(fmt.Sprintf("order-%02d", i), "open", ""))
@@ -274,7 +275,9 @@ func TestProjectionRebuildIncludesMarkersAcrossPages(t *testing.T) {
 	checkProjection(t, s, "open", 12)
 	projectionWrite(t, s, document.Operation{Key: ops[11].Key, Kind: document.Delete}, putOrder("order-00", "closed", ""))
 	for range 2 {
-		if err := openFixture(t, space).Rebuild(t.Context(), RebuildOptions{}); err != nil {
+		reopened := openFixture(t, space)
+		reopened.messages = s.messages
+		if err := reopened.Rebuild(t.Context(), RebuildOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		checkProjection(t, s, "open", 10)

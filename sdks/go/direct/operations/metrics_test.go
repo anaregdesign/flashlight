@@ -30,29 +30,29 @@ func scrape(t *testing.T, m *Metrics, expected ...string) string {
 
 func TestIndependentPartitionObservation(t *testing.T) {
 	m := New()
-	s := &hitch.ClusterInspectResponse{Exists: true, Partitions: 256, NextOffset: 2, EndOffset: 4,
+	s := &hitch.ClusterInspectResponse{Exists: true, Partitions: 131072, NextOffset: 2, EndOffset: 4,
 		OldestAgeMillis: 3500, PendingBytes: 7, RetainedBytes: 10, CapacityBytes: 32,
 		Assignment: &hitch.ClusterAssignment{Consumer: "private-id"}}
-	m.InspectAt(255, s, time.UnixMilli(12345))
-	m.Ack(255, 12)
-	m.Owned(255, true)
-	s.NextOffset = 8
-	m.InspectAt(255, s, time.Now())
-	m.InspectAt(255, nil, time.Now())
-	m.InspectAt(256, s, time.Now())
+	m.InspectAt(256, s, time.UnixMilli(12345))
+	m.Ack(256, 12)
 	m.Owned(256, true)
-	m.Ack(256, 1)
+	s.NextOffset = 8
+	m.InspectAt(256, s, time.Now())
+	m.InspectAt(256, nil, time.Now())
+	m.InspectAt(131072, s, time.Now())
+	m.Owned(131072, true)
+	m.Ack(131072, 1)
 	m.Scan(time.Now(), errors.New("private-id"))
 	m.Rebalance(nil)
 	data := scrape(t, m,
-		`inspect_timestamp_seconds{partition="255"} 12.345`,
-		`lag_events{partition="255"} 2`, `pending_bytes{partition="255"} 7`,
-		`oldest_pending_seconds{partition="255"} 3.5`, `retained_bytes{partition="255"} 10`,
-		`capacity_bytes{partition="255"} 32`, `assigned{partition="255"} 1`,
-		`running{partition="255"} 1`, `acked_events_total{partition="255"} 12`,
+		`inspect_timestamp_seconds{partition="256"} 12.345`,
+		`lag_events{partition="256"} 2`, `pending_bytes{partition="256"} 7`,
+		`oldest_pending_seconds{partition="256"} 3.5`, `retained_bytes{partition="256"} 10`,
+		`capacity_bytes{partition="256"} 32`, `assigned{partition="256"} 1`,
+		`running{partition="256"} 1`, `acked_events_total{partition="256"} 12`,
 		`invalid_observations_total 3`, `scans_total{result="error"} 1`,
 		`scan_success_timestamp_seconds 0`, `rebalances_total{result="success"} 1`)
-	if strings.Contains(data, "private-id") || strings.Contains(data, `partition="256"`) {
+	if strings.Contains(data, "private-id") || strings.Contains(data, `partition="131072"`) {
 		t.Fatal("unbounded label")
 	}
 }

@@ -4,16 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
+
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
-	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 type rebuildScope struct {
@@ -32,6 +30,11 @@ type rebuildCheckpoint struct {
 
 func (s *Store) startRebuild(ctx context.Context, opts RebuildOptions) (rebuildCheckpoint, error) {
 	var cp rebuildCheckpoint
+	inc, err := s.rebuildLayout(ctx)
+	if err != nil {
+		return cp, err
+	}
+	cp.Scope.Incarnation = inc
 	if opts.CheckpointFile == "" {
 		if opts.RunID != "" || opts.Resume {
 			return cp, errors.New("rebuild needs a checkpoint file for run ID or resume")
@@ -41,24 +44,9 @@ func (s *Store) startRebuild(ctx context.Context, opts RebuildOptions) (rebuildC
 	if !document.ValidMessagingName(opts.RunID) {
 		return cp, errors.New("checkpointing requires a valid rebuild run ID")
 	}
-	topic, partitions := s.ProjectionFeed()
-	if topic == "" || s.messages == nil {
-		return cp, document.ErrChangeFeedNotReady
-	}
-	state, err := s.messages.Inspect(ctx, hitch.Subscription{TopicID: topic, Group: document.ProjectionGroup})
-	if err != nil {
-		return cp, projectionDeliveryError(err)
-	}
-	if !state.GetExists() || state.Partitions != partitions || len(state.Incarnation) == 0 || len(state.Incarnation) > 64 {
-		return cp, document.ErrChangeFeedNotReady
-	}
-	s.telemetry.InspectAt(0, state, time.Now())
-	if err := ctx.Err(); err != nil {
-		return cp, err
-	}
 	scope := rebuildScope{
-		Format: 1, Keyspace: s.space.Name(), Manifest: sha256.Sum256(s.catalog),
-		Incarnation: hex.EncodeToString(state.Incarnation), RunID: opts.RunID,
+		Format: 2, Keyspace: s.space.Name(), Manifest: sha256.Sum256(s.catalog),
+		Incarnation: inc, RunID: opts.RunID,
 	}
 	if !opts.Resume {
 		cp.Scope = scope

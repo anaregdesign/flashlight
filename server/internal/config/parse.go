@@ -159,6 +159,6 @@ func parseConsumer(raw string) (string, error) {
 }
 
 func parsePartition(raw string) (int, error) {
-	n, err := decimal(0, 255)(raw)
+	n, err := decimal(0, document.MaxProjectionPartitions-1)(raw)
 	return int(n), err
 }

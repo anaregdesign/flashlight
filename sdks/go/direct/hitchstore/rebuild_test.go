@@ -25,6 +25,7 @@ func rebuildOptions(t *testing.T) RebuildOptions {
 func TestRebuildThrottlesEachSubdivision(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		space, s := projectionFixture(t)
+		s.messages = &feedSpace{Space: space}
 		for i := range 5 {
 			projectionWrite(t, s, putOrder(fmt.Sprint(i), "open", ""))
 		}
@@ -253,6 +254,40 @@ func TestRebuildValidatesPagesBeforeApplying(t *testing.T) {
 		}}
 		if err := s.Rebuild(t.Context(), RebuildOptions{}); err == nil || before != space.Attempts() {
 			t.Fatalf("accepted invalid page %v", bad)
+		}
+	}
+}
+
+type layoutFixture struct {
+	*feedSpace
+	calls        int
+	invalidateAt int
+}
+
+func (f *layoutFixture) Inspect(ctx context.Context, sub hitch.Subscription) (*hitch.ClusterInspectResponse, error) {
+	s, err := f.feedSpace.Inspect(ctx, sub)
+	s.Partitions = 257
+	f.calls++
+	if f.calls == f.invalidateAt {
+		s.Partitions++
+	}
+	return s, err
+}
+
+func TestRebuildLayout(t *testing.T) {
+	for _, at := range []int{257, 514} {
+		f, s, _ := feedFixture(t)
+		s.feed.Partitions = 257
+		obs := &layoutFixture{feedSpace: f, invalidateAt: at}
+		s.messages = obs
+		opts := rebuildOptions(t)
+		opts.Progress = func(p RebuildProgress) {
+			if p.Done {
+				t.Fatal("marked an incomplete layout done")
+			}
+		}
+		if err := s.Rebuild(t.Context(), opts); !errors.Is(err, document.ErrChangeFeedNotReady) || obs.calls != at {
+			t.Fatal(at, err, obs.calls)
 		}
 	}
 }

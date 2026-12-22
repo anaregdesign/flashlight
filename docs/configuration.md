@@ -54,9 +54,9 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_PROBE_CERT_FILE` | Probe client certificate chain | probe | required | PEM file path | — | `/probe/client.pem` | false |
 | `FLASHLIGHT_PROBE_KEY_FILE` | Probe client private key | probe | required | PEM file path | — | `/probe/client.key` | true |
 | `FLASHLIGHT_PROJECTION_CONSUMER` | Unique consumer name for this worker | project | required | messaging name | — | `worker-1` | false |
-| `FLASHLIGHT_PROJECTION_PARTITION` | Zero-based partition, forbidden when a principal is set | project (static) | required | decimal integer 0–255 | — | `0` | false |
+| `FLASHLIGHT_PROJECTION_PARTITION` | Zero-based partition, forbidden when a principal is set | project (static) | required | decimal integer 0–131071 | — | `0` | false |
 | `FLASHLIGHT_PROJECTION_PRINCIPAL` | Worker principal ID for managed projection assignments | project, manage | required for managed assignments | Hitch principal ID | — | `projector` | false |
-| `FLASHLIGHT_PROJECTION_WORKERS` | Explicit worker roster for one-shot assignment, empty array parks the Group | manage | roster or selector for assignment | JSON array of up to 256 distinct names | — | `["worker-1","worker-2"]` | false |
+| `FLASHLIGHT_PROJECTION_WORKERS` | Explicit worker roster for one-shot assignment, empty array parks the Group | manage | roster or selector for assignment | JSON array of distinct names within the 1 MiB Hitch roster budget | — | `["worker-1","worker-2"]` | false |
 | `FLASHLIGHT_PROJECTION_SELECTOR` | Pod label selector for continuous reconciliation | manage | roster or selector for assignment | Kubernetes label selector | — | `app=projector` | false |
 | `FLASHLIGHT_SUBSCRIPTIONS` | External Groups to create once | manage | nonempty without assignment | JSON array of subscription policies | — | `[{"group":"billing","principal":"reader","retention":"replay","start":"earliest"}]` | false |
 | `FLASHLIGHT_METRICS_LISTEN_ADDR` | Private background mTLS metrics listener | project, manage, rebuild | optional | numeric loopback IP and nonzero port | — | `127.0.0.1:9101` | false |
@@ -81,7 +81,7 @@ Reserve one Hitch Keyspace per namespace. Grant the selected principal access. A
 
 Use a data certificate with URI SAN `hitch://coordinator/<name>` for Direct or `hitch://client/<name>` for Gateway. Origins exclude credentials, paths, queries and fragments. Seed IDs are distinct positive decimal integers. Do not add whitespace between entries. Once a subscription opens it remains active while its context and connection are healthy.
 
-Each index definition contains `collection`, `name` and `fields`. Each field contains a `path` array and a scalar `type`. Optional booleans `async` and `count` default to false. Count requires an asynchronous index. A change feed contains a `topic`, `partitions` (1–256) and `collections` (1–256 distinct names). Enroll every asynchronously indexed collection.
+Each index definition contains `collection`, `name` and `fields`. Each field contains a `path` array and a scalar `type`. Optional booleans `async` and `count` default to false. Count requires an asynchronous index. A change feed contains a `topic`, `partitions` (1–131072), optional `routing_revision` (default 1) and `collections` (1–256 distinct names). Enroll every asynchronously indexed collection.
 
 Use the initializer only on a new, empty Keyspace. The Server and workers read the immutable manifest. Neither initializer setting can change an existing Keyspace. See [index definitions](query.md#declare-indexes-at-initialization). The Hitch client loads its credentials at startup. They are separate from the reloadable inbound listener credentials.
 
