@@ -27,7 +27,7 @@ The [hosting glossary](hosting.md#glossary) defines the host and shared service 
 | CFG-01 to CFG-07 | [Environment](environment.md) | Load and validate the command settings before startup. |
 | AUTH-01 to AUTH-03 | [Authentication](authentication.md) | Bind one verified URI SAN to exact grants. Leave user authorization to the application. |
 | MET-01 to MET-04 | [Prometheus](prometheus.md) | Prefix product metrics and separate RPC observations from admission. |
-| OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness independently after access checks. |
+| OPS-01 to OPS-02 | [Health probes](prometheus.md#health-probes) | Check liveness and readiness on the private HTTP listener. |
 | DOC-01 to DOC-03 | [Verification](verification.md) | Keep the contract, checks and README navigable in the same order across products. |
 
 
@@ -47,9 +47,8 @@ claims, executable tests, assumptions and remaining limits.
 
 ## Migration
 
-Use only fresh, explicitly initialized Keyspaces. Each listener requires mTLS even on loopback. Configure a nonempty
-`FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` list. Use disjoint Document, metrics
-and probe identities. Probes accept any of those three roles. Background
+Use only fresh, explicitly initialized Keyspaces. RPCs and metrics require mTLS even on loopback. Configure a nonempty
+`FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` list. Use disjoint Document and metrics identities. Move probes to the [private HTTP listener](configuration.md#private-http-probes). Background
 metrics require the same incoming TLS files when enabled. Supply a client
 certificate through the existing SDK transport. See [mTLS setup](mutual-tls.md)
 and [operations](operations.md).

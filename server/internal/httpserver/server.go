@@ -7,8 +7,9 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"sync/atomic"
 	"time"
+
+	"github.com/anaregdesign/flashlight/server/internal/health"
 )
 
 // Config defines the listener policy and the admitted RPC workload.
@@ -19,7 +20,7 @@ type Config struct {
 	ClientCAFile       string
 	DocumentClientURIs []string
 	MetricsClientURIs  []string
-	ProbeClientURIs    []string
+	HealthAddress      string
 	ChangeGroups       []ChangeBinding
 
 	ReadHeaderTimeout time.Duration
@@ -46,7 +47,6 @@ type Server struct {
 	config   Config
 	auth     *Access
 	tlsFiles *tlsFiles
-	draining atomic.Bool
 }
 
 // New validates the listener policy and reads TLS material before serving.
@@ -84,14 +84,7 @@ func (s *Server) Handler(routes Routes) http.Handler {
 	if routes.MetricsHandler != nil {
 		mux.Handle("GET /metrics", routes.MetricsHandler)
 	}
-	mux.Handle("GET /readyz", s.auth.protectHealth(readiness(routes.Ready, &s.draining)))
-	mux.Handle("GET /livez", s.auth.protectHealth(http.HandlerFunc(liveness)))
 	return mux
-}
-
-func liveness(response http.ResponseWriter, request *http.Request) {
-	response.Header().Set("Cache-Control", "no-store")
-	response.WriteHeader(http.StatusNoContent)
 }
 
 // Serve uses the supplied listener until it fails or ctx ends.
@@ -110,12 +103,14 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener, routes Routes
 	watchContext, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go s.tlsFiles.watch(watchContext)
-	return runHTTP(ctx, server, func() error {
-		return server.ServeTLS(listener, "", "")
-	}, &s.draining, s.config.ShutdownTimeout, routes.Drain)
+	return health.Run(ctx, s.config.HealthAddress, health.Config{Check: routes.Ready}, func(ctx context.Context) error {
+		return runHTTP(ctx, server, func() error {
+			return server.ServeTLS(listener, "", "")
+		}, s.config.ShutdownTimeout, routes.Drain)
+	})
 }
 
-func runHTTP(ctx context.Context, server *http.Server, start func() error, draining *atomic.Bool, shutdownTimeout time.Duration, drain func()) error {
+func runHTTP(ctx context.Context, server *http.Server, start func() error, shutdownTimeout time.Duration, drain func()) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- start() }()
 	select {
@@ -123,7 +118,6 @@ func runHTTP(ctx context.Context, server *http.Server, start func() error, drain
 		return err
 	case <-ctx.Done():
 	}
-	draining.Store(true)
 	if drain != nil {
 		drain()
 	}

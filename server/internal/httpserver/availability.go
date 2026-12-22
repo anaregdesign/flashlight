@@ -1,9 +1,7 @@
 package httpserver
 
 import (
-	"context"
 	"net/http"
-	"sync/atomic"
 	"time"
 )
 
@@ -14,15 +12,4 @@ func closeEarlyHTTP1(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Connection", "close")
 		_ = http.NewResponseController(response).SetReadDeadline(time.Now())
 	}
-}
-
-func readiness(ready func(context.Context) bool, draining *atomic.Bool) http.Handler {
-	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		response.Header().Set("Cache-Control", "no-store")
-		if draining.Load() || (ready != nil && !ready(request.Context())) || draining.Load() {
-			response.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		response.WriteHeader(http.StatusNoContent)
-	})
 }

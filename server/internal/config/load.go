@@ -54,6 +54,7 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 	var listener httpserver.Config
 	if standalone {
 		listener.Address = read(&env, listenAddr)
+		listener.HealthAddress = read(&env, healthAddr)
 		listener.TLSCertFile = read(&env, tlsCertFile)
 		listener.TLSKeyFile = read(&env, tlsKeyFile)
 		listener.ReadHeaderTimeout = read(&env, readHeaderTimeout)
@@ -62,14 +63,13 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 		listener.ShutdownTimeout = read(&env, shutdownTimeout)
 		listener.MaxHeaderBytes = read(&env, maxHeaderBytes)
 	} else {
-		for _, key := range []string{listenAddr.name, tlsCertFile.name, tlsKeyFile.name, readHeaderTimeout.name, readTimeout.name, idleTimeout.name, shutdownTimeout.name, maxHeaderBytes.name} {
+		for _, key := range []string{listenAddr.name, healthAddr.name, tlsCertFile.name, tlsKeyFile.name, readHeaderTimeout.name, readTimeout.name, idleTimeout.name, shutdownTimeout.name, maxHeaderBytes.name} {
 			env.reject(key, "an external host")
 		}
 	}
 	listener.ClientCAFile = read(&env, tlsClientCAFile)
 	listener.DocumentClientURIs = read(&env, tlsDocumentURIs)
 	listener.MetricsClientURIs = read(&env, tlsMetricsURIs)
-	listener.ProbeClientURIs = read(&env, tlsProbeURIs)
 	listener.ChangeGroups = read(&env, changeGroups)
 	listener.WriteTimeout = read(&env, writeTimeout)
 	listener.RequestTimeout = read(&env, requestTimeout)
@@ -95,16 +95,11 @@ func LoadInitializer(lookup Lookup) (Namespace, []document.IndexDefinition, *doc
 	return settings, definitions, feed, ttl, env.err
 }
 
-// LoadProbe reads the settings needed to check Server readiness with mTLS.
-func LoadProbe(lookup Lookup) (httpserver.ProbeConfig, error) {
+// LoadHealthAddress reads the optional listener for the standalone projector.
+func LoadHealthAddress(lookup Lookup) (string, error) {
 	env := environment{lookup: lookup}
-	settings := httpserver.ProbeConfig{
-		URL:      read(&env, probeURL),
-		CAFile:   read(&env, probeCAFile),
-		CertFile: read(&env, probeCertFile),
-		KeyFile:  read(&env, probeKeyFile),
-	}
-	return settings, env.err
+	addr := read(&env, healthAddr)
+	return addr, env.err
 }
 
 type Worker struct {
@@ -133,14 +128,16 @@ func LoadRebuild(lookup Lookup) (Namespace, error) {
 }
 
 type Management struct {
-	Namespace Namespace
+	HealthAddress string
+	Namespace     Namespace
 	management.Config
 }
 
 func LoadManagement(lookup Lookup) (Management, error) {
 	env := environment{lookup: lookup}
 	m := Management{
-		Namespace: env.connection(operatorCert, operatorKey),
+		HealthAddress: read(&env, healthAddr),
+		Namespace:     env.connection(operatorCert, operatorKey),
 		Config: management.Config{
 			Namespace: read(&env, namespaceSetting),
 			Feed:      read(&env, changes),
@@ -156,6 +153,10 @@ func LoadManagement(lookup Lookup) (Management, error) {
 	}
 	if err := m.Validate(); err != nil {
 		return Management{}, err
+	}
+	if m.Selector == "" {
+		// A fixed roster or subscription command executes once.
+		m.HealthAddress = ""
 	}
 	return m, nil
 }

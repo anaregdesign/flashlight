@@ -1,6 +1,6 @@
 # Configuration
 
-`flashlight`, `flashlight-init`, `flashlight-probe`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the namespace. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
+`flashlight`, `flashlight-init`, `flashlight-project`, `flashlight-manage` and `flashlight-rebuild` accept no command-line arguments. They read their settings from the environment. The container starts `flashlight` by default. Override the entrypoint with `/usr/local/bin/<command>` to run the [other commands](admin.md). Supply Docker options before the image name. Give container UID/GID `65532:65532` read access to mounted PEM files, and mount them read-only. Hitch stores the namespace. Optional latency samples and rebuild checkpoints need separate directories with suitable permissions.
 
 ## Namespace setup
 
@@ -40,7 +40,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_TLS_CLIENT_CA_FILE` | Client CA bundle for enabled listeners | Server, project, manage, rebuild, hosting | required | PEM file path | — | `/tls/clients.pem` | false |
 | `FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS` | Nonempty grant list of exact Document client URI SANs | Server, hosting | required | JSON array of URIs | — | `["spiffe://apps/api"]` | false |
 | `FLASHLIGHT_TLS_METRICS_CLIENT_URIS` | Metrics client URI SANs for enabled listeners, deny all if omitted | Server, project, manage, rebuild, hosting | optional | JSON array of URIs | — | `["spiffe://apps/metrics"]` | false |
-| `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` | Exact certificate URI SANs authorized only for health probes | Server, hosting | optional | JSON array of URIs | — | `["spiffe://apps/probe"]` | false |
+| `FLASHLIGHT_HEALTH_ADDR` | Private HTTP probe listener, disabled when unset | Server, project, manage | optional | host:port (1–65535) | — | `127.0.0.1:8081` | false |
 | `FLASHLIGHT_TLS_CHANGE_GROUPS` | Change Group assignments for verified Document client URI SANs | Server, hosting | optional | JSON array of bindings | — | `[{"uri":"spiffe://apps/api","group":"billing"}]` | false |
 | `FLASHLIGHT_HTTP_READ_HEADER_TIMEOUT` | Time to read headers, capped by the read timeout | Server | optional | positive Go duration | `5s` | `750ms` | false |
 | `FLASHLIGHT_HTTP_READ_TIMEOUT` | Time to read an HTTP request including the body | Server | optional | positive Go duration | `15s` | `10s` | false |
@@ -50,10 +50,6 @@ The [environment contract](environment.md) defines presence, default and route s
 | `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT` | Grace period for admitted requests during drain | Server | optional | positive Go duration | `10s` | `15s` | false |
 | `FLASHLIGHT_HTTP_MAX_IN_FLIGHT` | Concurrency limit for each of the separate unary and watch pools | Server, hosting | optional | positive decimal integer | `32` | `16` | false |
 | `FLASHLIGHT_HTTP_MAX_HEADER_BYTES` | Request line and header limit in bytes | Server | optional | decimal integer 1–2147483647 | `1048576` | `8192` | false |
-| `FLASHLIGHT_PROBE_URL` | Readiness endpoint | probe | required | HTTPS URL ending in /readyz | — | `https://server:8080/readyz` | false |
-| `FLASHLIGHT_PROBE_CA_FILE` | CA bundle for verifying the Server certificate | probe | required | PEM file path | — | `/probe/ca.pem` | false |
-| `FLASHLIGHT_PROBE_CERT_FILE` | Probe client certificate chain | probe | required | PEM file path | — | `/probe/client.pem` | false |
-| `FLASHLIGHT_PROBE_KEY_FILE` | Probe client private key | probe | required | PEM file path | — | `/probe/client.key` | true |
 | `FLASHLIGHT_PROJECTION_CONSUMER` | Unique consumer name for this worker | project | required | messaging name | — | `worker-1` | false |
 | `FLASHLIGHT_PROJECTION_PARTITION` | Zero-based partition, forbidden when a principal is set | project (static) | required | decimal integer 0–131071 | — | `0` | false |
 | `FLASHLIGHT_PROJECTION_PRINCIPAL` | Worker principal ID for managed projection assignments | project, manage | required for managed assignments | Hitch principal ID | — | `projector` | false |
@@ -142,13 +138,23 @@ Run the scraper in the same network namespace and choose distinct ports for proc
 
 The Server requires its certificate chain, matching private key, client CA bundle and a nonempty Document URI allowlist. Only clients on the metrics allowlist can scrape. A change binding requires an allowlisted Document URI and at most one Group per URI. The projection Group is reserved.
 
-Every listener requires mTLS 1.3 or later. Match the single URI SAN of a verified client leaf exactly as described in the [authentication contract](authentication.md). Restrict network access and keep the three allowlists disjoint. Document and metrics identities can also use the health routes. Flashlight checks the inbound PEM files every five seconds and applies a valid replacement to new handshakes. Restart to change file paths or URI allowlists. See [mutual TLS and rotation](mutual-tls.md).
+Document and metrics listeners require mTLS 1.3 or later. Match the single URI SAN of a verified client leaf exactly as described in the [authentication contract](authentication.md). Restrict network access and keep the two allowlists disjoint. Flashlight checks the inbound PEM files every five seconds and applies a valid replacement to new handshakes. Restart to change file paths or URI allowlists. See [mutual TLS and rotation](mutual-tls.md).
 
-## HTTPS readiness probe
+## Private HTTP probes
 
-Run `flashlight-probe` from the host or at `/usr/local/bin/flashlight-probe` inside the image. All four settings are required. Within its two-second timeout, the probe must verify the server's certificate and endpoint identity, present the configured client certificate in response to that handshake's certificate request, and receive HTTP 204 from `/readyz`. The probe checks only its own connection.
+Set `FLASHLIGHT_HEALTH_ADDR=127.0.0.1:8081` per Server, projection worker or continuous manager.
+Omit it to disable the listener. Use a distinct port per process, restrict it
+to the deployment network and keep it off Ingress. See [Kubernetes probes](mutual-tls.md#containers-and-kubernetes)
+and [response behavior](prometheus.md#health-probes). The Server checks all
+registered manifests. The projection worker checks its local pool. The
+manager with a Pod selector checks only that its local reconciliation loop
+is running. Monitor projection lag and reconciliation failures separately.
+One-shot commands serve no probes.
 
-The probe URL must have the exact path `/readyz` and exclude credentials, queries and fragments.
+Remove `flashlight-probe`, its client certificate mounts, `FLASHLIGHT_PROBE_*`
+and `FLASHLIGHT_TLS_PROBE_CLIENT_URIS` from deployment configuration.
+The mTLS port no longer serves probe paths. Test server identity and grants
+separately with an authenticated Document call and metrics scrape.
 
 ## HTTP limits and deadlines
 

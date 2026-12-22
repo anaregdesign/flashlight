@@ -94,6 +94,7 @@ func TestManagementConfiguration(t *testing.T) {
 	env[changes.name] = `{"topic":"changes","partitions":1,"collections":["orders"]}`
 	env[workerPrincipal.name] = "projector"
 	env[workerSelector.name] = "app=projector"
+	env[healthAddr.name] = ":8081"
 	env[externalGroups.name] = `[{"group":"reader","principal":"server","collection":"orders","retention":"replay","start":"earliest"}]`
 	if _, err := LoadManagement(lookup(env)); err == nil {
 		t.Fatal("accepted coordinator credentials for operator")
@@ -102,7 +103,7 @@ func TestManagementConfiguration(t *testing.T) {
 	delete(env, hitchKey.name)
 	env[operatorCert.name] = "op.pem"
 	env[operatorKey.name] = "op.key"
-	if m, err := LoadManagement(lookup(env)); err != nil || m.Selector == "" || len(m.Groups) != 1 || m.Namespace.CertificateFile != "op.pem" {
+	if m, err := LoadManagement(lookup(env)); err != nil || m.HealthAddress != ":8081" || m.Selector == "" || len(m.Groups) != 1 || m.Namespace.CertificateFile != "op.pem" {
 		t.Fatalf("settings %+v, %v", m, err)
 	}
 	for _, bad := range []string{"flashlight-projections", "bad group"} {
@@ -117,7 +118,7 @@ func TestManagementConfiguration(t *testing.T) {
 		t.Fatal("mixed discovery accepted")
 	}
 	delete(env, workerSelector.name)
-	if m, err := LoadManagement(lookup(env)); err != nil || m.Workers == nil {
+	if m, err := LoadManagement(lookup(env)); err != nil || m.HealthAddress != "" || m.Workers == nil {
 		t.Fatalf("missing explicit empty roster: %v", err)
 	}
 }

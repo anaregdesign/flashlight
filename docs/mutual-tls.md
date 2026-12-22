@@ -1,12 +1,12 @@
 # Mutual TLS
 
-Every inbound listener requires TLS 1.3 or later with mutual authentication. Use separate certificates and trust settings for inbound connections and outbound Hitch connections.
+Every Document and metrics listener requires TLS 1.3 or later with mutual authentication. Use separate certificates and trust settings for inbound connections and outbound Hitch connections.
 
 Each inbound client leaf must contain exactly one URI SAN. Use an absolute URI with a host, without credentials, wildcards, query or fragment. A missing, repeated or second URI SAN invalidates the identity even if one value matches a grant. Flashlight compares the verified URI with the configured allowlist for the requested route. See the [authentication contract](authentication.md).
 
 | Connection | Server verification | Client identity |
 | --- | --- | --- |
-| Application, scraper or probe to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The Server grants Document, metrics, and probe access separately. All three roles can use health routes. Background listeners only serve the metrics role. |
+| Application or scraper to Flashlight | Client verifies the Flashlight certificate against its CA bundle and the endpoint DNS or IP SAN. | Flashlight verifies the client chain and matches an exact URI SAN on the leaf. The Server grants Document and metrics access separately. |
 | Flashlight to Stores (Direct) | The Hitch SDK verifies Store certificates against `FLASHLIGHT_HITCH_CA_FILE` and the advertised HTTPS origins. | Use a coordinator certificate with URI `hitch://coordinator/<name>` and explicit Store Keyspace grants. |
 | Flashlight to Gateway | The Hitch SDK verifies the configured HTTPS endpoint and Gateway role. | Use `hitch://client/<name>`. Each Gateway maps the verified identity to its matching Store coordinator. [Grant configuration](hitch.md#authorize-the-route) |
 | Subscription manager to Hitch | Verify the selected endpoint as above. | Use a separate `hitch://operator/<name>` certificate and authorize only the manager. |
@@ -44,9 +44,7 @@ issue_leaf() {
 
 issue_leaf "$dev/server/initial" server serverAuth 'DNS:localhost,IP:127.0.0.1'
 issue_leaf "$dev/orders" orders clientAuth 'URI:spiffe://dev.flashlight.local/orders'
-issue_leaf "$dev/probe" probe clientAuth 'URI:spiffe://dev.flashlight.local/probe'
 cp "$dev/pki/ca.pem" "$dev/server/initial/client-ca.pem"
-cp "$dev/pki/ca.pem" "$dev/probe/server-ca.pem"
 ln -s initial "$dev/server/current"
 ```
 
@@ -60,18 +58,14 @@ FLASHLIGHT_TLS_CERT_FILE="$dev/server/current/tls.crt" \
 FLASHLIGHT_TLS_KEY_FILE="$dev/server/current/tls.key" \
 FLASHLIGHT_TLS_CLIENT_CA_FILE="$dev/server/current/client-ca.pem" \
 FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS='["spiffe://dev.flashlight.local/orders"]' \
-FLASHLIGHT_TLS_PROBE_CLIENT_URIS='["spiffe://dev.flashlight.local/probe"]' \
+FLASHLIGHT_HEALTH_ADDR=127.0.0.1:8081 \
   "$dev/bin/flashlight"
 ```
 
-In another terminal set `dev` to the same directory. Check readiness with a fresh mTLS connection:
+Check readiness from a second terminal. Expect HTTP 204.
 
 ```sh
-FLASHLIGHT_PROBE_URL=https://127.0.0.1:8080/readyz \
-FLASHLIGHT_PROBE_CA_FILE="$dev/probe/server-ca.pem" \
-FLASHLIGHT_PROBE_CERT_FILE="$dev/probe/tls.crt" \
-FLASHLIGHT_PROBE_KEY_FILE="$dev/probe/tls.key" \
-  "$dev/bin/flashlight-probe"
+curl --fail --noproxy '*' --output /dev/null --write-out '%{http_code}\n' http://127.0.0.1:8081/readyz
 ```
 
 To exercise rotation, issue another server key and cert with the same SANs and CA. Publish the entire generation together in the terminal where `issue_leaf` is defined:
@@ -84,35 +78,40 @@ python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' \
   "$dev/server/next" "$dev/server/current"
 ```
 
-Repeat the probe on a new connection and verify the served serial against `openssl x509 -in "$dev/server/rotated/tls.crt" -noout -serial`. Store the private CA key outside repository and container mounts.
+Open a fresh authenticated Document connection and verify the served serial against `openssl x509 -in "$dev/server/rotated/tls.crt" -noout -serial`. Store the private CA key outside repository and container mounts.
 
 ## Containers and Kubernetes
 
-Mount inbound server, client trust, probe, and outbound Hitch material separately, as stable read-only directories. Do not mount individual files or Kubernetes `subPath` entries if you expect replacement files to surface. Keep workload credentials outside image layers and readable by container UID/GID `65532:65532`. See the [Docker service example](service-client-release.md#start-the-server-with-an-expiry-index).
+Mount inbound server, client trust and outbound Hitch material separately, as stable read-only directories. Do not mount individual files or Kubernetes `subPath` entries if you expect replacement files to surface. Keep workload credentials outside image layers and readable by container UID/GID `65532:65532`. See the [Docker service example](service-client-release.md#start-the-server-with-an-expiry-index).
 
-For Kubernetes, use short-lived certificates from a restricted issuer, such as cert-manager with `privateKey.rotationPolicy: Always`. Create the inbound server certificate for the Service DNS name and the IP or name used by the local probe. Issue client certificates with `client auth` and the approved URI SAN. Restrict Secret access, enable encryption at rest, and allow connections only from intended callers and to the advertised Hitch origins. End-to-end mTLS preserves the caller identity; a terminating proxy that opens a new connection supplies its own identity.
+For Kubernetes, use short-lived certificates from a restricted issuer, such as cert-manager with `privateKey.rotationPolicy: Always`. Create the inbound server certificate for the Service DNS name used by RPC clients. Issue client certificates with `client auth` and the approved URI SAN. Restrict Secret access, enable encryption at rest, and allow connections only from intended callers and to the advertised Hitch origins. End-to-end mTLS preserves the caller identity; a terminating proxy that opens a new connection supplies its own identity.
 
-Run `flashlight-init` as a one-time Job per namespace with `FLASHLIGHT_NAMESPACE`, the Hitch settings and optional `FLASHLIGHT_INDEXES` and `FLASHLIGHT_CHANGES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. For asynchronous indexes, run [separate workers](changes.md#initialize-and-run) with outbound Hitch credentials. The Deployment needs no PVC. Set `FLASHLIGHT_NAMESPACES` on the Deployment and select one `FLASHLIGHT_NAMESPACE` per worker. Keep credentials on separate mounts. All Document identities can access all registered namespaces. With the four [probe variables](configuration.md#https-readiness-probe) set in the container, configure:
+Run `flashlight-init` as a one-time Job per namespace with `FLASHLIGHT_NAMESPACE`, the Hitch settings and optional `FLASHLIGHT_INDEXES` and `FLASHLIGHT_CHANGES`. Start the Deployment after it succeeds; do not make initialization an init container that runs on every restart. For asynchronous indexes, run [separate workers](changes.md#initialize-and-run) with outbound Hitch credentials. The Deployment needs no PVC. Set `FLASHLIGHT_NAMESPACES` on both the Deployment and projection workers. Keep credentials on separate mounts. All Document identities can access all registered namespaces. Set the container environment and native HTTP probes together. Restrict port 8081 to the node and internal monitoring network. Keep it out of the application Service and Ingress.
 
 ```yaml
+env:
+  - name: FLASHLIGHT_HEALTH_ADDR
+    value: ":8081"
 startupProbe:
-  tcpSocket: {port: https}
+  httpGet: {path: /livez, port: 8081}
   periodSeconds: 5
   failureThreshold: 60
+livenessProbe:
+  httpGet: {path: /livez, port: 8081}
+  periodSeconds: 10
 readinessProbe:
-  exec:
-    command: ["/usr/local/bin/flashlight-probe"]
+  httpGet: {path: /readyz, port: 8081}
   periodSeconds: 5
-  timeoutSeconds: 5
+  timeoutSeconds: 3
 ```
 
-Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. The startup probe checks only the listener; authenticated readiness is the traffic gate. `flashlight-probe` verifies the Flashlight server and requires that it request the probe's client certificate, that the probe present it in that handshake, and that `/readyz` return HTTP 204. A successful probe checks that connection only. Flashlight enforces client authentication separately for every new connection. The built-in Kubernetes HTTPS probe has no client certificate setting and skips server certificate verification. Do not use the Hitch-dependent readiness check as a liveness restart trigger. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
+Set the startup budget from observed store-open latency and the Pod termination grace period longer than `FLASHLIGHT_HTTP_SHUTDOWN_TIMEOUT`. A storage outage can affect readiness while liveness remains healthy. See [Kubernetes probe configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
 
 ## Rotate credentials
 
 1. Publish matching inbound server certificate and key together. Flashlight checks the inbound PEM files every five seconds, rejects invalid material without discarding the active configuration, and applies a valid update to new handshakes. Existing connections retain their original authentication; TLS session resumption is disabled.
 2. Update and reconnect inbound clients with renewed keys and certificates. For a CA change, publish both CAs to the verifiers first, confirm they loaded, then switch leaf issuers. Retire the old CA only after verified connections use the new chain. Restart Flashlight for URI allowlist changes.
-3. Rotate outbound Hitch credentials separately. Roll the Flashlight processes to load new client credentials or server trust. Inbound reload leaves the existing Hitch SDK client unchanged. In Gateway mode rotate the separate Store-facing identities on Gateway replicas and preserve the shared signing key. Verify authenticated readiness plus representative Document calls before proceeding to the next process.
+3. Rotate outbound Hitch credentials separately. Roll the Flashlight processes to load new client credentials or server trust. Inbound reload leaves the existing Hitch SDK client unchanged. In Gateway mode rotate the separate Store-facing identities on Gateway replicas and preserve the shared signing key. Verify readiness and representative authenticated Document calls before proceeding to the next process.
 
 Monitor the served certificate and issuance/delivery failures. The inbound listener logs `TLS credentials reloaded` or `TLS credential reload rejected`. If a client private key is compromised, reissuing the same URI from the same trusted CA does not revoke the previous leaf. Remove the URI or affected trust as appropriate and disconnect existing sessions. For the Hitch credential, use the Store and Gateway PKI and network controls as well.
 

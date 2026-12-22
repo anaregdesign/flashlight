@@ -12,7 +12,7 @@ docker pull "$image"
 
 Import `github.com/anaregdesign/flashlight/sdks/go` in Go. The SDK selects `github.com/anaregdesign/flashlight/pb` v0.12.0. Use [SDK aliases](database-design.md#go-sdk-types) for field values, query operands and error details. To check the published modules, run `GOWORK=off go test ./...` in the application module without local replacements.
 
-The Server image includes all [six commands](admin.md). Use matching binaries for initialization, serving, probes, projection workers, Group management and rebuilds. This release uses manifest version 5 without [Document TTL](document-ttl.md) or 6 with it. The expiry index below illustrates application-owned deletion. An ordinary timestamp field never enables automatic cleanup.
+The Server image includes all [five commands](admin.md). Use matching binaries for initialization, serving, projection workers, Group management and rebuilds. This release uses manifest version 5 without [Document TTL](document-ttl.md) or 6 with it. The expiry index below illustrates application-owned deletion. An ordinary timestamp field never enables automatic cleanup.
 
 ## Start the Server with an expiry index
 

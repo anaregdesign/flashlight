@@ -11,7 +11,7 @@
 
 ## Command boundary
 
-- Keep `server/cmd/` focused on environment configuration, explicit dependency assembly, resource ownership, output, and process signals and exits. The `flashlight` binary always serves. Keep initialization and authenticated readiness checks in their dedicated commands.
+- Keep `server/cmd/` focused on environment configuration, explicit dependency assembly, resource ownership, output, and process signals and exits. The `flashlight` binary always serves. Keep initialization in its dedicated command. Serve anonymous probes only on the private health listener.
 - Define environment settings with typed readers in `server/internal/config`. Launch the commands without arguments. Keep the configuration reference and Docker defaults aligned with the schema.
 - Keep listener TLS, probes and process shutdown in the Server. Share product settings, trust checks and resource ownership through `server/hosting`. Keep Document RPC admission, per-call deadlines and measurement in `sdks/go/direct`. Keep Protobuf conversion and RPC transport rules in `sdks/go/direct/internal/connectapi`.
 - Keep document behavior in `sdks/go/direct/document` and Keyspace initialization and persistence in `sdks/go/direct/hitchstore`.

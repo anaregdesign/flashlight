@@ -57,7 +57,6 @@ func TestCommandExamples(t *testing.T) {
 		{"Server", "", func(l Lookup) error { _, err := LoadServer(l); return err }},
 		{"hosting", "", func(l Lookup) error { _, err := LoadHosted(l); return err }},
 		{"init", "", func(l Lookup) error { _, _, _, _, err := LoadInitializer(l); return err }},
-		{"probe", "", func(l Lookup) error { _, err := LoadProbe(l); return err }},
 		{"project", workerPrincipal.name, loadProject},
 		{"project", workerPartition.name, loadProject},
 		{"manage", workerRoster.name, loadManager},
@@ -97,6 +96,9 @@ func TestCommandExamples(t *testing.T) {
 }
 
 func loadProject(l Lookup) error {
+	if _, err := LoadHealthAddress(l); err != nil {
+		return err
+	}
 	if _, _, err := LoadWorker(l); err != nil {
 		return err
 	}

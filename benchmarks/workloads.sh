@@ -197,7 +197,6 @@ docker run --detach --name "$prometheus" --network "$network" --publish 127.0.0.
     "$prom_image" --config.file=/bench/prometheus.yml --storage.tsdb.path=/prometheus >/dev/null
 docker inspect --type container "$prometheus" --format 'prometheus_image={{.Image}}' >> "$output/environment.txt"
 
-server_url=https://$(docker port "$server" 8080/tcp)
 prom_url=http://$(docker port "$prometheus" 9090/tcp)
 wait_for_ready() {
     local attempt
@@ -210,7 +209,7 @@ wait_for_ready() {
     printf 'Readiness timed out for %s\n' "${!#}" >&2
     return 1
 }
-fixture_wait_for_status "$server_url/readyz" 204
+fixture_wait_for_status server readyz 204
 wait_for_ready "$prom_url/-/ready"
 
 client_command=(docker run --rm --network "$network" --cpus "$client_cpus"

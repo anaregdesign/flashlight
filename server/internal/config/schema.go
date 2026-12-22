@@ -3,7 +3,6 @@ package config
 import (
 	"math"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct"
@@ -127,10 +126,10 @@ var (
 		scope: listenerCommands + ", hosting", rule: optional, parse: jsonArray[string],
 		format: "JSON array of URIs", example: `["spiffe://apps/metrics"]`,
 	})
-	tlsProbeURIs = declare(variable[[]string]{
-		name: "FLASHLIGHT_TLS_PROBE_CLIENT_URIS", meaning: "Exact certificate URI SANs authorized only for health probes",
-		scope: "Server, hosting", rule: optional, parse: jsonArray[string],
-		format: "JSON array of URIs", example: `["spiffe://apps/probe"]`,
+	healthAddr = declare(variable[string]{
+		name: "FLASHLIGHT_HEALTH_ADDR", meaning: "Private HTTP probe listener, disabled when unset",
+		scope: "Server, project, manage", rule: optional, parse: parseListenAddr,
+		format: "host:port (1–65535)", example: "127.0.0.1:8081",
 	})
 	changeGroups = declare(variable[[]httpserver.ChangeBinding]{
 		name: "FLASHLIGHT_TLS_CHANGE_GROUPS", meaning: "Change Group assignments for verified Document client URI SANs",
@@ -178,28 +177,6 @@ var (
 		name: "FLASHLIGHT_HTTP_MAX_HEADER_BYTES", meaning: "Request line and header limit in bytes",
 		scope: "Server", rule: optional, parse: count(math.MaxInt32), fallback: ptr(http.DefaultMaxHeaderBytes),
 		format: "decimal integer 1–2147483647", example: "8192",
-	})
-
-	// Readiness probe.
-	probeURL = declare(variable[*url.URL]{
-		name: "FLASHLIGHT_PROBE_URL", meaning: "Readiness endpoint",
-		scope: "probe", rule: required, parse: readinessURL,
-		format: "HTTPS URL ending in /readyz", example: "https://server:8080/readyz",
-	})
-	probeCAFile = declare(variable[string]{
-		name: "FLASHLIGHT_PROBE_CA_FILE", meaning: "CA bundle for verifying the Server certificate",
-		scope: "probe", rule: required, parse: nonempty,
-		format: "PEM file path", example: "/probe/ca.pem",
-	})
-	probeCertFile = declare(variable[string]{
-		name: "FLASHLIGHT_PROBE_CERT_FILE", meaning: "Probe client certificate chain",
-		scope: "probe", rule: required, parse: nonempty,
-		format: "PEM file path", example: "/probe/client.pem",
-	})
-	probeKeyFile = declare(variable[string]{
-		name: "FLASHLIGHT_PROBE_KEY_FILE", meaning: "Probe client private key",
-		scope: "probe", rule: required, parse: nonempty, sensitive: true,
-		format: "PEM file path", example: "/probe/client.key",
 	})
 
 	// Projection assignment and external subscriptions.

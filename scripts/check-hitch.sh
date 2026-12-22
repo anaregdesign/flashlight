@@ -120,8 +120,8 @@ fi
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 export FLASHLIGHT_TEST_PEER_URL="https://$(docker port "$fixture_name-peer" 8080/tcp)"
 export FLASHLIGHT_TEST_CERT_DIR="$fixture_dir/document"
-fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
-fixture_wait_for_status "$FLASHLIGHT_TEST_PEER_URL/readyz" 204
+fixture_wait_for_status server readyz 204
+fixture_wait_for_status peer readyz 204
 go -C server test -mod=readonly -count=1 -run '^TestLiveHitch(Peer|TTL)?$' -v ./integration | tee "$fixture_dir/document.log"
 grep -q '^--- PASS: TestLiveHitchTTL ' "$fixture_dir/document.log"
 
@@ -132,7 +132,10 @@ check_changes TestLiveChanges
 manage worker
 fixture_flashlight --detach --name "$fixture_name-worker" --entrypoint /usr/local/bin/flashlight-project \
     --env FLASHLIGHT_PROJECTION_BATCH_KEYS=1 --env FLASHLIGHT_PROJECTION_MIN_INTERVAL=5ms \
+    --publish 127.0.0.1::8081 --env FLASHLIGHT_HEALTH_ADDR=:8081 \
     --env FLASHLIGHT_PROJECTION_PRINCIPAL=flashlight-fixture --env FLASHLIGHT_PROJECTION_CONSUMER=worker "$fixture_image" >/dev/null
+fixture_wait_for_status worker livez 204
+fixture_wait_for_status worker readyz 204
 check_changes TestLiveProjection
 docker stop --time 10 "$fixture_name-worker" >/dev/null
 check_changes TestLiveBeforeRebuild
@@ -162,7 +165,7 @@ check_changes TestLiveCatchUp
 manage replacement --env 'FLASHLIGHT_SUBSCRIPTIONS=[{"group":"filtered","principal":"flashlight-fixture","collection":"tickets","retention":"protected","start":"latest"}]'
 fixture_start_server filter --env 'FLASHLIGHT_TLS_CHANGE_GROUPS=[{"uri":"spiffe://flashlight-fixture/document","group":"filtered"}]'
 export FLASHLIGHT_TEST_FILTER_URL="https://$(docker port "$fixture_name-filter" 8080/tcp)"
-fixture_wait_for_status "$FLASHLIGHT_TEST_FILTER_URL/readyz" 204
+fixture_wait_for_status filter readyz 204
 check_changes TestLiveFiltered
 docker stop --time 10 "$fixture_name-replacement" "$fixture_name-filter" >/dev/null
 
@@ -172,7 +175,7 @@ fixture_init '[]' --env FLASHLIGHT_CHANGES="$feed"
 management_job --env 'FLASHLIGHT_SUBSCRIPTIONS=[{"group":"optional","principal":"flashlight-fixture","retention":"replay","start":"origin"}]'
 fixture_start_server replay --env 'FLASHLIGHT_TLS_CHANGE_GROUPS=[{"uri":"spiffe://flashlight-fixture/document","group":"optional"}]'
 export FLASHLIGHT_TEST_REPLAY_URL="https://$(docker port "$fixture_name-replay" 8080/tcp)"
-fixture_wait_for_status "$FLASHLIGHT_TEST_REPLAY_URL/readyz" 204
+fixture_wait_for_status replay readyz 204
 check_changes TestLiveReplayExpiry
 docker stop --time 10 "$fixture_name-replay" >/dev/null
 fixture_keyspace=flashlight
@@ -184,10 +187,10 @@ fi
 
 check_outage() {
     docker stop --time 10 "$@" >/dev/null
-    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 503
-    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/livez" 204
+    fixture_wait_for_status server readyz 503
+    fixture_wait_for_status server livez 204
     docker start "$@" >/dev/null
-    fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
+    fixture_wait_for_status server readyz 204
 }
 if [[ $fixture_mode == gateway ]]; then
     check_outage "$fixture_name-gateway"
@@ -196,7 +199,7 @@ check_outage "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-stor
 
 docker restart --time 10 "$fixture_name-server" >/dev/null
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
-fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
+fixture_wait_for_status server readyz 204
 go -C server test -mod=readonly -count=1 -run '^TestLive(Hitch|Changes)Reopen$' -v ./integration
 
 # Exercise the public Direct SDK in the same isolated topology. The test

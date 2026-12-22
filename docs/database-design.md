@@ -115,10 +115,11 @@ Use the Go standard library for application logic and operations. Flashlight use
 | --- | --- |
 | `sdks/go/direct/document` | Express keys, documents, update timestamps, and conditional operation semantics in Go. Define the storage interface where the use cases consume it. |
 | `sdks/go/direct/internal/connectapi` | Convert between Protobuf and Go types, apply wire message and response budgets, and map application errors to Connect status codes. |
-| `server/internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, expose health probes, and drain the HTTP server. |
+| `server/internal/httpserver` | Configure TLS and authorize client identities, apply HTTP request admission and deadlines, and drain the HTTP server. |
+| `server/internal/health` | Serve anonymous HTTP probes on a dedicated listener. |
 | `sdks/go/direct/hitchstore` | Bootstrap the Keyspace, encode storage records, scan ranges, prepare revision-guarded transactions, and translate SDK outcomes. |
 | `server/internal/config` | Define the environment schema and read typed settings for each binary. |
-| `server/cmd/` | Assemble the Server, initializer, readiness probe, projection worker, subscription manager and rebuild command. Own signals, client lifetimes, and output. |
+| `server/cmd/` | Assemble the Server, initializer, projection worker, subscription manager and rebuild command. Own signals, client lifetimes, and output. |
 
 Keep dependency direction toward the application core. The document layer owns semantics and defines the storage interface. The Connect adapter supplies a projection and byte budget so the storage adapter can paginate without transport-specific logic.
 

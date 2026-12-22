@@ -59,7 +59,7 @@ or unregistered names before touching the target data or advancing progress.
 
 Forbid raw Keyspace overrides, alternate selectors and inferred defaults.
 
-Keep existing mTLS, Document, metrics, probe and change Group grants.
+Keep existing mTLS, Document, metrics and change Group grants.
 All Document callers can use all registered Namespaces. A Group selects
 change progress only. The calling service authorizes the end user before
 invoking Flashlight. Never introduce a Namespace grant or issue a
