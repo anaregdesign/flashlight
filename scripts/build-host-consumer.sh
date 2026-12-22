@@ -12,7 +12,7 @@ if [[ -n ${FLASHLIGHT_HOST_VERSION:-} ]]; then
     go -C "$dir" get "$module/hosting@$FLASHLIGHT_HOST_VERSION"
 else
     cp "$repo/server/go.mod" "$repo/server/go.sum" "$dir/"
-    go -C "$dir" mod edit -module example.org/flashlight-host -require "$module@v0.19.0"
+    go -C "$dir" mod edit -module example.org/flashlight-host -require "$module@v0.20.0"
     for name in server pb sdks/go sdks/go/direct; do
         go -C "$dir" mod edit -replace "github.com/anaregdesign/flashlight/$name=$repo/$name"
     done

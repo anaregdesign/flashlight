@@ -133,6 +133,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          build-args: GOWORK=off
           push: true
           tags: ${{ steps.image.outputs.tag }}
           labels: |
@@ -160,6 +161,7 @@ jobs:
 
       - name: Verify the published image and tagged host against Hitch
         env:
+          GOWORK: "off"
           FLASHLIGHT_TEST_IMAGE: ${{ steps.image.outputs.tag }}
           FLASHLIGHT_HOST_VERSION: ${{ steps.image.outputs.version }}
         run: scripts/check-hitch.sh

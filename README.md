@@ -26,9 +26,9 @@ Use Remote to call a Flashlight Server over ConnectRPC. Use Direct to run the sa
 
 | Client | Install |
 | --- | --- |
-| [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.15.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.16.0` |
-| [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.2.0` |
+| [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.16.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.17.0` |
+| [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.3.0` |
 
 Start with [two namespaces on one endpoint](#shared-endpoint), [field masks in Go](#firestore-style-field-paths) or [typed reads and writes in Node.js](sdks/node/README.md).
 
@@ -90,7 +90,7 @@ Every request requires a top-level `namespace` field. For example, Get accepts `
 
 ### Node.js and Bun SDK
 
-The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. To install the [npm package](https://www.npmjs.com/package/flashlight-sdk/v/0.2.0) with Bun, run `bun add --exact flashlight-sdk@0.2.0`.
+The [TypeScript SDK](sdks/node) provides an ES module with type declarations for Node.js 22+ and Bun. To install the [npm package](https://www.npmjs.com/package/flashlight-sdk/v/0.3.0) with Bun, run `bun add --exact flashlight-sdk@0.3.0`.
 
 Use `new Client({ baseUrl, ca, cert, key }).namespace("blog")` with an HTTPS URL and PEM credentials. The [SDK guide](sdks/node/README.md) covers typed reads, JSON and object writes, atomic batches, indexed queries, counts and explicit change acknowledgments.
 
@@ -187,7 +187,7 @@ Independent document keys can commit concurrently. All Puts within one Apply sha
 
 Flashlight Servers are stateless. Route successive requests to any replica that serves the same set of namespaces. Each write reads the current records from Hitch and validates all guards in one transaction. [Running multiple replicas](docs/operations.md#running-multiple-replicas)
 
-The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 4, Hitch Store format 12 and logical backup format 6. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters.
+The [release versions](#go-module-releases) use `flashlight.v1`, Flashlight manifest version 5, Hitch Store format 13 and logical backup format 7. Every Hitch-backed command requires an explicit mode and certificates for the selected route. Update the Keyspace grants on all voters.
 
 Projection workers [process independent partitions on a shared pool](docs/projection-pipeline.md) and aggregate changes to shared counts. Use [managed assignments and filtered subscriptions](docs/managed.md) for Kubernetes, or select a fixed partition for all registered Namespaces. Keep the projection Group protected. [Monitor lag and capacity](docs/operations.md#monitoring-background-work), [limit background work](docs/governor.md) and review the [failure and ACK rules](docs/projection-operations.md). See the [projection benchmark](benchmarks/projection.md) for its measurement boundary.
 
@@ -234,13 +234,13 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 
 | Component | Version | Used by |
 | --- | --- | --- |
-| Flashlight Go SDK | [`sdks/go/v0.15.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.15.0) | Go applications |
-| Flashlight Direct Go SDK | [`sdks/go/direct/v0.16.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.16.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.19.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.19.0) | `ghcr.io/anaregdesign/flashlight:v0.19.0` |
+| Flashlight Go SDK | [`sdks/go/v0.16.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.16.0) | Go applications |
+| Flashlight Direct Go SDK | [`sdks/go/direct/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.17.0) | Trusted Go hosts and Flashlight Server |
+| Flashlight Server | [`server/v0.20.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.20.0) | `ghcr.io/anaregdesign/flashlight:v0.20.0` |
 | Flashlight Protobuf | [`pb/v0.11.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.11.0) | Flashlight SDK and Server |
-| Hitch Go SDK | [`sdk/v0.15.1`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.15.1) | Direct Go SDK and Flashlight Server |
-| Hitch Protobuf | [`pb/v0.14.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.14.0) beta | Hitch SDK |
-| Hitch Store and Gateway | [`v0.19.0`](https://github.com/anaregdesign/hitch/releases/tag/v0.19.0) | Flashlight storage cluster and optional Gateway endpoint |
+| Hitch Go SDK | [`sdk/v0.18.0`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.18.0) | Direct Go SDK and Flashlight Server |
+| Hitch Protobuf | [`pb/v0.17.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.17.0) beta | Hitch SDK |
+| Hitch Store and Gateway | [`v0.23.1`](https://github.com/anaregdesign/hitch/releases/tag/v0.23.1) | Flashlight storage cluster and optional Gateway endpoint |
 
 Go modules have independent tags. Keep the current `pb` tag when the schema and bindings are unchanged. After a Protobuf change, publish `pb` first and pin that released version in the dependent modules. Publish the common SDK, Direct module and Server in that order. Use `scripts/check-modules.sh --tidy` to refresh prepublication checksums after source changes. The source workspace uses the local `pb` module. The [release workflow](.github/workflows/release-go.yml) builds or installs the tagged module in a fresh Go module before creating a GitHub Release. The Server check installs all [six commands](docs/admin.md) at the tagged version.
 

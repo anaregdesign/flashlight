@@ -57,7 +57,11 @@ func (p *projectionStep) inspect(ctx context.Context) (hitch.Subscription, bool,
 	if err != nil {
 		return h, false, projectionError(err)
 	}
-	if !state.GetExists() || state.Partitions != s.feed.Partitions || len(state.Incarnation) == 0 || p.incarnation != "" && p.incarnation != string(state.Incarnation) {
+	return p.observe(h, state)
+}
+func (p *projectionStep) observe(h hitch.Subscription, state *hitch.ClusterInspectResponse) (hitch.Subscription, bool, error) {
+	s := p.store
+	if !state.GetExists() || state.Partitions != s.feed.Partitions || state.RoutingRevision != s.feed.Revision() || len(state.Incarnation) == 0 || p.incarnation != "" && p.incarnation != string(state.Incarnation) {
 		return h, false, document.ErrChangeFeedNotReady
 	}
 	if err := validateProjection(state); err != nil {
@@ -65,6 +69,7 @@ func (p *projectionStep) inspect(ctx context.Context) (hitch.Subscription, bool,
 	}
 	p.incarnation = string(state.Incarnation)
 	h.ClusterIncarnation, h.Generation = state.Incarnation, state.Generation
+	h.ExpectedAssignmentEpoch = &state.Epoch
 	a := state.Assignment
 	owned := true
 	if p.principal != "" {
@@ -111,6 +116,7 @@ func (p *projectionStep) receive(ctx context.Context, h hitch.Subscription) (pro
 		if len(delivery.Changes) == 0 {
 			continue
 		}
+		wave.epoch = d.AssignmentEpoch
 		err = wave.add(projectionFrame{Delivery: delivery, size: d.OutstandingBytes}, 0)
 		return wave, err
 	}
@@ -155,7 +161,7 @@ func (p *projectionStep) complete(ctx context.Context, h hitch.Subscription, wav
 	if err != nil {
 		return err
 	}
-	if !canAck(wave.events, owned && latest.Generation == h.Generation, ctx.Err()) {
+	if !canAck(wave.events, owned && latest.Generation == h.Generation && latest.ExpectedAssignmentEpoch != nil && *latest.ExpectedAssignmentEpoch == wave.epoch, ctx.Err()) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

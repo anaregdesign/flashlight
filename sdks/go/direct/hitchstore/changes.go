@@ -59,7 +59,7 @@ func (s *Store) publish(req *hitch.ApplyRequest, key document.Key, encoded []byt
 		body[0] = 1
 	}
 	binary.BigEndian.PutUint64(body[1:], uint64(t))
-	req.Publications = append(req.Publications, &hitch.Publication{TopicId: s.feed.Topic, Key: encoded, Payload: body})
+	req.Publications = append(req.Publications, &hitch.Publication{RoutingRevision: s.feed.Revision(), TopicId: s.feed.Topic, Key: encoded, Payload: body})
 }
 
 func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscription, error) {
@@ -69,7 +69,7 @@ func (s *Store) subscription(sub document.Subscription) (messaging, hitch.Subscr
 	if !document.ValidMessagingName(sub.Consumer) || !document.ValidMessagingName(sub.Group) || sub.Partition >= s.feed.Partitions {
 		return nil, hitch.Subscription{}, document.ErrInvalidArgument
 	}
-	return s.messages, hitch.Subscription{TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
+	return s.messages, hitch.Subscription{RoutingRevision: s.feed.Revision(), TopicID: s.feed.Topic, Partition: sub.Partition, Group: sub.Group, Consumer: sub.Consumer}, nil
 }
 
 // The durable token already carries the ACK fence across replicas. Only the
@@ -83,7 +83,7 @@ func (s *Store) openStream(ctx context.Context, sub document.Subscription, start
 	if err != nil {
 		return nil, deliveryError(err)
 	}
-	if !state.GetExists() || len(state.Incarnation) == 0 || state.Partitions != s.feed.Partitions {
+	if !state.GetExists() || len(state.Incarnation) == 0 || state.Partitions != s.feed.Partitions || state.RoutingRevision != s.feed.Revision() {
 		return nil, document.ErrChangeFeedNotReady
 	}
 	h.Generation, h.ClusterIncarnation = state.Generation, state.Incarnation

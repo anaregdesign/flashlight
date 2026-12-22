@@ -105,6 +105,13 @@ func (s *Store) Rebuild(ctx context.Context, opts RebuildOptions) error {
 			scan.PageToken = next
 		}
 	}
+	inc, err := s.rebuildLayout(ctx)
+	if err != nil {
+		return err
+	}
+	if inc != cp.Scope.Incarnation {
+		return document.ErrChangeFeedNotReady
+	}
 	cp.Done = true
 	return cp.publish(ctx, opts)
 }

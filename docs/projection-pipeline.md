@@ -59,16 +59,24 @@ The notification carries no historical body to reinstall.
 The unit of progress is one (Keyspace, Topic, partition, Group). Inspect
 the live policy and pin the subscription to its incarnation and generation.
 The projection Group must be protected, unfiltered and free of quarantine
-or automatic dead-letter advancement. The [Camp worker pool](https://github.com/anaregdesign/camp/tree/v0.1.0/workerpool)
+or automatic dead-letter advancement. The [Camp worker pool](https://github.com/anaregdesign/camp/tree/v0.4.0/workerpool)
 rotates opportunities among Namespaces and partitions. A worker process
 shares one [governor](governor.md) and one Hitch client. A registration
 holds metadata only. The standalone pool defaults to eight workers, four
 streams, four controls, 1,024 queue entries, 65,536 registrations and
 256 MiB of reservations. Hosted tasks use the host's common limits.
 
+Managed mode reserves a [single Receiver](projection-scale.md) and
+2 MiB for eight 256 KiB ranges. Four ordinary tasks reconcile distinct
+positions under Camp worker and control reservations. The assignment
+watch, subscription membership and CAS vector have separate metadata
+costs. Keep Store limits large enough for both watch and delivery members.
+The combined host must budget this Receiver in addition to other products.
+
+Static execution uses the following bounded rotation.
+
 1. A Step reserves one stream, one control and the governor estimate
-   of `(4 + batch keys) MiB` plus 256 KiB. Inspect ownership. A managed
-   non-owner yields. The receive timeout is 500 ms. An idle read holds
+   of `(4 + batch keys) MiB` plus 256 KiB. Inspect ownership. The receive timeout is 500 ms. An idle read holds
    no worker slot. Another target can run after each Step. The scheduler
    revisits idle targets after 100 ms. Neither deadline scans documents.
 2. Receive at most one nonempty range, bounded by 256 KiB and four times
@@ -134,8 +142,8 @@ finite key sets, traces and assignments.
 | `new_roster`, `stale_inspect`, `assignment_trace`, `winning_twice`, `return_after_takeover` | [Controller](../sdks/go/direct/management/controller.go) decisions preserve progress independently, including partial updates. A returning worker cannot revive an old ticket. |
 | `prefix_exact`, `no_filter_loss`, `retry_after_filter`, `protected_retained`, `replay_can_expire` | A collection prefix selects exactly that collection under the valid encoding. Skipping nonmatches preserves selected order. The trim limit respects all protected pins. Replay has a different guarantee. |
 
-The model assumes the [Hitch messaging contract](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/messaging.md)
-and [subscription contract](https://github.com/anaregdesign/hitch/blob/v0.19.0/docs/design/subscriptions.md).
+The model assumes the [Hitch messaging contract](https://github.com/anaregdesign/hitch/blob/v0.23.1/docs/design/messaging.md)
+and [subscription contract](https://github.com/anaregdesign/hitch/blob/v0.23.1/docs/design/subscriptions.md).
 An issued range is a consecutive segment of one immutable partition log.
 A ticket represents an exact authenticated token vector under the active
 fence. Scope, credit accounting and replay identity are supplied by Hitch.

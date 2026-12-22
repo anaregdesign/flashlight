@@ -25,6 +25,8 @@ func observationDelay() time.Duration {
 	return observationInterval - spread + rand.N(2*spread)
 }
 
+func pageEnd(i, n uint32) uint32 { return min(i+256, n) }
+
 func partitions(n uint32) []uint32 {
 	ids := make([]uint32, n)
 	for i := range n {

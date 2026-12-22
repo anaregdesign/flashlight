@@ -9,6 +9,7 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -124,8 +125,8 @@ func TestNamespacePoolBounds(t *testing.T) {
 	}
 }
 
-func TestProjectionRechecksOwnership(t *testing.T) {
-	for _, change := range []string{"generation", "consumer", "principal", "history", "policy", "cancel", "unknown"} {
+func TestManagedFence(t *testing.T) {
+	for _, change := range []string{"generation", "epoch", "routing", "consumer", "principal", "history", "policy", "cancel", "unknown"} {
 		t.Run(change, func(t *testing.T) {
 			f, s, sub := feedFixture(t)
 			f.state, _ = f.Inspect(t.Context(), hitch.Subscription{})
@@ -154,6 +155,10 @@ func TestProjectionRechecksOwnership(t *testing.T) {
 			switch change {
 			case "generation":
 				f.state.Generation++
+			case "epoch":
+				f.state.Epoch++
+			case "routing":
+				f.state.RoutingRevision++
 			case "consumer":
 				f.state.Assignment.Consumer = "other"
 			case "principal":
@@ -203,5 +208,67 @@ func TestNamespaceAckOracle(t *testing.T) {
 		if got := canAck(n, owner, completion); got != want {
 			t.Fatal(line, got)
 		}
+	}
+}
+
+func TestScaleIsolation(t *testing.T) {
+	pool, err := workerpool.New(workerpool.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &ManagedProjection{queue: make(chan projectionJob, activeFrames)}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	confirmed := make(chan struct{})
+	var joined sync.WaitGroup
+	for i := range 2 {
+		f, s, sub := feedFixture(t)
+		f.state, _ = f.Inspect(ctx, hitch.Subscription{})
+		f.state.Policy.Principals = []string{"projector"}
+		f.state.Assignment = &hitch.ClusterAssignment{Principal: "projector", Consumer: sub.Consumer}
+		f.state.Generation = 1
+		step := projectionStep{store: s, sub: sub, principal: "projector"}
+		h, owned, err := step.inspect(ctx)
+		if !owned || err != nil {
+			t.Fatal(owned, err)
+		}
+		if i == 0 {
+			s.space = hookedSpace{Keyspace: f, apply: func(ctx context.Context, q *hitch.ApplyRequest) (*hitch.ApplyResponse, error) {
+				close(entered)
+				select {
+				case <-release:
+					return f.Apply(ctx, q)
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}}
+		} else {
+			f.onAck = func() { <-entered; close(confirmed) }
+		}
+		joined.Add(1)
+		p.steps = append(p.steps, step)
+		p.queue <- projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: step, sub: h, frame: &hitch.MemberDelivery{Delivery: f.page}}
+	}
+	for _, task := range p.Tasks(pool)[1:] {
+		if err := pool.Register(task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- pool.Run(ctx) }()
+	select {
+	case <-confirmed:
+		close(release)
+	case <-time.After(5 * time.Second):
+		t.Fatal("unrelated projection blocked")
+	case err := <-done:
+		t.Fatal(err)
+	}
+	joined.Wait()
+	cancel(nil)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

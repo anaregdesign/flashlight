@@ -14,13 +14,13 @@ Each controller owns one scan at a time. The projection process
 Within one scan, up to eight lanes issue requests. Lane `k` visits positions
 `k, k+8, …` in the input. Each position has its own result slot. A process
 joins all lanes and validates the responses before acting. This gives at
-most 32 sequential calls per lane for 256 partitions. It also increases
+most 32 sequential calls per lane per page of 256 partitions. It also increases
 the possible peak request rate at Hitch. The cap applies to scan calls
 in one process and excludes data stream traffic and other processes.
 
 The first scan starts immediately. A process waits a random 8–12 seconds
 between full scans to spread load. If each Inspect finishes within `T`,
-the RPC work along a lane plus this wait takes at most `32T + 12 seconds`.
+the RPC work along a lane plus this wait takes at most `ceil(partitions / 8) × T + 12 seconds`.
 Scheduling, Pod discovery, conditional writes, targeted scans and draining
 old subscriptions take additional time. Measure recovery from the loss
 of a worker until its replacement acknowledges a delivery. Include the
@@ -40,8 +40,9 @@ protocol errors require intervention.
 ## Worker handoff
 
 At registration Flashlight pins the cluster incarnation and checks the feed
-policy. Every Step inspects the current assignment, principal and generation.
-An uncovered partition yields. On a transient failure a new Step must
+policy. [The managed receiver](projection-scale.md) watches assignments and
+inspects each selected principal and generation. An uncovered partition
+stays outside the delivery set. On a transient failure a new Step must
 recheck ownership. A permanent failure stops the pool. One task owns at most
 one Step at a time, including during cancellation. A Step must finish before
 another can start. No cached assignment authorizes a replacement.

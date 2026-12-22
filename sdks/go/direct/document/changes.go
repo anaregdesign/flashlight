@@ -10,9 +10,21 @@ import (
 
 // ChangeFeed is immutable for a Keyspace. Only the listed collections publish.
 type ChangeFeed struct {
-	Topic       string   `json:"topic"`
-	Partitions  uint32   `json:"partitions"`
-	Collections []string `json:"collections"`
+	RoutingRevision uint64   `json:"routing_revision,omitempty"`
+	Topic           string   `json:"topic"`
+	Partitions      uint32   `json:"partitions"`
+	Collections     []string `json:"collections"`
+}
+
+// Each partition needs one uint64 in the 1 MiB Hitch revision vector.
+const MaxProjectionPartitions = (1 << 20) / 8
+
+// Revision selects the initial routing layout unless explicitly pinned.
+func (f *ChangeFeed) Revision() uint64 { return max(1, f.RoutingRevision) }
+
+// MatchesLayout also rejects incomplete observations and a changed cluster.
+func MatchesLayout(count uint32, revision uint64, observed uint32, current uint64, same bool) bool {
+	return same && count > 0 && count <= MaxProjectionPartitions && observed == count && revision != 0 && revision == current
 }
 
 const ProjectionGroup = "flashlight-projections"
@@ -30,7 +42,7 @@ func (f *ChangeFeed) Includes(collection string) bool {
 
 func (f *ChangeFeed) Validate(defs []IndexDefinition) error {
 	if f != nil {
-		if !ValidMessagingName(f.Topic) || f.Partitions == 0 || f.Partitions > 256 || len(f.Collections) == 0 || len(f.Collections) > 256 {
+		if !ValidMessagingName(f.Topic) || f.Partitions == 0 || f.Partitions > MaxProjectionPartitions || len(f.Collections) == 0 || len(f.Collections) > 256 {
 			return fmt.Errorf("invalid change topic, partition count or collection list: %w", ErrInvalidArgument)
 		}
 		for i, col := range f.Collections {

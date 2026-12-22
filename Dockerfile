@@ -12,7 +12,10 @@ WORKDIR /src/server
 
 ARG TARGETOS
 ARG TARGETARCH
-ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=/src/go.work
+# Source builds can use the development workspace before SDK publication.
+# The release job always compiles against the public, checksummed modules.
+ARG GOWORK=/src/go.work
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOTOOLCHAIN=local GOWORK=$GOWORK
 RUN mkdir -p /rootfs/usr/local/bin \
     && go build -trimpath -buildvcs=false -o /rootfs/usr/local/bin/ ./cmd/...
 

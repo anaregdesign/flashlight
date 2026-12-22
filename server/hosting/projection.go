@@ -31,6 +31,7 @@ type Projection struct {
 	done        chan struct{}
 	borrowed    bool
 	tasks       []workerpool.Task
+	managed     *hitchstore.ManagedProjection
 	active      sync.WaitGroup
 	lifetime    context.Context
 	unknownOnce sync.Once
@@ -65,6 +66,7 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 		return nil, err
 	}
 	metrics.ObserveGate(gate)
+	var stores []*hitchstore.Store
 	for i, key := range cfg.Keyspaces() {
 		space, err := client.Keyspace(key)
 		if err != nil {
@@ -81,7 +83,8 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 		}
 		first, last := sub.Partition, sub.Partition+1
 		if sub.Principal != "" {
-			first, last = 0, n
+			stores = append(stores, store)
+			continue
 		}
 		if len(p.tasks)+int(last-first) > workerpool.DefaultLimits().Registrations {
 			return nil, errors.New("too many Flashlight projection registrations")
@@ -96,13 +99,19 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 			p.tasks = append(p.tasks, p.track(task))
 		}
 	}
+	if len(stores) > 0 {
+		p.managed, err = hitchstore.OpenManagedProjection(ctx, client, stores, sub.Subscription, sub.Principal)
+		if err != nil {
+			return nil, err
+		}
+	}
 	p.cancel = stop
 	p.run = func(ctx context.Context) error {
 		pool, err := workerpool.New(workerpool.DefaultLimits())
 		if err != nil {
 			return err
 		}
-		for _, task := range p.tasks {
+		for _, task := range p.registrations(pool) {
 			if err := pool.Register(task); err != nil {
 				return err
 			}
@@ -111,6 +120,17 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 	}
 	complete = true
 	return p, nil
+}
+
+func (p *Projection) registrations(pool *workerpool.Pool) []workerpool.Task {
+	if p.managed == nil {
+		return p.tasks
+	}
+	tasks := p.managed.Tasks(pool)
+	for i := range tasks {
+		tasks[i] = p.track(tasks[i])
+	}
+	return tasks
 }
 
 // Keep an uncertain Apply visible even when the host cancels its pool
@@ -137,7 +157,7 @@ func (p *Projection) RegisterWorkers(pool *workerpool.Pool) error {
 		return errors.New("invalid pool or projection already started or closed")
 	}
 	p.borrowed = true
-	for _, task := range p.tasks {
+	for _, task := range p.registrations(pool) {
 		step := task.Step
 		task.Step = func(ctx context.Context) workerpool.Result {
 			p.mu.Lock()

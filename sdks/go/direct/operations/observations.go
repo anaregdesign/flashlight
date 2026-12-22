@@ -1,8 +1,9 @@
 package operations
 
 import (
+	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"strconv"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	hitch "github.com/anaregdesign/hitch/sdk"
@@ -16,7 +17,7 @@ type observation struct {
 }
 
 type observations struct {
-	samples                                             [256]atomic.Pointer[observation]
+	samples                                             sync.Map // uint32 to *observation
 	at, lag, pending, age, retained, capacity, assigned *prometheus.Desc
 }
 
@@ -39,12 +40,12 @@ func (m *Metrics) InspectAt(i uint32, s *hitch.ClusterInspectResponse, observed 
 	if m == nil {
 		return
 	}
-	if !s.GetExists() || i >= s.Partitions || s.Partitions > 256 || s.OffsetExpired ||
+	if !s.GetExists() || i >= s.Partitions || s.Partitions > document.MaxProjectionPartitions || s.OffsetExpired ||
 		s.NextOffset > s.EndOffset || s.NextOffset < s.OldestOffset || observed.IsZero() {
 		m.invalid.Inc()
 		return
 	}
-	m.observations.samples[i].Store(&observation{
+	m.observations.samples.Store(i, &observation{
 		at:       float64(observed.UnixMilli()) / 1000,
 		lag:      float64(s.EndOffset - s.NextOffset),
 		age:      float64(s.OldestAgeMillis) / 1000,
@@ -62,12 +63,9 @@ func (o *observations) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (o *observations) Collect(ch chan<- prometheus.Metric) {
-	for i := range o.samples {
-		s := o.samples[i].Load()
-		if s == nil {
-			continue
-		}
-		id := strconv.Itoa(i)
+	o.samples.Range(func(key, value any) bool {
+		s := value.(*observation)
+		id := strconv.Itoa(int(key.(uint32)))
 		gauge := func(d *prometheus.Desc, v float64) {
 			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, id)
 		}
@@ -78,5 +76,6 @@ func (o *observations) Collect(ch chan<- prometheus.Metric) {
 		gauge(o.retained, s.retained)
 		gauge(o.capacity, s.capacity)
 		gauge(o.assigned, s.assigned)
-	}
+		return true
+	})
 }

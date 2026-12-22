@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	manifestVersion = 4
+	manifestVersion = 5
 	maxHitchEntries = 128
 	maxHitchMessage = 4 << 20
 	maxHitchKey     = 16 << 10
@@ -97,6 +97,16 @@ func Initialize(ctx context.Context, space Keyspace, definitions []document.Inde
 	if _, err := buildCatalog(definitions); err != nil {
 		return err
 	}
+	if feed != nil {
+		value := *feed
+		value.RoutingRevision = feed.Revision()
+		feed = &value
+		if h, ok := space.(*hitch.Keyspace); ok {
+			if _, err := layout(ctx, h, feed); err != nil {
+				return err
+			}
+		}
+	}
 	data, err := json.Marshal(manifest{History: rand.Text(), Feed: feed, Version: manifestVersion, Indexes: definitions})
 	if err != nil {
 		return err
@@ -151,7 +161,7 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 		return nil, ErrUninitialized
 	}
 	var m manifest
-	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion || len(m.History) != 26 || bytes.ContainsAny([]byte(m.History), ":/") {
+	if !bytes.Equal(record.GetKey(), catalogKey) || json.Unmarshal(record.GetValue(), &m) != nil || m.Version != manifestVersion || m.Feed != nil && m.Feed.RoutingRevision == 0 || len(m.History) != 26 || bytes.ContainsAny([]byte(m.History), ":/") {
 		return nil, errors.New("invalid or unsupported Flashlight keyspace manifest")
 	}
 	if err := m.Feed.Validate(m.Indexes); err != nil {
@@ -168,6 +178,9 @@ func Open(ctx context.Context, space Keyspace, observer Observer) (*Store, error
 	s := &Store{history: m.History, gate: gate, feed: m.Feed, space: space, catalog: record.GetValue(), indexes: catalog, now: time.Now,
 		claims: keyClaims{owners: make(map[document.Key]chan struct{})}, observer: observer}
 	if keyspace, ok := space.(*hitch.Keyspace); ok && m.Feed != nil {
+		if _, err := layout(ctx, keyspace, m.Feed); err != nil {
+			return nil, err
+		}
 		s.messages = hitchMessages{keyspace}
 	}
 	if observer != nil {

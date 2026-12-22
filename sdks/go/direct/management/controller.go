@@ -61,7 +61,7 @@ func (m Config) Validate() error {
 		return errors.New("no subscription or assignment requested")
 	}
 	if m.Workers != nil {
-		if err := validateRoster(slices.Clone(m.Workers)); err != nil {
+		if err := validateRoster(slices.Clone(m.Workers), m.Principal); err != nil {
 			return err
 		}
 	}
@@ -78,6 +78,7 @@ func (m Config) Validate() error {
 }
 
 type admin interface {
+	TopicMetadata(context.Context, string, string) (*hitch.TopicMetadata, error)
 	Inspect(context.Context, *hitch.ClusterTopicPartition, string) (*hitch.ClusterInspectResponse, error)
 	Control(context.Context, *hitch.ClusterControlRequest) (*hitch.ClusterControlResponse, error)
 	Rebalance(context.Context, hitch.RebalancePlan) ([]*hitch.ClusterControlResponse, error)
@@ -140,7 +141,7 @@ func (c *controller) inspect(ctx context.Context, topic *hitch.ClusterTopicParti
 	if err != nil {
 		return nil, err
 	}
-	if len(s.GetIncarnation()) == 0 || s.Partitions != c.settings.Feed.Partitions || c.incarnation != nil && !bytes.Equal(s.Incarnation, c.incarnation) {
+	if len(s.GetIncarnation()) == 0 || s.RoutingRevision != c.settings.Feed.Revision() || s.Partitions != c.settings.Feed.Partitions || c.incarnation != nil && !bytes.Equal(s.Incarnation, c.incarnation) {
 		return nil, errors.New("Hitch cluster incarnation or partition count mismatch")
 	}
 	c.incarnation = s.Incarnation
@@ -170,7 +171,7 @@ func (c *controller) create(ctx context.Context, g ExternalGroup) error {
 		if s.Exists || s.Revision != 0 {
 			return fmt.Errorf("group %s partition %d has conflicting policy, expired progress or a tombstone", g.Group, i)
 		}
-		req := &hitch.ClusterControlRequest{Topic: topic, Group: g.Group, ExpectedIncarnation: s.Incarnation, ExpectedRevision: s.Revision,
+		req := &hitch.ClusterControlRequest{RoutingRevision: c.settings.Feed.Revision(), Topic: topic, Group: g.Group, ExpectedIncarnation: s.Incarnation, ExpectedRevision: s.Revision,
 			Action: hitch.ClusterControlAction_CONTROL_ACTION_CREATE, Policy: policy, Reason: "Flashlight external reader at " + g.Start}
 		switch g.Start {
 		case "origin":
@@ -191,13 +192,15 @@ func (c *controller) create(ctx context.Context, g ExternalGroup) error {
 	return nil
 }
 
-func validateRoster(consumers []string) error {
-	if len(consumers) > 256 {
+func validateRoster(consumers []string, principal string) error {
+	remaining := 1 << 20
+	if len(consumers) > remaining/16 {
 		return errors.New("too many projection workers")
 	}
 	slices.Sort(consumers)
 	for i, name := range consumers {
-		if !document.ValidMessagingName(name) || i > 0 && name == consumers[i-1] {
+		remaining -= 16 + len(principal) + len(name)
+		if remaining < 0 || !document.ValidMessagingName(name) || i > 0 && name == consumers[i-1] {
 			return errors.New("invalid or duplicate projection consumer")
 		}
 	}
@@ -228,34 +231,55 @@ func (c *controller) assign(ctx context.Context, list roster) (result error) {
 	if err != nil {
 		return err
 	}
-	plan := hitch.RebalancePlan{Keyspace: key, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
-	inspect := func(ctx context.Context, i uint32) (*hitch.ClusterInspectResponse, error) {
-		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
-		return c.admin.Inspect(ctx, topic, plan.Group)
-	}
-	n := m.Feed.Partitions
-	states, err := scan(ctx, partitions(n), n, m.Principal, &c.incarnation, inspect, c.metrics)
+	meta, err := c.admin.TopicMetadata(ctx, key, m.Feed.Topic)
 	if err != nil {
 		return err
 	}
+	if meta == nil || meta.Keyspace != key || meta.TopicID != m.Feed.Topic || !document.MatchesLayout(m.Feed.Partitions, m.Feed.Revision(), meta.Partitions, meta.Revision, len(meta.Incarnation) > 0 && (c.incarnation == nil || bytes.Equal(c.incarnation, meta.Incarnation))) {
+		return document.ErrChangeFeedNotReady
+	}
+	c.incarnation = bytes.Clone(meta.Incarnation)
+	plan := hitch.RebalancePlan{RoutingRevision: meta.Revision, Keyspace: key, TopicID: m.Feed.Topic, Group: document.ProjectionGroup}
+	inspect := func(ctx context.Context, i uint32) (*hitch.ClusterInspectResponse, error) {
+		topic := &hitch.ClusterTopicPartition{Keyspace: plan.Keyspace, TopicId: plan.TopicID, Partition: i}
+		s, err := c.admin.Inspect(ctx, topic, plan.Group)
+		if err == nil && s.GetRoutingRevision() != plan.RoutingRevision {
+			return nil, document.ErrChangeFeedNotReady
+		}
+		return s, err
+	}
+	n := m.Feed.Partitions
 	var reason string
 	consistent := true
-	for i, s := range states {
-		plan.ExpectedRevisions = append(plan.ExpectedRevisions, s.Revision)
-		r := s.Assignment.GetRevision()
-		if i == 0 {
-			reason = s.Audit.GetReason()
+	for first := uint32(0); first < n; {
+		end := pageEnd(first, n)
+		ids := partitions(end - first)
+		for j := range ids {
+			ids[j] += first
 		}
-		if r == 0 || s.Audit.GetAction() != hitch.ClusterControlAction_CONTROL_ACTION_ASSIGN || s.Audit.GetReason() != reason || i != 0 && plan.Revision != r {
-			consistent = false
+		states, err := scan(ctx, ids, n, m.Principal, &c.incarnation, inspect, c.metrics)
+		if err != nil {
+			return err
 		}
-		plan.Revision = max(r, plan.Revision)
+		for j, s := range states {
+			i := first + uint32(j)
+			plan.ExpectedRevisions = append(plan.ExpectedRevisions, s.Revision)
+			r := s.Assignment.GetRevision()
+			if i == 0 {
+				reason = s.Audit.GetReason()
+			}
+			if r == 0 || s.Audit.GetAction() != hitch.ClusterControlAction_CONTROL_ACTION_ASSIGN || s.Audit.GetReason() != reason || i != 0 && plan.Revision != r {
+				consistent = false
+			}
+			plan.Revision = max(r, plan.Revision)
+		}
+		first = end
 	}
 	consumers, err := list(ctx)
 	if err != nil {
 		return err
 	}
-	if err := validateRoster(consumers); err != nil {
+	if err := validateRoster(consumers, m.Principal); err != nil {
 		return err
 	}
 	// The digest of a complete, sorted roster survives controller restart in
@@ -277,7 +301,7 @@ func (c *controller) assign(ctx context.Context, list roster) (result error) {
 		return err
 	}
 	confirmed, err := c.admin.Rebalance(ctx, plan)
-	if err == nil && len(confirmed) != len(states) {
+	if err == nil && len(confirmed) != int(n) {
 		err = errors.New("incomplete assignment confirmation")
 	}
 	c.metrics.Rebalance(err)

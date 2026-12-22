@@ -50,6 +50,7 @@ type projectionFrame struct {
 // We only submit complete prefixes. The SDK may replay an outstanding range
 // while an ACK is in transit. An old token never authorizes a different range.
 type projectionWave struct {
+	epoch  uint64
 	end    uint64
 	events int
 	bytes  uint32
