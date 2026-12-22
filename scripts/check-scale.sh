@@ -12,7 +12,7 @@ cleanup(){
 trap cleanup EXIT
 fixture_credentials > "$fixture_dir/credentials.log" 2>&1
 arch=$(docker version --format '{{.Server.Arch}}')
-CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -mod=readonly -c -o "$fixture_dir/runner" ./server/integration
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C server test -mod=readonly -c -o "$fixture_dir/runner" ./integration
 chmod 755 "$fixture_dir/runner"
 fixture_start_stores --env 'HITCH_STORE_MESSAGING=[
   {"keyspace":"flashlight.flashlight","id":"changes","partitions":257,"publishers":["flashlight-fixture"],"groups":{"flashlight-projections":["flashlight-fixture"]},"retention_bytes":4194304,"retain_until_ack":true},

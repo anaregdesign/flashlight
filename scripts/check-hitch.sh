@@ -122,10 +122,10 @@ export FLASHLIGHT_TEST_PEER_URL="https://$(docker port "$fixture_name-peer" 8080
 export FLASHLIGHT_TEST_CERT_DIR="$fixture_dir/document"
 fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
 fixture_wait_for_status "$FLASHLIGHT_TEST_PEER_URL/readyz" 204
-go test -mod=readonly -count=1 -run '^TestLiveHitch(Peer)?$' -v ./server/integration
+go -C server test -mod=readonly -count=1 -run '^TestLiveHitch(Peer)?$' -v ./integration
 
 check_changes() {
-    go test -mod=readonly -count=1 -timeout=120s -run "^$1$" -v ./server/integration
+    go -C server test -mod=readonly -count=1 -timeout=120s -run "^$1$" -v ./integration
 }
 check_changes TestLiveChanges
 manage worker
@@ -196,17 +196,17 @@ check_outage "$fixture_name-store-1" "$fixture_name-store-2" "$fixture_name-stor
 docker restart --time 10 "$fixture_name-server" >/dev/null
 export FLASHLIGHT_TEST_URL="https://$(docker port "$fixture_name-server" 8080/tcp)"
 fixture_wait_for_status "$FLASHLIGHT_TEST_URL/readyz" 204
-go test -mod=readonly -count=1 -run '^TestLive(Hitch|Changes)Reopen$' -v ./server/integration
+go -C server test -mod=readonly -count=1 -run '^TestLive(Hitch|Changes)Reopen$' -v ./integration
 
 # Exercise the public Direct SDK in the same isolated topology. The test
 # process borrows a coordinator (or Gateway client) and never opens a listener.
 arch=$(docker version --format '{{.Server.Arch}}')
-CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -mod=readonly -c -o "$fixture_dir/embed" ./server/integration
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go -C server test -mod=readonly -c -o "$fixture_dir/embed" ./integration
 chmod 755 "$fixture_dir/embed"
 fixture_flashlight --rm --entrypoint /embed \
     --mount "type=bind,source=$fixture_dir/embed,target=/embed,readonly" \
     --env FLASHLIGHT_DIRECT_FIXTURE=disposable "$fixture_image" -test.v -test.run '^TestLiveDirect$'
-go test -mod=readonly -count=1 -run '^TestLiveReadDirectWrite$' -v ./server/integration
+go -C server test -mod=readonly -count=1 -run '^TestLiveReadDirectWrite$' -v ./integration
 
 manage hosted-projector
 # The test binary imports public packages only and hosts the API on loopback.

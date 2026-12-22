@@ -30,8 +30,9 @@ registered namespaces. A projection process shares one pool and one governor acr
    exhausted attempts, leaving its last confirmed checkpoint.
 3. A smaller batch size with unchanged stream credit can exceed the four
    result slots and allow a 64-start wave to outlive a 30 second lease.
-   Set credit to four times the key limit (at most 64), and retain four
-   ranges and 256 KiB. Deduplicate before splitting. One process-wide
+   Set per-position credit to four times the key limit (at most 64)
+   within one 256 KiB range. Managed delivery reserves up to eight
+   frames per Receiver. Deduplicate before splitting. One process-wide
    [governor](governor.md) admits every attempt including retries and children,
    releasing the parent before recursion. An optional Server file producer
    publishes nearest-rank p95 of at most the latest 1024 completed Apply
@@ -50,7 +51,8 @@ registered namespaces. A projection process shares one pool and one governor acr
 
 Enable the [loopback Prometheus listener](configuration.md#background-metrics) on the background command
 and authenticate the local scraper with its own metrics certificate over mTLS. Managed workers and the manager
-reuse assignment observations. A static worker with metrics enabled also
+reuse assignment observations. When Namespaces share a partition number,
+counters add across them and gauges show the latest sample. A static worker with metrics enabled also
 samples its own partition periodically. An external consumer belongs to its
 own operator. Never label by namespace contents, Group, worker UID, token or
 error string. Only the configured projection partitions (0–131071) and fixed

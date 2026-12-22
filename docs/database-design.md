@@ -130,7 +130,7 @@ Keep dependency direction toward the application core. The document layer owns s
 | `04`, same suffix as the primary key | Last projected live document, absent after reconciliation of a deletion |
 | `05`, same index and typed tuple as a covering key without the ID | Positive unsigned 64-bit big-endian materialized count, absent for zero |
 
-Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 4 and valid index and feed definitions. Each initializer generates a fresh random history identifier persisted in that manifest. List and Query bind continuations to that initialized history across replicas. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
+Initialization scans the entire dedicated Keyspace, including empty shard pages, then uses a guarded create of the manifest. The Server requires manifest version 5 and valid index and feed definitions. Each initializer generates a fresh random history identifier persisted in that manifest. List and Query bind continuations to that initialized history across replicas. Reject any other version before serving requests. The manifest CAS arbitrates concurrent initializers; no other writer may use the namespace. There is no automatic conversion from a local Tarp directory or an older manifest.
 
 ### Independent writes and document history
 
@@ -178,7 +178,7 @@ The [selected Hitch SDK route](hitch.md) is resolved when constructing a client.
 
 Before sending an Apply, Flashlight enforces at most 128 checks and mutations **combined**, at most 4 MiB of serialized Hitch request including the Keyspace, guards and any publications, and at most 16 KiB per key and 512 KiB per value. Each enrolled mutation contributes one nine-byte publication, within Hitch's separate limit of 128 publications. The serialized request budget includes these publications. Flashlight never splits an Apply into independently committed batches. For example, 21 new documents that each qualify for four synchronous indexes use 126 entries (21 guards, 21 document writes and 84 covering writes). Two additional Check operations reach exactly 128. Depending on the bytes, a smaller batch can be rejected.
 
-Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.23.0/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
+Application metrics distinguish RPC duration from time and outcomes inside the SDK. Attribute engine issues to the [Hitch contract](https://github.com/anaregdesign/hitch/blob/v0.23.1/docs/rpc-contract.md) rather than assuming a local storage phase. When reporting an upstream gap, include the Store and SDK versions, topology, representative workload, and the measured result or required guarantee.
 
 ## 4. Deployment and recovery
 

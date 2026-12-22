@@ -95,7 +95,7 @@ Set the static partition below the manifest partition count. For managed assignm
 
 `flashlight-project` and `flashlight-rebuild` each share one [admission gate](governor.md) across all reconciliation attempts in the process. Each retry and each subdivision needs another permit. Scan reads, subscriptions, ACKs and control operations have separate costs.
 
-Each worker stream admits up to four times the batch key limit within four ranges and 256 KiB. A rebuild scans at most eight records per page. Each attempt reserves at least 4 MiB plus 1 MiB per allowed batch key, including partial batches. Allow additional memory for decoded objects, scans and transport buffers.
+Each static read admits up to four times the batch key limit in one range of at most 256 KiB. A managed Receiver admits eight such frames across all Namespaces and uses up to four ordinary Camp tasks. See the [projection budget](projection-pipeline.md#delivery-and-bounds). A rebuild scans at most eight records per page. Each attempt reserves at least 4 MiB plus 1 MiB per allowed batch key, including partial batches. Allow additional memory for decoded objects, scans and transport buffers.
 
 A configured Server publishes a private p95 sample every five seconds for nonempty windows. Each window uses up to the latest 1,024 completed Apply handlers across local namespaces, including errors.
 

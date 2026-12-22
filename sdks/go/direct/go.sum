@@ -4,7 +4,7 @@ github.com/anaregdesign/camp v0.4.0 h1:C6we9bSB+YO37b+VtEHK/ujeUXvHvdl5vaLTYAiF7
 github.com/anaregdesign/camp v0.4.0/go.mod h1:avPENLJgg+8DgUZN/mKlQ4X8kgsVm5Lxxo+HdrLvx4Q=
 github.com/anaregdesign/flashlight/pb v0.11.0 h1:ghZK9TblwwAarzmSw+JNsvguu48FKOsVJYBQqkocyV4=
 github.com/anaregdesign/flashlight/pb v0.11.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
-github.com/anaregdesign/flashlight/sdks/go v0.16.0 h1:q5x5t7a9aS8ID2hdcMoBzyRD74ypFurztvwbFR5jcwU=
+github.com/anaregdesign/flashlight/sdks/go v0.16.0 h1:0yGQEd/i68AboeR2FCggLcbTf1MDM4yINsDk32vkISM=
 github.com/anaregdesign/flashlight/sdks/go v0.16.0/go.mod h1:j7oRKI6jdNEYY6WZa7CvWm+cEuNFZMXECB3opeV7yY8=
 github.com/anaregdesign/hitch/pb v0.17.0 h1:gd9facyXMc1ZR0I4Nr15UpASQL7icklbqpetGugO6kQ=
 github.com/anaregdesign/hitch/pb v0.17.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
