@@ -115,6 +115,8 @@ projection; `ttl` requires no feed, while `projection` and `ttl,projection`
 require an asynchronous feed. Reject empty, duplicate or unknown selections.
 A host that selects no Flashlight workers calls neither `LoadWorkers` nor
 `OpenWorkers`; opening a Runtime that serves RPCs starts no pool or product Task.
+Use `WorkersConfig.Keyspaces` to check storage reservations before opening
+workers, including the worker-only mode.
 
 Apply the selection with `WithWorkers` before opening the serving Runtime.
 `OpenWorkers` receives the same opened Runtime in an `all` role and `nil`

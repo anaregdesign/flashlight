@@ -28,12 +28,17 @@ check_contract sdks/go/direct/governor TestPendingAdmissionYieldsWorkerAndContro
 check_contract sdks/go/direct/hitchstore TestStaticProjectionEmptyBackoffBoundsReads
 check_contract sdks/go/direct/hitchstore TestStaticProjectionAdmissionYieldsControlToPeer
 check_contract sdks/go/direct/hitchstore TestManagedProjectionAdmissionYieldsControlToPeer
+check_contract sdks/go/direct/hitchstore TestProjectionSubdivisionYieldsControl
+check_contract sdks/go/direct/hitchstore TestProjectionBatchesResumeAfterAdmission
+check_contract sdks/go/direct/hitchstore TestHostedProjectionResumesBatchesBeforeACK
+check_contract sdks/go/direct/hitchstore TestManagedProjectionRechecksFenceBeforeResuming
 check_contract sdks/go/direct/internal/metrics TestApplyFeedback
 (
   cd formal
   lake env leanchecker Hosting
   lake env lean -DwarningAsError=true --run ../scripts/verify-projection.lean > "$out/projection" || { cat "$out/projection" >&2; exit 1; }
   lake env lean -DwarningAsError=true --run ../scripts/verify-hosting.lean > "$out/hosting" || { cat "$out/hosting" >&2; exit 1; }
+  lake env lean -DwarningAsError=true --run ../scripts/verify-batch-progress.lean | diff -u ../sdks/go/direct/hitchstore/testdata/projection_batches.tsv -
 )
 diff -u server/cmd/flashlight/testdata/hosting.tsv "$out/hosting"
 check_contract server/cmd/flashlight TestHostingConfiguration
@@ -43,5 +48,7 @@ diff -u server/hosting/testdata/projection.tsv "$out/projection"
 check_contract server/hosting TestProjectionValidation
 check_contract server/hosting TestProjectionContract
 check_contract server/hosting TestLoadWorkersSelectionAndWorkerOnlyPublisherGuard
+check_contract server/hosting TestWorkersConfigKeyspaces
+check_contract server/hosting TestOpenWorkersRejectsServingSelectionMismatch
 check_contract server/hosting TestProjectionCloseWaitsForFailure
 check_contract server/hosting TestProjectionStartCloseRace

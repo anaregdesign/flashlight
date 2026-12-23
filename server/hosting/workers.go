@@ -19,6 +19,11 @@ type WorkersConfig struct {
 	projection ProjectionConfig
 }
 
+// Keyspaces returns the selected storage reservations before opening workers.
+func (w WorkersConfig) Keyspaces() []string {
+	return config.NamespaceKeyspaces(w.settings.Namespaces)
+}
+
 // LoadWorkers is an explicit Flashlight worker selection. If
 // FLASHLIGHT_WORKLOADS is omitted, the selection defaults to projection.
 // Hosts that do not select Flashlight workers should not call this function.

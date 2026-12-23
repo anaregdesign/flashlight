@@ -158,6 +158,15 @@ func (p *ManagedProjection) apply(ctx context.Context) workerpool.Result {
 	delivery, err := j.step.store.decodeDelivery(j.step.sub, d, false, true)
 	if err == nil && len(delivery.Changes) > 0 {
 		err = wave.add(projectionFrame{Delivery: delivery, size: d.OutstandingBytes}, 0)
+		if err == nil && j.step.progress != nil {
+			current, owned, inspectErr := j.step.inspect(work)
+			if inspectErr != nil {
+				err = inspectErr
+			} else if !owned || current.Generation != j.sub.Generation ||
+				current.ExpectedAssignmentEpoch == nil || *current.ExpectedAssignmentEpoch != wave.epoch {
+				err = document.ErrConflict
+			}
+		}
 		if err == nil {
 			err = j.step.completeHostedWithAdmission(work, j.sub, wave, j.admission)
 		}

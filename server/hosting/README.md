@@ -1,6 +1,6 @@
 # Host Flashlight in a Go process
 
-Use `github.com/anaregdesign/flashlight/server/hosting` from Server v0.19.0
+Use `github.com/anaregdesign/flashlight/server/hosting` from Server v0.23.0
 with the [hosting settings](../../docs/configuration.md) and initialized Hitch
 Keyspaces. The product accepts both Hitch routes. Use a dedicated Keyspace
 for each namespace and give the host only the corresponding data grants.
@@ -62,6 +62,10 @@ requests to finish, close remaining connections on timeout, then call
 Opening or mounting starts no projection worker. Run initialization, projection,
 management and rebuild explicitly. See the [contract](../../docs/hosting.md)
 and [disposable external consumer](../../scripts/hosting/consumer_test.go).
+
+For selected TTL or projection workloads, call `LoadWorkers` and check its
+`WorkersConfig.Keyspaces()` before opening any worker-only runtime or shared
+serving runtime. The returned list is independent of the configuration.
 
 ## Run a projection worker
 

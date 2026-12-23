@@ -53,9 +53,10 @@ func Unpack(p Product) (Server, *httpserver.Access, bool, OpenNamespaces) {
 }
 
 // Keyspaces returns the exact storage reservations before opening any clients.
-func (p Product) Keyspaces() []string { return reservations(p.settings.Namespaces) }
+func (p Product) Keyspaces() []string { return NamespaceKeyspaces(p.settings.Namespaces) }
 
-func reservations(names []string) []string {
+// NamespaceKeyspaces returns storage reservations for validated Namespace names.
+func NamespaceKeyspaces(names []string) []string {
 	keys := make([]string, len(names))
 	for i, name := range names {
 		keys[i], _ = sdk.NamespaceKeyspace(name)

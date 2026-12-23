@@ -28,8 +28,10 @@ type feedSpace struct {
 	opens, closes, receives int
 	inspects                int
 	openTimes, emptyTimes   []time.Time
+	projectionCredit        uint32
 	receive                 func() (*hitch.Delivery, error)
 	onAck                   func()
+	onApply                 func()
 	ctx                     context.Context
 	sent                    bool
 	state                   *hitch.ClusterInspectResponse
@@ -40,6 +42,9 @@ func (s *feedSpace) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.
 	s.last = req
 	s.applied++
 	r, err := s.Space.Apply(ctx, req)
+	if s.onApply != nil {
+		s.onApply()
+	}
 	if s.applied == s.unknownAt && err == nil {
 		return nil, hitch.ErrUnknownCommit
 	}
@@ -65,7 +70,11 @@ func (s *feedSpace) AckCompleted(ctx context.Context, h hitch.Subscription, toke
 }
 func (s *feedSpace) subscribe(ctx context.Context, sub hitch.Subscription, start *uint64, size, budget uint32) (deliveryStream, error) {
 	s.ctx, s.sent = ctx, false
-	if sub.TopicID != "changes" || !(size == 32 && budget == 128<<10 && sub.MaxInFlight == 0 || size == 64 && budget == 256<<10 && sub.MaxInFlight == 1) {
+	projectionCredit := s.projectionCredit
+	if projectionCredit == 0 {
+		projectionCredit = 64
+	}
+	if sub.TopicID != "changes" || !(size == 32 && budget == 128<<10 && sub.MaxInFlight == 0 || size == projectionCredit && budget == 256<<10 && sub.MaxInFlight == 1) {
 		return nil, errors.New("unexpected subscription")
 	}
 	if s.opens != s.closes {

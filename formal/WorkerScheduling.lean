@@ -193,4 +193,24 @@ theorem bounded_control_cost :
     controlCost = ⟨0, 1, 0, 0, 1048576⟩ := by
   decide
 
+-- Abstract batch progress; storage effects and assignment observations are
+-- modeled separately by the projection and pipeline contracts.
+def batchKeys (done : List Nat) (pending : List (List Nat)) : List Nat :=
+  done ++ pending.flatten
+
+theorem completed_batch_preserves_keys (done batch : List Nat) (pending : List (List Nat)) :
+    batchKeys done (batch :: pending) = batchKeys (done ++ batch) pending := by
+  simp [batchKeys, List.append_assoc]
+
+theorem subdivided_batch_preserves_keys
+    (done left right : List Nat) (pending : List (List Nat)) :
+    batchKeys done ((left ++ right) :: pending) = batchKeys done (left :: right :: pending) := by
+  simp [batchKeys, List.append_assoc]
+
+def batchesMayAck (pending : List (List Nat)) : Bool := pending.isEmpty
+
+theorem pending_batch_blocks_ack (batch : List Nat) (pending : List (List Nat)) :
+    batchesMayAck (batch :: pending) = false := by
+  rfl
+
 end Flashlight.WorkerScheduling

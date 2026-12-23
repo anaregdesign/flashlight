@@ -47,7 +47,7 @@ func loadProjection(lookup Lookup, validate bool) (Projection, error) {
 
 // Keyspaces lists all projection destinations for the host's grant check.
 func (p Projection) Keyspaces() []string {
-	return reservations(p.db.Names)
+	return NamespaceKeyspaces(p.db.Names)
 }
 
 // WithWorkerMetrics connects the standalone command's protected listener.

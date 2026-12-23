@@ -99,6 +99,17 @@ For a published Server tag the image job sets `FLASHLIGHT_HOST_VERSION`
 to the module version and repeats both fixture runs with a fresh external
 consumer. Its module graph must contain no replacements.
 
+For resumable hosted projection batches, `WorkerScheduling` proves that
+completion and subdivision preserve the abstract ordered keys and that a
+nonempty pending queue blocks ACK. `TestProjectionSubdivisionYieldsControl`,
+`TestProjectionBatchesResumeAfterAdmission`,
+`TestHostedProjectionResumesBatchesBeforeACK`, and
+`TestManagedProjectionRechecksFenceBeforeResuming` test scheduling, ACK, and
+fencing separately. The model does not prove the Go queue refinement or
+storage effects. A three-key, two-batch trace is compared against an executable
+Lean oracle for both static and managed hosted projection; this is not an
+exhaustive trace comparison.
+
 ### Namespace evidence
 
 [FL-NS-01 to FL-NS-05](namespace.md) use the Flashlight-specific

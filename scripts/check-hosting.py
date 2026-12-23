@@ -11,7 +11,7 @@ SDK = runpy.run_path(str(ROOT / "scripts/check-client-contract.py"))
 GLOSSARY = {"G10", "G11", "G15", "G16", "G18", "G22", "G38", "G39", "G17", "G19", "G24", "G41", "G42"}
 # Keep exact identifiers, protocol names and measured units distinct from prose.
 LITERALS = {"29dc467", "RegisterWorkers", "RunWorkers", "Close", "e77bab7", "WatchChanges", "AckChanges", "Runtime.NewClient", "resource_exhausted", "unavailable",
-            "LoadWorkers", "OpenWorkers", "WithWorkers", "LinkServingSamples", "Workers.Close",
+            "LoadWorkers", "OpenWorkers", "WithWorkers", "LinkServingSamples", "Workers.Close", "WorkersConfig.Keyspaces",
             "FLASHLIGHT_WORKLOADS", "ttl", "projection", "ttl,projection", "all", "nil"}
 FIXED = SDK["FIXED"] | set("Apply CA Carabiner Connect Document Group KiB MiB RPC RPCs SAN SANs TLS URI".split())
 # Product vocabulary from the linked identity, Prometheus and Go contracts.
@@ -26,7 +26,7 @@ defaults delivered disclosing duplicate eight empty encoded enforced entire even
 fails failure families final finish flush forged framing header headers here idempotent immediately
 including initialize injected interrupt invocation key known latency later leaf lookup management
 manifests matching most named new occupancy occupied omits only opens optional other outlive owns
-package parser per pool procedures protected recorded registered registers rejections release releases
+package parser per pool procedures protected recorded registered registers rejections release releases reservations
 reopening requests requires reserved reserves samples second seconds serve serving setting settings
 signed size slot specific stay still succeed these timeout timeouts trusted unacknowledged under value
 verified while rebuild compare keep load repeated return run see temporary they timers validate

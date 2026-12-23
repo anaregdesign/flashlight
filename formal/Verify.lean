@@ -82,7 +82,10 @@ run_cmd do
       `Flashlight.WorkerScheduling.ttl_cost_vector,
       `Flashlight.WorkerScheduling.static_cost_vector,
       `Flashlight.WorkerScheduling.managed_cost_vectors,
-      `Flashlight.WorkerScheduling.bounded_control_cost] do
+      `Flashlight.WorkerScheduling.bounded_control_cost,
+      `Flashlight.WorkerScheduling.completed_batch_preserves_keys,
+      `Flashlight.WorkerScheduling.subdivided_batch_preserves_keys,
+      `Flashlight.WorkerScheduling.pending_batch_blocks_ack] do
     unless (env.find? required).any (fun c => c.isTheorem) do
       throwError "Missing required theorem {required}"
   let allowed := #[`propext, `Classical.choice, `Quot.sound]

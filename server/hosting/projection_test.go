@@ -98,6 +98,50 @@ func TestLoadWorkersSelectionAndWorkerOnlyPublisherGuard(t *testing.T) {
 	}
 }
 
+func TestWorkersConfigKeyspaces(t *testing.T) {
+	for _, workload := range []string{"ttl", "projection", "ttl,projection"} {
+		t.Run(workload, func(t *testing.T) {
+			values := workerSettings()
+			values["FLASHLIGHT_NAMESPACES"] = `["alpha","beta"]`
+			values["FLASHLIGHT_WORKLOADS"] = workload
+			values["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
+			cfg, err := LoadWorkers(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"flashlight.alpha", "flashlight.beta"}
+			keys := cfg.Keyspaces()
+			if !slices.Equal(keys, want) {
+				t.Fatalf("keyspaces = %v, want %v", keys, want)
+			}
+			keys[0] = "changed"
+			values["FLASHLIGHT_NAMESPACES"] = `["other"]`
+			if got := cfg.Keyspaces(); !slices.Equal(got, want) {
+				t.Fatalf("keyspaces changed after mutation: %v", got)
+			}
+		})
+	}
+}
+
+func TestOpenWorkersRejectsServingSelectionMismatch(t *testing.T) {
+	values := workerSettings()
+	values["FLASHLIGHT_WORKLOADS"] = "ttl"
+	workers, err := LoadWorkers(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, serving := range []*Runtime{
+		{workloads: config.Workloads{Projection: true}, namespaces: []string{"alpha"}},
+		{workloads: config.Workloads{TTL: true}, namespaces: []string{"beta"}},
+		{workloads: config.Workloads{TTL: true}, namespaces: []string{"alpha"}, publisherPath: "/other"},
+	} {
+		if _, err := OpenWorkers(t.Context(), serving, workers); err == nil {
+			t.Fatal("accepted mismatched serving selection")
+		}
+		serving.active.Wait()
+	}
+}
+
 func TestServingSampleLinkUsesPublishedBuffer(t *testing.T) {
 	space := hitchtest.New()
 	if err := hitchstore.Initialize(t.Context(), space, nil, nil); err != nil {

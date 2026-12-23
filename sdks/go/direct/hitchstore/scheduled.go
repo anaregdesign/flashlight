@@ -25,6 +25,7 @@ type projectionStep struct {
 	admission    *governor.Admission
 	pending      *projectionWave
 	pendingSub   hitch.Subscription
+	progress     *projectionProgress
 	backoff      time.Duration
 	emptyBackoff time.Duration
 }
@@ -141,11 +142,13 @@ func (p *projectionStep) run(ctx context.Context) workerpool.Result {
 		}
 		if !owned {
 			p.pending = nil
+			p.progress = nil
 			p.cancelAdmission()
 			return p.idle()
 		}
 		if current.Generation != h.Generation || current.ExpectedAssignmentEpoch == nil || *current.ExpectedAssignmentEpoch != wave.epoch {
 			p.pending = nil
+			p.progress = nil
 			p.cancelAdmission()
 			return workerpool.Result{More: true}
 		}
@@ -210,7 +213,13 @@ func (p *projectionStep) completeWithWorker(ctx context.Context, h hitch.Subscri
 	s := p.store
 	// Reconcile distinct keys in serial batches under the one borrowed worker.
 	// A cancelled or failed batch invalidates the entire prefix.
-	if err := s.projectKeysWithAdmission(ctx, wave.keys, useWorker, admission); err != nil {
+	var err error
+	if useWorker && admission != nil {
+		err = s.projectKeysWithProgress(ctx, wave.keys, admission, &p.progress)
+	} else {
+		err = s.projectKeysWithAdmission(ctx, wave.keys, useWorker, admission)
+	}
+	if err != nil {
 		return err
 	}
 	latest, owned, err := p.inspect(ctx)
@@ -236,6 +245,7 @@ func (p *projectionStep) completeWithWorker(ctx context.Context, h hitch.Subscri
 
 func (p *projectionStep) fail(ctx context.Context, err error) workerpool.Result {
 	p.pending = nil
+	p.progress = nil
 	p.cancelAdmission()
 	decision := classify(err)
 	if decision < terminal && ctx.Err() == context.Canceled {

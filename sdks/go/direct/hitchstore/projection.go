@@ -127,6 +127,9 @@ func (s *Store) reconcileChunkWithAdmission(ctx context.Context, keys []document
 			s.telemetry.Conflict()
 			continue
 		case errors.Is(err, errSubdivide):
+			if admission != nil {
+				return errSubdivide
+			}
 			mid := len(keys) / 2
 			if err := s.reconcileChunk(ctx, keys[:mid], useWorker); err != nil {
 				return err

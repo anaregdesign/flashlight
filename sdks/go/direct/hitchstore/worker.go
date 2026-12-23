@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
@@ -116,6 +117,42 @@ func (s *Store) projectKeysWithAdmission(ctx context.Context, keys []document.Ke
 		return errors.New("projection exceeded wave size")
 	}
 	return s.reconcileBatchWithAdmission(ctx, s.projectionKeys(keys), useWorker, admission)
+}
+
+type projectionProgress struct {
+	batches [][]document.Key
+}
+
+func (s *Store) projectKeysWithProgress(ctx context.Context, keys []document.Key, admission *governor.Admission, progress **projectionProgress) error {
+	if *progress == nil {
+		if len(keys) > s.projectionCredit() {
+			return errors.New("projection exceeded wave size")
+		}
+		unique := s.projectionKeys(slices.Clone(keys))
+		p := &projectionProgress{}
+		for batch := range slices.Chunk(unique, s.gate.BatchKeys()) {
+			p.batches = append(p.batches, batch)
+		}
+		*progress = p
+	}
+	p := *progress
+	for len(p.batches) > 0 {
+		batch := p.batches[0]
+		err := s.reconcileChunkWithAdmission(ctx, batch, true, admission)
+		if errors.Is(err, errSubdivide) {
+			mid := len(batch) / 2
+			p.batches[0] = batch[mid:]
+			p.batches = append([][]document.Key{batch[:mid]}, p.batches...)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		p.batches[0] = nil
+		p.batches = p.batches[1:]
+	}
+	*progress = nil
+	return nil
 }
 
 func (s *Store) projectionKeys(keys []document.Key) []document.Key {

@@ -88,6 +88,8 @@ Static execution uses the following bounded rotation.
    charges. If admission is paced, return from the Step and retain the wave;
    do not hold a Worker while waiting or retain the Control needed by a
    feedback refresh. Recheck assignment and admission before resuming.
+   Retain the remaining batches across admission waits, including after
+   subdivision, and never ACK a partially completed wave.
    Reconcile each distinct projected key in serial batches
    of at most 16. Recheck ownership. Call `AckCompleted` only after
    successful completion of the entire contiguous range. Require the
