@@ -13,16 +13,16 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 )
 
 const samplePeriod = 5 * time.Second
 
-func (m *Metrics) Wait() { m.publisher.Wait() }
-
-// PublishApplyLatency is optional and must be called once before serving.
-// The publisher owns a dedicated path in a trusted local directory. It logs
-// write failures and leaves the previous sample to expire in the reader.
-func (m *Metrics) PublishApplyLatency(ctx context.Context, path string) error {
+// ConfigureApplyLatency validates the optional output before serving.
+// Publication itself is registered as a bounded workerpool Task.
+func (m *Metrics) ConfigureApplyLatency(path string) error {
 	if path == "" {
 		return nil
 	}
@@ -33,8 +33,51 @@ func (m *Metrics) PublishApplyLatency(ctx context.Context, path string) error {
 		return fmt.Errorf("check Apply latency output: %w", err)
 	}
 	m.applyLatency = new(applyWindow)
-	m.publisher.Go(func() { m.applyLatency.publish(ctx, path) })
+	m.applyLatencyPath = path
 	return nil
+}
+
+func (m *Metrics) ApplyLatencyTask(wake func()) (workerpool.Task, bool) {
+	w := m.applyLatency
+	if w == nil {
+		return workerpool.Task{}, false
+	}
+	path := m.applyLatencyPath
+	w.mu.Lock()
+	w.wake = wake
+	w.mu.Unlock()
+	return workerpool.Task{
+		ID:   "flashlight/apply-latency",
+		Path: []string{"flashlight", "control"},
+		Cost: workerpool.Cost{Controls: 1, Bytes: 1 << 20},
+		Step: func(ctx context.Context) workerpool.Result {
+			if err := ctx.Err(); err != nil {
+				return workerpool.Result{}
+			}
+			due, active := w.deadline()
+			if !active {
+				return workerpool.Result{}
+			}
+			if now := time.Now(); now.Before(due) {
+				return workerpool.Result{Next: due}
+			}
+			sample, ok := w.capture()
+			if !ok {
+				return workerpool.Result{}
+			}
+			if ctx.Err() == nil {
+				if err := sample.write(path); err != nil {
+					slog.Warn("Apply latency publication failed", "error", err)
+				} else {
+					w.publish(sample)
+				}
+			}
+			if due, active := w.deadline(); active {
+				return workerpool.Result{Next: due}
+			}
+			return workerpool.Result{}
+		},
+	}, true
 }
 
 // Retain only the latest 1024 completed handler calls in each window. Copy
@@ -43,14 +86,37 @@ type applyWindow struct {
 	mu          sync.Mutex
 	values      [1024]time.Duration
 	next, count int
+	started     time.Time
+	wake        func()
+	published   governor.Sample
+}
+
+func (w *applyWindow) publish(s latencySample) {
+	w.mu.Lock()
+	w.published = governor.Sample{UnixMS: s.UnixMS, P95US: uint64(s.P95US)}
+	w.mu.Unlock()
+}
+
+func (w *applyWindow) servingSample() governor.Sample {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.published
 }
 
 func (w *applyWindow) record(d time.Duration) {
 	w.mu.Lock()
+	first := w.count == 0
+	if first {
+		w.started = time.Now()
+	}
 	w.values[w.next] = d
 	w.next = (w.next + 1) % len(w.values)
 	w.count = min(w.count+1, len(w.values))
+	wake := w.wake
 	w.mu.Unlock()
+	if first && wake != nil {
+		wake()
+	}
 }
 
 type latencySample struct {
@@ -62,12 +128,25 @@ func (s latencySample) encode() []byte {
 	return fmt.Appendf(nil, "{\"unix_ms\":%d,\"p95_us\":%d}\n", s.UnixMS, s.P95US)
 }
 
+func (w *applyWindow) deadline() (time.Time, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.count == 0 {
+		return time.Time{}, false
+	}
+	return w.started.Add(samplePeriod), true
+}
+
 func (w *applyWindow) capture() (latencySample, bool) {
 	w.mu.Lock()
-	// A delayed ticker value could precede some observations in this window.
 	end := time.Now()
+	if w.count == 0 || end.Before(w.started.Add(samplePeriod)) {
+		w.mu.Unlock()
+		return latencySample{}, false
+	}
 	values := slices.Clone(w.values[:w.count])
 	w.next, w.count = 0, 0
+	w.started = time.Time{}
 	w.mu.Unlock()
 	if len(values) == 0 {
 		return latencySample{}, false
@@ -77,23 +156,6 @@ func (w *applyWindow) capture() (latencySample, bool) {
 	// Round up, including a minimum positive value for sub-clock resolution.
 	us := 1 + (max(values[rank-1], 1) - 1).Microseconds()
 	return latencySample{UnixMS: end.UnixMilli(), P95US: us}, true
-}
-
-func (w *applyWindow) publish(ctx context.Context, path string) {
-	ticker := time.NewTicker(samplePeriod)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if sample, ok := w.capture(); ok && ctx.Err() == nil {
-				if err := sample.write(path); err != nil {
-					slog.Warn("Apply latency publication failed", "error", err)
-				}
-			}
-		}
-	}
 }
 
 // Permit process restarts with a prior, private sample. Never replace a

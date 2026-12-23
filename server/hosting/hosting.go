@@ -25,13 +25,17 @@ func Load(lookup func(string) (string, bool)) (Config, error) { return config.Lo
 
 // Runtime owns one Document service and the Hitch client it lends to the SDK.
 type Runtime struct {
-	sdk                *direct.Runtime
-	path               string
-	documents, metrics http.Handler
-	mu                 sync.Mutex
-	closing            bool
-	active             sync.WaitGroup
-	close              func()
+	sdk                 *direct.Runtime
+	path                string
+	documents, metrics  http.Handler
+	mu                  sync.Mutex
+	workloads           config.Workloads
+	namespaces          []string
+	publisherPath       string
+	publisherConfigured bool
+	closing             bool
+	active              sync.WaitGroup
+	close               func()
 }
 
 // Open validates all manifests. The host must mount the returned handlers
@@ -41,6 +45,9 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	settings, auth, standalone, open := config.Unpack(cfg)
 	if auth == nil {
 		return nil, errors.New("missing Flashlight configuration")
+	}
+	if settings.ApplyLatencyOutput != "" && !settings.Workloads.Selected() {
+		return nil, errors.New("Apply latency output requires a selected Flashlight worker")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -63,7 +70,7 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	}
 	h := settings.HTTP
 	sdk, err := direct.Open(ctx, direct.Config{
-		Namespaces: spaces, Callers: auth.Callers(), CollectTTL: true,
+		Namespaces: spaces, Callers: auth.Callers(), CollectTTL: settings.Workloads.TTL,
 		Limits:             direct.Limits{MaxInFlight: h.MaxInFlight, RequestTimeout: h.RequestTimeout, WriteTimeout: h.WriteTimeout},
 		ApplyLatencyOutput: settings.ApplyLatencyOutput, IncludeProcessMetrics: standalone,
 	})
@@ -72,7 +79,12 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		return nil, fmt.Errorf("open existing namespace: %w", err)
 	}
 	path, handler := sdk.Handler(httpserver.Caller)
-	rt := &Runtime{sdk: sdk, path: path, metrics: auth.ProtectMetrics(sdk.Metrics())}
+	rt := &Runtime{
+		sdk: sdk, path: path, metrics: auth.ProtectMetrics(sdk.Metrics()),
+		workloads: settings.Workloads, namespaces: append([]string(nil), settings.Namespaces...),
+		publisherPath:       settings.ApplyLatencyOutput,
+		publisherConfigured: settings.ApplyLatencyOutput != "",
+	}
 	rt.documents = auth.ProtectDocument(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !rt.begin() {
 			httpserver.Unavailable(w, r)
@@ -85,8 +97,8 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		rt.mu.Lock()
 		rt.closing = true
 		rt.mu.Unlock()
-		_ = sdk.Close()
 		rt.active.Wait()
+		_ = sdk.Close()
 		release()
 	})
 	return rt, nil

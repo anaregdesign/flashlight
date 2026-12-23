@@ -2,7 +2,6 @@ package governor
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -26,24 +25,6 @@ func (s sample) status(budget time.Duration, nowMS int64) string {
 		return "high"
 	default:
 		return "healthy"
-	}
-}
-
-func (g *Gate) monitor(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		s := readSample(g.config.ApplyLatencyFile)
-		g.mu.Lock()
-		// Never preserve a prior healthy sample after a failed poll.
-		g.sample = s
-		g.wake()
-		g.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
 	}
 }
 

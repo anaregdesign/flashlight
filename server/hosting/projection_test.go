@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore/hitchtest"
+	"github.com/anaregdesign/flashlight/server/internal/config"
 )
 
 func workerSettings() map[string]string {
@@ -69,6 +71,64 @@ func TestProjectionValidation(t *testing.T) {
 		if _, err := loadWorker(bad); err == nil {
 			t.Fatal(k)
 		}
+	}
+}
+
+func TestLoadWorkersSelectionAndWorkerOnlyPublisherGuard(t *testing.T) {
+	values := workerSettings()
+	values["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
+	lookup := func(k string) (string, bool) { v, ok := values[k]; return v, ok }
+	workers, err := LoadWorkers(lookup)
+	if err != nil || workers.workloads != (config.Workloads{Projection: true}) {
+		t.Fatalf("omitted workloads = %+v, %v", workers.workloads, err)
+	}
+
+	values["FLASHLIGHT_WORKLOADS"] = "ttl"
+	workers, err = LoadWorkers(lookup)
+	if err != nil || workers.workloads != (config.Workloads{TTL: true}) {
+		t.Fatalf("TTL-only workloads = %+v, %v", workers.workloads, err)
+	}
+	values["FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE"] = "/run/flashlight/apply.json"
+	workers, err = LoadWorkers(lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenWorkers(t.Context(), nil, workers); err == nil {
+		t.Fatal("worker-only mode accepted serving Apply latency output")
+	}
+}
+
+func TestServingSampleLinkUsesPublishedBuffer(t *testing.T) {
+	space := hitchtest.New()
+	if err := hitchstore.Initialize(t.Context(), space, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "serving-sample")
+	sdkRuntime, err := direct.Open(t.Context(), direct.Config{
+		Namespaces: []hitchstore.Keyspace{space}, Callers: map[string]string{"app": ""},
+		ApplyLatencyOutput: output,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sdkRuntime.Close()
+	serving := &Runtime{sdk: sdkRuntime, publisherConfigured: true}
+
+	values := workerSettings()
+	values["FLASHLIGHT_PROJECTION_PARTITION"] = "0"
+	values["FLASHLIGHT_PROJECTION_APPLY_LATENCY_FILE"] = filepath.Join(t.TempDir(), "external-sample")
+	values["FLASHLIGHT_PROJECTION_APPLY_BUDGET"] = "1ms"
+	cfg, err := loadWorker(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, err := LinkServingSamples(serving, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, limits, _ := config.UnpackProjection(linked)
+	if limits.ApplyLatencySource == nil || limits.ApplyLatencyFile != "" {
+		t.Fatalf("serving linkage did not replace external reads: %+v", limits)
 	}
 }
 

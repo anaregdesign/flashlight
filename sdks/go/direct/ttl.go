@@ -5,36 +5,49 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 )
 
-// Use one background slot across the Runtime. No work when no collection
-// opted in. Wait between passes even when a slow pass misses a timer.
-func (r *Runtime) startTTL(stores map[string]*hitchstore.Store) {
-	var cursors []*hitchstore.Collector
-	for _, store := range stores {
-		cursors = append(cursors, store.TTLCollectors()...)
+const ttlPassBytes = 17 << 20
+
+type ttlWorker struct {
+	collectors []*hitchstore.Collector
+	next       time.Time
+	index      int
+}
+
+func ttlTask(collectors []*hitchstore.Collector) workerpool.Task {
+	w := &ttlWorker{collectors: collectors}
+	return workerpool.Task{
+		ID:   "flashlight/ttl",
+		Path: []string{"flashlight", "ttl"},
+		// 32 maximum-sized Hitch records plus keys and transport framing.
+		Cost: workerpool.Cost{Workers: 1, Bytes: ttlPassBytes},
+		Step: w.run,
 	}
-	if len(cursors) == 0 {
-		return
+}
+
+func (w *ttlWorker) run(ctx context.Context) workerpool.Result {
+	if err := ctx.Err(); err != nil {
+		return workerpool.Result{}
 	}
-	r.cleanup.Go(func() {
-		ctx := r.admission.lifetime
-		timer := time.NewTimer(time.Second)
-		defer timer.Stop()
-		for i := 0; ; i = (i + 1) % len(cursors) {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-				pass, cancel := context.WithTimeout(ctx, 10*time.Second)
-				err := cursors[i].Pass(pass, 32)
-				cancel()
-				if err != nil && ctx.Err() == nil {
-					slog.Warn("Document TTL pass interrupted", "error", err)
-				}
-				timer.Reset(time.Second)
-			}
-		}
-	})
+	now := time.Now()
+	if w.next.IsZero() {
+		w.next = now.Add(time.Second)
+		return workerpool.Result{Next: w.next}
+	}
+	if now.Before(w.next) {
+		return workerpool.Result{Next: w.next}
+	}
+
+	pass, cancel := context.WithTimeout(ctx, 10*time.Second)
+	err := w.collectors[w.index].Pass(pass, 32)
+	cancel()
+	w.index = (w.index + 1) % len(w.collectors)
+	w.next = time.Now().Add(time.Second)
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("Document TTL pass interrupted", "error", err)
+	}
+	return workerpool.Result{Next: w.next}
 }

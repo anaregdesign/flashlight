@@ -43,6 +43,11 @@ func WithNamespaces(p Product, open OpenNamespaces) Product {
 	return p
 }
 
+func WithWorkloads(p Product, workloads Workloads) Product {
+	p.settings.Workloads = workloads
+	return p
+}
+
 func Unpack(p Product) (Server, *httpserver.Access, bool, OpenNamespaces) {
 	return p.settings, p.access, p.standalone, p.open
 }

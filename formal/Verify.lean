@@ -14,6 +14,7 @@ import Pipeline
 import Projection
 import Rebuild
 import Watch
+import WorkerScheduling
 
 open Lean Elab Command System
 
@@ -62,7 +63,26 @@ run_cmd do
       `Flashlight.Watch.credit_exact, `Flashlight.Watch.checked_offer, `Flashlight.Watch.safe_trace,
       `Flashlight.Projection.Governor.interval_boundary, `Flashlight.Projection.Governor.conflict_retry_boundary,
       `Flashlight.Projection.Governor.limited_grant, `Flashlight.Projection.Governor.safe_trace,
-      `Flashlight.Projection.Rebuild.unknown_blocks_checkpoint] do
+      `Flashlight.Projection.Rebuild.unknown_blocks_checkpoint,
+      `Flashlight.WorkerScheduling.omitted_workloads_default_to_projection,
+      `Flashlight.WorkerScheduling.workload_selection_exact,
+      `Flashlight.WorkerScheduling.invalid_workloads_rejected,
+      `Flashlight.WorkerScheduling.rpc_only_no_tasks, `Flashlight.WorkerScheduling.zero_collections_no_ttl_task,
+      `Flashlight.WorkerScheduling.enrolled_ttl_is_one_serial_task,
+      `Flashlight.WorkerScheduling.projection_requires_async_feed,
+      `Flashlight.WorkerScheduling.publisher_requires_serving_and_work,
+      `Flashlight.WorkerScheduling.no_autonomous_work_before_or_after_pool,
+      `Flashlight.WorkerScheduling.no_idle_feedback_reads,
+      `Flashlight.WorkerScheduling.one_demand_coalesces,
+      `Flashlight.WorkerScheduling.feedback_refresh_requires_stale_demand,
+      `Flashlight.WorkerScheduling.ttl_first_delay,
+      `Flashlight.WorkerScheduling.ttl_wake_cannot_run_early,
+      `Flashlight.WorkerScheduling.ttl_next_delay_after_completion,
+      `Flashlight.WorkerScheduling.empty_backoff_sequence,
+      `Flashlight.WorkerScheduling.ttl_cost_vector,
+      `Flashlight.WorkerScheduling.static_cost_vector,
+      `Flashlight.WorkerScheduling.managed_cost_vectors,
+      `Flashlight.WorkerScheduling.bounded_control_cost] do
     unless (env.find? required).any (fun c => c.isTheorem) do
       throwError "Missing required theorem {required}"
   let allowed := #[`propext, `Classical.choice, `Quot.sound]

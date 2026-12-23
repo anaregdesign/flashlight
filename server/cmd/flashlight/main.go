@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/server/hosting"
 	"github.com/anaregdesign/flashlight/server/internal/command"
 	"github.com/anaregdesign/flashlight/server/internal/config"
@@ -27,17 +29,57 @@ func serve(ctx context.Context, lookup config.Lookup, listen func(string, string
 	if err != nil {
 		return err
 	}
-	runtime, err := hosting.Open(ctx, config.WithNamespaces(config.Standalone(settings, server), open))
+	product := config.WithNamespaces(config.Standalone(settings, server), open)
+	var workersConfig hosting.WorkersConfig
+	if settings.Workloads.Selected() {
+		workersConfig, err = hosting.LoadWorkers(lookup)
+		if err != nil {
+			return err
+		}
+		product = hosting.WithWorkers(product, workersConfig)
+	}
+	runtime, err := hosting.Open(ctx, product)
 	if err != nil {
 		return err
 	}
 	defer runtime.Close()
+	var pool *workerpool.Pool
+	var workers *hosting.Workers
+	if settings.Workloads.Selected() {
+		workers, err = hosting.OpenWorkers(ctx, runtime, workersConfig)
+		if err != nil {
+			return err
+		}
+		defer workers.Close()
+		pool, err = workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			return err
+		}
+		if err = workers.RegisterWorkers(pool); err != nil {
+			return err
+		}
+	}
 	listener, err := listen("tcp", settings.HTTP.Address)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	return server.Serve(ctx, listener, serverRoutes(runtime))
+	if pool == nil {
+		return server.Serve(ctx, listener, serverRoutes(runtime))
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	poolDone := make(chan error, 1)
+	go func() {
+		err := pool.Run(runCtx)
+		poolDone <- err
+		if err != nil {
+			cancel()
+		}
+	}()
+	serveErr := server.Serve(runCtx, listener, serverRoutes(runtime))
+	cancel()
+	return errors.Join(serveErr, <-poolDone)
 }
 
 func serverRoutes(runtime *hosting.Runtime) httpserver.Routes {

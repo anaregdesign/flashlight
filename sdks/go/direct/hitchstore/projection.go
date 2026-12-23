@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -43,8 +46,16 @@ func (s *Store) Reconcile(ctx context.Context, key document.Key) error {
 // A batch contains distinct keys. A failed size check is local and happens
 // before dispatch. Only independent projection work can be subdivided here.
 func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
+	return s.reconcileBatchWithWorker(ctx, keys, false)
+}
+
+func (s *Store) reconcileBatchWithWorker(ctx context.Context, keys []document.Key, useWorker bool) error {
+	return s.reconcileBatchWithAdmission(ctx, keys, useWorker, nil)
+}
+
+func (s *Store) reconcileBatchWithAdmission(ctx context.Context, keys []document.Key, useWorker bool, admission *governor.Admission) error {
 	for chunk := range slices.Chunk(keys, s.gate.BatchKeys()) {
-		if err := s.reconcileChunk(ctx, chunk); err != nil {
+		if err := s.reconcileChunkWithAdmission(ctx, chunk, useWorker, admission); err != nil {
 			return err
 		}
 	}
@@ -53,18 +64,61 @@ func (s *Store) reconcileBatch(ctx context.Context, keys []document.Key) error {
 
 var errSubdivide = errors.New("oversized projection plan")
 
-func (s *Store) reconcileChunk(ctx context.Context, keys []document.Key) error {
+func (s *Store) reconcileChunk(ctx context.Context, keys []document.Key, useWorker bool) error {
+	return s.reconcileChunkWithAdmission(ctx, keys, useWorker, nil)
+}
+
+type admissionPending struct{ next time.Time }
+
+func (admissionPending) Error() string { return "projection admission pending" }
+
+func (s *Store) reconcileChunkWithAdmission(ctx context.Context, keys []document.Key, useWorker bool, admission *governor.Admission) error {
 	for attempt := range applyAttempts {
-		if err := s.gate.Acquire(ctx); err != nil {
-			return err
+		if admission == nil {
+			if err := s.gate.Acquire(ctx); err != nil {
+				return err
+			}
+		} else {
+			ready, next, err := admission.TryAcquire(ctx)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				if next.IsZero() {
+					next = time.Now().Add(500 * time.Millisecond)
+				}
+				return admissionPending{next: next}
+			}
 		}
 		if attempt > 0 {
 			s.telemetry.Retry()
 		}
 		s.telemetry.Attempt()
-		err := s.reconcileAttempt(ctx, keys)
+		var err error
+		if useWorker {
+			ran := false
+			result := workerpool.WithWorker(ctx, func(work context.Context) workerpool.Result {
+				ran = true
+				err = s.reconcileAttempt(work, keys)
+				return workerpool.Result{}
+			})
+			if result.Err != nil {
+				err = result.Err
+			} else if !ran {
+				err = ctx.Err()
+				if err == nil {
+					err = workerpool.ErrStopped
+				}
+			}
+		} else {
+			err = s.reconcileAttempt(ctx, keys)
+		}
 		conflict := errors.Is(err, document.ErrConflict) && classify(err) == retry
-		s.gate.Release(conflict)
+		if admission == nil {
+			s.gate.Release(conflict)
+		} else {
+			admission.Release(conflict)
+		}
 		switch {
 		case classify(err) == uncertain:
 			s.telemetry.Unknown()
@@ -74,10 +128,10 @@ func (s *Store) reconcileChunk(ctx context.Context, keys []document.Key) error {
 			continue
 		case errors.Is(err, errSubdivide):
 			mid := len(keys) / 2
-			if err := s.reconcileChunk(ctx, keys[:mid]); err != nil {
+			if err := s.reconcileChunk(ctx, keys[:mid], useWorker); err != nil {
 				return err
 			}
-			return s.reconcileChunk(ctx, keys[mid:])
+			return s.reconcileChunk(ctx, keys[mid:], useWorker)
 		default:
 			return err
 		}

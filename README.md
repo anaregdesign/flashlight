@@ -27,7 +27,7 @@ Use Remote to call a Flashlight Server over ConnectRPC. Use Direct to run the sa
 | Client | Install |
 | --- | --- |
 | [Go Remote](sdks/go) | `go get github.com/anaregdesign/flashlight/sdks/go@v0.17.0` |
-| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.18.0` |
+| [Go Direct](sdks/go/direct) | `go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.19.0` |
 | [Node.js and Bun](sdks/node) | `npm install --save-exact flashlight-sdk@0.3.0` |
 
 Start with [two namespaces on one endpoint](#shared-endpoint), [field masks in Go](#firestore-style-field-paths) or [typed reads and writes in Node.js](sdks/node/README.md).
@@ -237,8 +237,8 @@ Use Hitch Store telemetry separately for replication, engine work, and capacity.
 | Component | Version | Used by |
 | --- | --- | --- |
 | Flashlight Go SDK | [`sdks/go/v0.17.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/v0.17.0) | Go applications |
-| Flashlight Direct Go SDK | [`sdks/go/direct/v0.18.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.18.0) | Trusted Go hosts and Flashlight Server |
-| Flashlight Server | [`server/v0.21.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.21.0) | `ghcr.io/anaregdesign/flashlight:v0.21.0` |
+| Flashlight Direct Go SDK | [`sdks/go/direct/v0.19.0`](https://github.com/anaregdesign/flashlight/releases/tag/sdks/go/direct/v0.19.0) | Trusted Go hosts and Flashlight Server |
+| Flashlight Server | [`server/v0.23.0`](https://github.com/anaregdesign/flashlight/releases/tag/server/v0.23.0) | `ghcr.io/anaregdesign/flashlight:v0.23.0` |
 | Flashlight Protobuf | [`pb/v0.12.0`](https://github.com/anaregdesign/flashlight/releases/tag/pb/v0.12.0) | Flashlight SDK and Server |
 | Hitch Go SDK | [`sdk/v0.18.0`](https://github.com/anaregdesign/hitch/releases/tag/sdk/v0.18.0) | Direct Go SDK and Flashlight Server |
 | Hitch Protobuf | [`pb/v0.17.0`](https://github.com/anaregdesign/hitch/releases/tag/pb/v0.17.0) beta | Hitch SDK |

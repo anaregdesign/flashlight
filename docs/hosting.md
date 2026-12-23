@@ -82,6 +82,7 @@ explicitly. Opening a Document Runtime still starts none. See the
 | G19 | worker | Background task started independently of serving Document requests. | 01, 03 |
 | G24 | trace | Ordered inputs and observations shared by Lean and Go. | 03 |
 | G41 | external consumer | Temporary Go module outside the product importing its public API. | 03 |
+| G42 | worker selection | Product work explicitly enabled by the host. | 04 |
 
 **FL-EVT-01** Load registered Namespaces and one consumer with either a static
 partition or a managed principal. Reject both together or neither. Validate
@@ -107,3 +108,25 @@ opening storage.
 trace against the public operations. Run the external consumer against
 both Hitch routes. Check pending changes after reopening, cancellation
 and repeated cleanup. Verify the tagged package with a fresh Go module.
+
+**FL-EVT-04** The host owns the worker selection. Call `LoadWorkers` to
+explicitly select product work. An omitted `FLASHLIGHT_WORKLOADS` selects
+projection; `ttl` requires no feed, while `projection` and `ttl,projection`
+require an asynchronous feed. Reject empty, duplicate or unknown selections.
+A host that selects no Flashlight workers calls neither `LoadWorkers` nor
+`OpenWorkers`; opening a Runtime that serves RPCs starts no pool or product Task.
+
+Apply the selection with `WithWorkers` before opening the serving Runtime.
+`OpenWorkers` receives the same opened Runtime in an `all` role and `nil`
+in the worker-only mode. That mode exposes no Document handler and rejects
+an Apply latency output path. Register selected Tasks once before the shared
+Camp pool starts. The host owns pool cancellation and join. Call
+`Workers.Close` after joining the pool and before closing the serving Runtime.
+Opening or closing a worker handle starts no detached loop or private pool.
+
+When a serving publisher and projection feedback are both selected,
+`LinkServingSamples` binds the governor to the serving Runtime's published
+buffer. A split deployment keeps the external sample file. Reject an output
+publisher without a serving Runtime and selected Flashlight worker. The
+standalone Server uses the same worker registration path. Each Task declares
+its Camp cost as defined by the Document TTL and projection contracts.

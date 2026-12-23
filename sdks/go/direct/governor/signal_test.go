@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
 )
 
 func TestSampleFormat(t *testing.T) {
@@ -53,6 +56,98 @@ func TestSampleFormat(t *testing.T) {
 	}
 }
 
+func TestRefreshIsDemandDrivenCoalescedAndRechecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		var high atomic.Bool
+		source := func() Sample {
+			calls.Add(1)
+			p95 := uint64(1)
+			if high.Load() {
+				p95 = 100
+			}
+			return Sample{UnixMS: time.Now().UnixMilli(), P95US: p95}
+		}
+		cfg := DefaultConfig()
+		cfg.ApplyLatencySource, cfg.ApplyBudget = source, 10*time.Microsecond
+		g, err := New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, ok := g.RefreshTask(func() { _ = pool.Wake(RefreshTaskID) })
+		if !ok {
+			t.Fatal("feedback refresh task was not enabled")
+		}
+		if task.Cost != (workerpool.Cost{Controls: 1, Bytes: 1 << 20}) {
+			t.Fatalf("governor refresh cost %+v", task.Cost)
+		}
+		if err := pool.Register(task); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- pool.Run(ctx) }()
+		<-pool.Started()
+		defer func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}()
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("idle refreshes=%d, want initial read only", got)
+		}
+
+		high.Store(true)
+		first, second := g.NewAdmission(), g.NewAdmission()
+		if ready, next, err := first.TryAcquire(t.Context()); err != nil || ready || !next.IsZero() {
+			t.Fatalf("stale demand: ready=%v next=%v err=%v", ready, next, err)
+		}
+		if ready, _, err := second.TryAcquire(t.Context()); err != nil || ready {
+			t.Fatalf("second demand: ready=%v err=%v", ready, err)
+		}
+		synctest.Wait()
+		if got := calls.Load(); got != 2 || g.Snapshot().Signal != "high" {
+			t.Fatalf("demand refreshes=%d snapshot=%+v", got, g.Snapshot())
+		}
+		if ready, _, err := first.TryAcquire(t.Context()); err != nil || !ready {
+			t.Fatalf("admission did not recheck fresh high sample: ready=%v err=%v", ready, err)
+		}
+		if got := g.Snapshot(); got.Limit != 1 || got.Signal != "high" {
+			t.Fatalf("high sample did not reduce admission: %+v", got)
+		}
+		first.Release(false)
+		first.Cancel()
+		second.Cancel()
+
+		time.Sleep(500 * time.Millisecond)
+		third := g.NewAdmission()
+		if ready, _, err := third.TryAcquire(t.Context()); err != nil || !ready {
+			t.Fatalf("sub-second demand: ready=%v err=%v", ready, err)
+		}
+		third.Release(false)
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("refreshed more than once per second: %d", got)
+		}
+		time.Sleep(500 * time.Millisecond)
+		fourth := g.NewAdmission()
+		if ready, next, err := fourth.TryAcquire(t.Context()); err != nil || ready || !next.IsZero() {
+			t.Fatalf("one-second demand: ready=%v next=%v err=%v", ready, next, err)
+		}
+		synctest.Wait()
+		if got := calls.Load(); got != 3 {
+			t.Fatalf("one-second demand refreshes=%d", got)
+		}
+		fourth.Cancel()
+	})
+}
+
 func TestSignalOnAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -75,50 +170,72 @@ func TestSignalOnAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		pool, err := workerpool.New(workerpool.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, ok := g.RefreshTask(func() { _ = pool.Wake("flashlight/governor/sample") })
+		if !ok {
+			t.Fatal("feedback refresh task was not enabled")
+		}
+		if err := pool.Register(task); err != nil {
+			t.Fatal(err)
+		}
+		poolCtx, stopPool := context.WithCancel(t.Context())
+		poolDone := make(chan error, 1)
+		go func() { poolDone <- pool.Run(poolCtx) }()
+		<-pool.Started()
+		defer func() {
+			stopPool()
+			if err := <-poolDone; err != nil {
+				t.Error(err)
+			}
+		}()
 		check := func(signal string, limit int) {
 			t.Helper()
-			synctest.Wait()
 			if got := g.Snapshot(); got.Signal != signal || got.Limit != limit {
 				t.Fatalf("expected %q with %d slots, got %+v", signal, limit, got)
 			}
 		}
 		check("invalid", 1)
-		// A missing signal still admits work with spacing.
-		start := time.Now()
 		acquire(t, g)
 		g.Release(false)
-		acquire(t, g)
-		if elapsed := time.Since(start); elapsed != 10*time.Millisecond {
-			t.Fatalf("missing feedback allowed incorrect spacing %v", elapsed)
-		}
+		time.Sleep(time.Second)
+		synctest.Wait()
 		publish(time.Now().UnixMilli(), 15000)
-		// Poll recovers and wakes a queued waiter even while the previous RPC runs.
 		acquire(t, g)
-		if elapsed := time.Since(start); elapsed != time.Second {
-			t.Fatalf("unexpected poll interval %v", elapsed)
-		}
+		g.Release(false)
 		check("healthy", 4)
+
 		publish(time.Now().UnixMilli(), 15001)
 		time.Sleep(time.Second)
+		synctest.Wait()
+		check("healthy", 4)
+		acquire(t, g)
+		g.Release(false)
 		check("high", 1)
-		g.Release(false)
-		g.Release(false)
+
 		publish(time.Now().UnixMilli(), 1)
 		time.Sleep(time.Second)
+		synctest.Wait()
+		acquire(t, g)
+		g.Release(false)
 		check("healthy", 4)
+
 		if err := os.Remove(c.ApplyLatencyFile); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Second)
+		synctest.Wait()
+		acquire(t, g)
+		g.Release(false)
 		check("invalid", 1)
-		publish(time.Now().UnixMilli(), 1)
+
+		publish(time.Now().Add(-31*time.Second).UnixMilli(), 1)
 		time.Sleep(time.Second)
-		check("healthy", 4)
-		// No further reads can refresh a sample after the monitor stops.
-		stop()
-		time.Sleep(29 * time.Second)
-		check("healthy", 4)
-		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		acquire(t, g)
+		g.Release(false)
 		check("stale", 1)
 	})
 }

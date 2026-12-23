@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"time"
 
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
@@ -45,6 +46,7 @@ type Server struct {
 	Namespaces         []string
 	Namespace          Namespace
 	HTTP               httpserver.Config
+	Workloads          Workloads
 }
 
 func LoadServer(lookup Lookup) (Server, error) { return loadServer(lookup, true) }
@@ -79,9 +81,33 @@ func loadServer(lookup Lookup, standalone bool) (Server, error) {
 		Namespaces:         read(&env, namespaceNames),
 		Namespace:          env.connection(hitchCert, hitchKey),
 		HTTP:               listener,
+		Workloads:          read(&env, workerWorkloads),
 	}
 	if env.err != nil {
 		return Server{}, env.err
+	}
+	return settings, nil
+}
+
+// LoadWorkerProduct reads only the settings needed by Flashlight's own
+// workers. Calling it is an explicit worker selection; omitted workloads
+// default to projection, while callers that do not call it select none.
+func LoadWorkerProduct(lookup Lookup) (Server, error) {
+	if lookup == nil {
+		return Server{}, errors.New("worker configuration lookup required")
+	}
+	env := environment{lookup: lookup}
+	settings := Server{
+		ApplyLatencyOutput: read(&env, outputFile),
+		Namespaces:         read(&env, namespaceNames),
+		Namespace:          env.connection(hitchCert, hitchKey),
+		Workloads:          read(&env, workerWorkloads),
+	}
+	if env.err != nil {
+		return Server{}, env.err
+	}
+	if !settings.Workloads.Selected() {
+		settings.Workloads = Workloads{Projection: true}
 	}
 	return settings, nil
 }
@@ -176,6 +202,14 @@ func LoadMetrics(lookup Lookup) (httpserver.Config, error) {
 }
 
 func LoadGovernor(lookup Lookup) (governor.Config, error) {
+	c, err := LoadGovernorSettings(lookup)
+	if err != nil {
+		return c, err
+	}
+	return c, c.Validate()
+}
+
+func LoadGovernorSettings(lookup Lookup) (governor.Config, error) {
 	env := environment{lookup: lookup}
 	c := governor.Config{
 		Concurrency:      read(&env, parallel),
@@ -188,7 +222,7 @@ func LoadGovernor(lookup Lookup) (governor.Config, error) {
 	if env.err != nil {
 		return c, env.err
 	}
-	return c, c.Validate()
+	return c, nil
 }
 
 type Repair struct {

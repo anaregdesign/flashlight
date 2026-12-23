@@ -125,6 +125,7 @@ fixture_server() {
         --env FLASHLIGHT_TLS_CLIENT_CA_FILE=/tls/ca.pem \
         --env 'FLASHLIGHT_TLS_DOCUMENT_CLIENT_URIS=["spiffe://flashlight-fixture/document"]' \
         --env 'FLASHLIGHT_TLS_METRICS_CLIENT_URIS=["spiffe://flashlight-fixture/metrics"]' \
+        --env FLASHLIGHT_WORKLOADS=ttl \
         "$@"
 }
 

@@ -11,17 +11,22 @@ import (
 	"github.com/anaregdesign/camp/workerpool"
 	sdk "github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
 // A registration holds metadata only. The same pool controls all streams,
 // inspections and active reconciliations for all Namespaces in the replica.
 type projectionStep struct {
-	store       *Store
-	sub         document.Subscription
-	principal   string
-	incarnation string
-	backoff     time.Duration
+	store        *Store
+	sub          document.Subscription
+	principal    string
+	incarnation  string
+	admission    *governor.Admission
+	pending      *projectionWave
+	pendingSub   hitch.Subscription
+	backoff      time.Duration
+	emptyBackoff time.Duration
 }
 
 // ProjectionTask validates a single partition before registering it. A nonempty
@@ -32,7 +37,7 @@ func (s *Store) ProjectionTask(ctx context.Context, namespace string, sub docume
 	if err != nil || s.space.Name() != key || sub.Group != document.ProjectionGroup || sub.Partition >= n || sub.Generation != 0 || sub.ClusterIncarnation != "" {
 		return workerpool.Task{}, document.ErrInvalidArgument
 	}
-	p := &projectionStep{store: s, sub: sub, principal: principal, backoff: time.Second}
+	p := &projectionStep{store: s, sub: sub, principal: principal, backoff: time.Second, emptyBackoff: 100 * time.Millisecond, admission: s.gate.NewAdmission()}
 	if _, _, err := p.inspect(ctx); err != nil {
 		return workerpool.Task{}, err
 	}
@@ -126,35 +131,86 @@ func (p *projectionStep) receive(ctx context.Context, h hitch.Subscription) (pro
 func (p *projectionStep) run(ctx context.Context) workerpool.Result {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	h, owned, err := p.inspect(ctx)
-	if err != nil {
-		return p.fail(ctx, err)
-	}
-	idle := func() workerpool.Result { return workerpool.Result{Next: time.Now().Add(100 * time.Millisecond)} }
-	if !owned {
-		return idle()
-	}
-	wave, err := p.receive(ctx, h)
-	if err != nil {
-		return p.fail(ctx, err)
-	}
-	if len(wave.tokens) == 0 {
-		return idle()
-	}
-	return workerpool.WithWorker(ctx, func(ctx context.Context) workerpool.Result {
-		if err := p.complete(ctx, h, wave); err != nil {
+	var h hitch.Subscription
+	var wave projectionWave
+	if p.pending != nil {
+		wave, h = *p.pending, p.pendingSub
+		current, owned, err := p.inspect(ctx)
+		if err != nil {
 			return p.fail(ctx, err)
 		}
-		p.backoff = time.Second
-		return workerpool.Result{More: true}
-	})
+		if !owned {
+			p.pending = nil
+			p.cancelAdmission()
+			return p.idle()
+		}
+		if current.Generation != h.Generation || current.ExpectedAssignmentEpoch == nil || *current.ExpectedAssignmentEpoch != wave.epoch {
+			p.pending = nil
+			p.cancelAdmission()
+			return workerpool.Result{More: true}
+		}
+		h = current
+	} else {
+		var owned bool
+		var err error
+		h, owned, err = p.inspect(ctx)
+		if err != nil {
+			return p.fail(ctx, err)
+		}
+		if !owned {
+			p.cancelAdmission()
+			return p.idle()
+		}
+		wave, err = p.receive(ctx, h)
+		if err != nil {
+			return p.fail(ctx, err)
+		}
+	}
+	if len(wave.tokens) == 0 {
+		p.cancelAdmission()
+		return p.idle()
+	}
+	p.emptyBackoff = 100 * time.Millisecond
+	if err := p.completeHostedWithAdmission(ctx, h, wave, p.admission); err != nil {
+		var pending admissionPending
+		if errors.As(err, &pending) {
+			p.pending = &wave
+			p.pendingSub = h
+			return workerpool.Result{Next: pending.next}
+		}
+		return p.fail(ctx, err)
+	}
+	p.pending = nil
+	p.backoff = time.Second
+	return workerpool.Result{More: true}
+}
+
+func (p *projectionStep) idle() workerpool.Result {
+	delay := p.emptyBackoff
+	if delay <= 0 {
+		delay = 100 * time.Millisecond
+	}
+	p.emptyBackoff = min(delay*2, 500*time.Millisecond)
+	return workerpool.Result{Next: time.Now().Add(delay)}
 }
 
 func (p *projectionStep) complete(ctx context.Context, h hitch.Subscription, wave projectionWave) error {
+	return p.completeWithWorker(ctx, h, wave, false, nil)
+}
+
+func (p *projectionStep) completeHosted(ctx context.Context, h hitch.Subscription, wave projectionWave) error {
+	return p.completeHostedWithAdmission(ctx, h, wave, nil)
+}
+
+func (p *projectionStep) completeHostedWithAdmission(ctx context.Context, h hitch.Subscription, wave projectionWave, admission *governor.Admission) error {
+	return p.completeWithWorker(ctx, h, wave, true, admission)
+}
+
+func (p *projectionStep) completeWithWorker(ctx context.Context, h hitch.Subscription, wave projectionWave, useWorker bool, admission *governor.Admission) error {
 	s := p.store
 	// Reconcile distinct keys in serial batches under the one borrowed worker.
 	// A cancelled or failed batch invalidates the entire prefix.
-	if err := s.projectKeys(ctx, wave.keys); err != nil {
+	if err := s.projectKeysWithAdmission(ctx, wave.keys, useWorker, admission); err != nil {
 		return err
 	}
 	latest, owned, err := p.inspect(ctx)
@@ -179,6 +235,8 @@ func (p *projectionStep) complete(ctx context.Context, h hitch.Subscription, wav
 }
 
 func (p *projectionStep) fail(ctx context.Context, err error) workerpool.Result {
+	p.pending = nil
+	p.cancelAdmission()
 	decision := classify(err)
 	if decision < terminal && ctx.Err() == context.Canceled {
 		return workerpool.Result{}
@@ -190,6 +248,12 @@ func (p *projectionStep) fail(ctx context.Context, err error) workerpool.Result 
 		return workerpool.Result{More: true, RetryAt: time.Now().Add(delay)}
 	}
 	return workerpool.Result{Err: fmt.Errorf("projection %s partition %d: %w", p.store.space.Name(), p.sub.Partition, err)}
+}
+
+func (p *projectionStep) cancelAdmission() {
+	if p.admission != nil {
+		p.admission.Cancel()
+	}
 }
 
 // A nil completion means every reconciled key is confirmed, including

@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/anaregdesign/camp/workerpool"
+
 	"connectrpc.com/connect"
 	"github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/connectapi"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/internal/metrics"
@@ -22,7 +25,9 @@ import (
 const MaxMessageBytes = connectapi.MaxMessageBytes
 
 // Config is supplied by the trusted host. Each caller has document access to
-// the registered namespaces. An empty Group disables WatchChanges and AckChanges.
+// the registered namespaces. With no callers, Document authorization denies
+// every request; worker-only hosts should not mount Handler. An empty Group
+// disables WatchChanges and AckChanges.
 // Use independent runtimes and credentials for separate sets of grants.
 type Config struct {
 	Namespaces            []hitchstore.Keyspace
@@ -37,14 +42,19 @@ type Config struct {
 
 // Runtime holds an immutable registry. The host owns all Hitch clients.
 type Runtime struct {
-	services  connectapi.Registry
-	telemetry *metrics.Metrics
-	admission *admission
-	callers   map[string]string
-	ready     func(context.Context) bool
-	lifetime  context.Context
-	stop      context.CancelFunc
-	cleanup   sync.WaitGroup
+	services   connectapi.Registry
+	telemetry  *metrics.Metrics
+	admission  *admission
+	callers    map[string]string
+	collectors []*hitchstore.Collector
+	collectTTL bool
+	ready      func(context.Context) bool
+	lifetime   context.Context
+	stop       context.CancelFunc
+	workerMu   sync.Mutex
+	workers    bool
+	closed     bool
+	cleanup    sync.WaitGroup
 }
 
 // Open checks every existing manifest before returning a usable runtime.
@@ -53,8 +63,8 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(cfg.Namespaces) == 0 || len(cfg.Callers) == 0 {
-		return nil, errors.New("namespaces and callers required")
+	if len(cfg.Namespaces) == 0 {
+		return nil, errors.New("namespaces required")
 	}
 	for id, group := range cfg.Callers {
 		if id == "" || group != "" && (!document.ValidMessagingName(group) || group == document.ProjectionGroup) {
@@ -90,14 +100,16 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 		stores[name] = store
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	if err := telemetry.PublishApplyLatency(lifetime, cfg.ApplyLatencyOutput); err != nil {
+	if err := telemetry.ConfigureApplyLatency(cfg.ApplyLatencyOutput); err != nil {
 		stop()
 		return nil, err
 	}
 	r := &Runtime{services: services, callers: maps.Clone(cfg.Callers), ready: hitchstore.Readiness(stores),
-		lifetime: lifetime, stop: stop, telemetry: telemetry, admission: newAdmission(cfg.Limits, telemetry)}
+		lifetime: lifetime, stop: stop, telemetry: telemetry, admission: newAdmission(cfg.Limits, telemetry), collectTTL: cfg.CollectTTL}
 	if cfg.CollectTTL {
-		r.startTTL(stores)
+		for _, name := range names {
+			r.collectors = append(r.collectors, stores[name].TTLCollectors()...)
+		}
 	}
 	return r, nil
 }
@@ -106,9 +118,61 @@ func Open(ctx context.Context, cfg Config) (*Runtime, error) {
 // It is idempotent. Wait for callers to return before closing borrowed clients.
 func (r *Runtime) Close() error {
 	r.Drain()
+	r.workerMu.Lock()
+	r.closed = true
+	r.workerMu.Unlock()
 	r.stop()
 	r.cleanup.Wait()
-	r.telemetry.Wait()
+	return nil
+}
+
+// RegisterWorkers lends the pool bounded TTL and Apply-latency Tasks selected
+// when the Runtime was opened. Call it once before the pool starts.
+func (r *Runtime) RegisterWorkers(pool *workerpool.Pool) error {
+	return r.RegisterSelectedWorkers(pool, r.collectTTL, true)
+}
+
+// RegisterSelectedWorkers lends only the selected product Tasks. A serving
+// host may keep TTL and sample publication independently selectable.
+func (r *Runtime) RegisterSelectedWorkers(pool *workerpool.Pool, collectTTL, publishApplyLatency bool) error {
+	if pool == nil {
+		return errors.New("worker pool required")
+	}
+	r.workerMu.Lock()
+	defer r.workerMu.Unlock()
+	if r.closed || r.workers {
+		return errors.New("Direct workers already registered or runtime closed")
+	}
+	r.workers = true
+	var tasks []workerpool.Task
+	if collectTTL && len(r.collectors) != 0 {
+		tasks = append(tasks, ttlTask(r.collectors))
+	}
+	if publishApplyLatency {
+		if task, ok := r.telemetry.ApplyLatencyTask(func() { _ = pool.Wake("flashlight/apply-latency") }); ok {
+			tasks = append(tasks, task)
+		}
+	}
+	for _, task := range tasks {
+		step := task.Step
+		task.Step = func(ctx context.Context) workerpool.Result {
+			r.workerMu.Lock()
+			if r.closed {
+				r.workerMu.Unlock()
+				return workerpool.Result{}
+			}
+			r.cleanup.Add(1)
+			r.workerMu.Unlock()
+			defer r.cleanup.Done()
+			child, cancel := context.WithCancel(ctx)
+			detach := context.AfterFunc(r.lifetime, cancel)
+			defer func() { detach(); cancel() }()
+			return step(child)
+		}
+		if err := pool.Register(task); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -118,6 +182,12 @@ func (r *Runtime) Drain() { r.admission.stop() }
 
 // Metrics returns an unprotected handler. Mount it behind the host's metrics grant.
 func (r *Runtime) Metrics() http.Handler { return r.telemetry.Handler() }
+
+// ServingApplyLatencySample returns the last sample atomically published by
+// the registered serving worker, or an invalid zero sample before publication.
+func (r *Runtime) ServingApplyLatencySample() governor.Sample {
+	return r.telemetry.ServingApplyLatencySample()
+}
 
 // Ready checks all registered manifests under the given deadline.
 func (r *Runtime) Ready(ctx context.Context) bool {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -21,16 +22,18 @@ type ManagedProjection struct {
 	client *hitch.Client
 	scopes []hitch.AssignmentPosition
 	steps  []projectionStep
-	queue  chan projectionJob
+	jobMu  sync.Mutex
+	jobs   []projectionJob
 }
 
 type projectionJob struct {
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	joined *sync.WaitGroup
-	step   projectionStep
-	sub    hitch.Subscription
-	frame  *hitch.MemberDelivery
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	joined    *sync.WaitGroup
+	step      projectionStep
+	sub       hitch.Subscription
+	frame     *hitch.MemberDelivery
+	admission *governor.Admission
 }
 
 const activeFrames = 8
@@ -41,7 +44,7 @@ func OpenManagedProjection(ctx context.Context, client *hitch.Client, stores []*
 	if client == nil || len(stores) == 0 || !document.ValidMessagingName(sub.Consumer) || sub.Group != document.ProjectionGroup || principal == "" || sub.Partition != 0 || sub.Generation != 0 || sub.ClusterIncarnation != "" {
 		return nil, document.ErrInvalidArgument
 	}
-	p := &ManagedProjection{client: client, queue: make(chan projectionJob, activeFrames)}
+	p := &ManagedProjection{client: client}
 	seen := map[string]bool{}
 	var pin []byte
 	for _, s := range stores {
@@ -102,7 +105,7 @@ func (p *ManagedProjection) Tasks(pool *workerpool.Pool) []workerpool.Task {
 	}
 	for i := range projectionConcurrency {
 		tasks = append(tasks, workerpool.Task{ID: laneID(i), Path: []string{"flashlight", "apply"},
-			Cost: workerpool.Cost{Workers: 1, Controls: 1, Bytes: int64((4 + size) << 20)}, Step: p.apply})
+			Cost: workerpool.Cost{Controls: 1, Bytes: int64((4 + size) << 20)}, Step: p.apply})
 	}
 	return tasks
 }
@@ -110,40 +113,79 @@ func (p *ManagedProjection) Tasks(pool *workerpool.Pool) []workerpool.Task {
 func laneID(i int) string { return fmt.Sprintf("flashlight/reconcile/%d", i) }
 
 func (j projectionJob) finish() {
+	j.admission.Cancel()
 	j.frame.Release()
 	j.joined.Done()
 }
 
 func (p *ManagedProjection) apply(ctx context.Context) workerpool.Result {
-	select {
-	case j := <-p.queue:
-		defer j.finish()
-		if j.ctx.Err() != nil {
-			return workerpool.Result{More: len(p.queue) > 0}
-		}
-		work, stop := context.WithTimeout(ctx, 30*time.Second)
-		defer stop()
-		detach := context.AfterFunc(j.ctx, stop)
-		defer detach()
-		d := j.frame.Delivery
-		wave := projectionWave{epoch: d.AssignmentEpoch}
-		delivery, err := j.step.store.decodeDelivery(j.step.sub, d, false, true)
-		if err == nil && len(delivery.Changes) > 0 {
-			err = wave.add(projectionFrame{Delivery: delivery, size: d.OutstandingBytes}, 0)
-			if err == nil {
-				err = j.step.complete(work, j.sub, wave)
-			}
-		}
-		if err != nil {
-			j.cancel(err)
-			if classify(err) >= terminal {
-				return workerpool.Result{Err: err}
-			}
-		}
-		return workerpool.Result{More: len(p.queue) > 0}
-	default:
+	p.jobMu.Lock()
+	if len(p.jobs) == 0 {
+		p.jobMu.Unlock()
 		return workerpool.Result{}
 	}
+	j := p.jobs[0]
+	if j.ctx.Err() != nil {
+		p.jobs[0] = projectionJob{}
+		p.jobs = p.jobs[1:]
+		more := len(p.jobs) > 0
+		p.jobMu.Unlock()
+		j.finish()
+		return workerpool.Result{More: more}
+	}
+	ready, next, err := j.admission.TryAcquire(ctx)
+	if err != nil {
+		p.jobMu.Unlock()
+		return workerpool.Result{Err: err}
+	}
+	if !ready {
+		p.jobMu.Unlock()
+		if next.IsZero() {
+			next = time.Now().Add(500 * time.Millisecond)
+		}
+		return workerpool.Result{Next: next}
+	}
+	p.jobs[0] = projectionJob{}
+	p.jobs = p.jobs[1:]
+	p.jobMu.Unlock()
+
+	work, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	detach := context.AfterFunc(j.ctx, stop)
+	defer detach()
+	d := j.frame.Delivery
+	wave := projectionWave{epoch: d.AssignmentEpoch}
+	delivery, err := j.step.store.decodeDelivery(j.step.sub, d, false, true)
+	if err == nil && len(delivery.Changes) > 0 {
+		err = wave.add(projectionFrame{Delivery: delivery, size: d.OutstandingBytes}, 0)
+		if err == nil {
+			err = j.step.completeHostedWithAdmission(work, j.sub, wave, j.admission)
+		}
+	}
+	var pending admissionPending
+	if errors.As(err, &pending) {
+		p.jobMu.Lock()
+		p.jobs = append([]projectionJob{j}, p.jobs...)
+		p.jobMu.Unlock()
+		return workerpool.Result{Next: pending.next}
+	}
+	defer j.finish()
+	if err != nil {
+		j.cancel(err)
+		if classify(err) >= terminal {
+			return workerpool.Result{Err: err}
+		}
+	}
+	p.jobMu.Lock()
+	more := len(p.jobs) > 0
+	p.jobMu.Unlock()
+	return workerpool.Result{More: more}
+}
+
+func (p *ManagedProjection) jobCount() int {
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	return len(p.jobs)
 }
 
 // Each replacement first terminates the reader and joins all old jobs.
@@ -299,15 +341,14 @@ func (p *ManagedProjection) readSet(parent context.Context, pool *workerpool.Poo
 	var joined sync.WaitGroup
 	defer func() {
 		cancel(nil)
-		for {
-			select {
-			case pending := <-p.queue:
-				pending.finish()
-			default:
-				joined.Wait()
-				return
-			}
+		p.jobMu.Lock()
+		pending := p.jobs
+		p.jobs = nil
+		p.jobMu.Unlock()
+		for _, job := range pending {
+			job.finish()
 		}
+		joined.Wait()
 	}()
 	for {
 		frame, err := set.Receive()
@@ -335,17 +376,15 @@ func (p *ManagedProjection) readSet(parent context.Context, pool *workerpool.Poo
 			continue
 		}
 		joined.Add(1)
-		job := projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: p.steps[ids[frame.Index]], sub: h, frame: frame}
-		select {
-		case p.queue <- job:
-			for i := range projectionConcurrency {
-				if err := pool.Wake(laneID(i)); err != nil {
-					return err
-				}
+		step := p.steps[ids[frame.Index]]
+		job := projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: step, sub: h, frame: frame, admission: step.store.gate.NewAdmission()}
+		p.jobMu.Lock()
+		p.jobs = append(p.jobs, job)
+		p.jobMu.Unlock()
+		for i := range projectionConcurrency {
+			if err := pool.Wake(laneID(i)); err != nil {
+				return err
 			}
-		case <-ctx.Done():
-			job.finish()
-			return context.Cause(ctx)
 		}
 	}
 }

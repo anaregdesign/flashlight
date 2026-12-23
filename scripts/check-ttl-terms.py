@@ -21,7 +21,10 @@ page update_time
 INHERITED = set("""
 Apply BatchGet Change Collection Collections Delete Direct Document Documents
 Drain Flashlight Go Hitch ID Keyspace Lean Namespace Namespaces Put Reads
-Runtime Server Timestamp Close application asynchronous atomic bytes caller
+Runtime Server Timestamp Close Camp Task Worker Workers Receiver Receivers RPC
+pool pools MiB
+registration
+application asynchronous atomic bytes caller
 change Guard delete callers check commit conditional configuration data decision dedicated deletes
 delivery feed field guard guarded guards history hosting identifier index indexes
 initialization key keys live manifest mask metadata mutations operation operations
@@ -60,7 +63,16 @@ sign signed size snapshot so some source specified stable startup still stops
 strict strictly sub-microsecond submit submitting supplying suppresses take
 taking ten terms there timeout together too took transfer trusted ttl tuple
 unchanged under uninterrupted unit unix unselected until untouched update_time
-upper value verification version very visits walk whether whole would yield
+upper value verification version very visits walk wake wakes whether whole would yield
+scan
+closing
+hosted
+join
+standalone
+schedules
+transient
+completion completions enables framing least maximum otherwise registering reserves
+tasks workers zero
 """.split())
 
 

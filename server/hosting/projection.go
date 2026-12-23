@@ -22,9 +22,25 @@ func LoadProjection(lookup func(string) (string, bool)) (ProjectionConfig, error
 	return config.LoadProjection(lookup)
 }
 
+// LinkServingSamples binds feedback to the live serving runtime's latest
+// published sample. Split deployments should keep the external sample file.
+func LinkServingSamples(serving *Runtime, worker ProjectionConfig) (ProjectionConfig, error) {
+	if serving == nil {
+		return ProjectionConfig{}, errors.New("serving runtime required for in-process sample linkage")
+	}
+	serving.mu.Lock()
+	configured, closing := serving.publisherConfigured, serving.closing
+	serving.mu.Unlock()
+	if !configured || closing {
+		return ProjectionConfig{}, errors.New("serving runtime has no active Apply latency publisher")
+	}
+	return config.WithServingSampleSource(worker, serving.sdk.ServingApplyLatencySample)
+}
+
 // Projection owns the Hitch client and one governor for all registered Namespaces.
 type Projection struct {
 	mu          sync.Mutex
+	gate        *governor.Gate
 	run         func(context.Context) error
 	release     func()
 	cancel      context.CancelFunc
@@ -53,7 +69,13 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 		return nil, err
 	}
 	life, stop := context.WithCancel(context.Background())
-	p := &Projection{lifetime: life, release: func() { client.Close() }}
+	gate, err := governor.New(life, limits)
+	if err != nil {
+		stop()
+		client.Close()
+		return nil, err
+	}
+	p := &Projection{lifetime: life, release: func() { client.Close() }, gate: gate}
 	complete := false
 	defer func() {
 		if !complete {
@@ -61,10 +83,6 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 			p.release()
 		}
 	}()
-	gate, err := governor.New(life, limits)
-	if err != nil {
-		return nil, err
-	}
 	metrics.ObserveGate(gate)
 	var stores []*hitchstore.Store
 	for i, key := range cfg.Keyspaces() {
@@ -123,12 +141,32 @@ func OpenProjection(ctx context.Context, cfg ProjectionConfig) (*Projection, err
 }
 
 func (p *Projection) registrations(pool *workerpool.Pool) []workerpool.Task {
+	var tasks []workerpool.Task
 	if p.managed == nil {
-		return p.tasks
+		tasks = p.tasks
+	} else {
+		tasks = p.managed.Tasks(pool)
 	}
-	tasks := p.managed.Tasks(pool)
 	for i := range tasks {
-		tasks[i] = p.track(tasks[i])
+		if tasks[i].ID != governor.RefreshTaskID {
+			tasks[i] = p.track(tasks[i])
+		}
+	}
+	if p.gate != nil {
+		if task, ok := p.gate.RefreshTask(func() { _ = pool.Wake(governor.RefreshTaskID) }); ok {
+			tasks = append(tasks, task)
+		}
+		var wakeIDs []string
+		for _, task := range tasks {
+			if task.ID != governor.RefreshTaskID {
+				wakeIDs = append(wakeIDs, task.ID)
+			}
+		}
+		p.gate.SetAdmissionWake(func() {
+			for _, id := range wakeIDs {
+				_ = pool.Wake(id)
+			}
+		})
 	}
 	return tasks
 }

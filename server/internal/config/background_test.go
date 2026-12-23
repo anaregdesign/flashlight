@@ -51,7 +51,8 @@ func TestLoadGovernor(t *testing.T) {
 		signal      = "FLASHLIGHT_PROJECTION_APPLY_LATENCY_FILE"
 		budget      = "FLASHLIGHT_PROJECTION_APPLY_BUDGET"
 	)
-	if got, err := LoadGovernor(lookup(nil)); err != nil || got != (governor.Config{Concurrency: 4, BatchKeys: 16, WorkMiB: 80}) {
+	if got, err := LoadGovernor(lookup(nil)); err != nil || got.Concurrency != 4 || got.BatchKeys != 16 || got.WorkMiB != 80 ||
+		got.ApplyLatencyFile != "" || got.ApplyLatencySource != nil || got.ApplyBudget != 0 {
 		t.Fatalf("unexpected projection defaults %+v, %v", got, err)
 	}
 	values := map[string]string{
@@ -60,7 +61,9 @@ func TestLoadGovernor(t *testing.T) {
 	}
 	want := governor.Config{Concurrency: 3, BatchKeys: 8, WorkMiB: 24, MinInterval: 250 * time.Microsecond,
 		ApplyLatencyFile: values[signal], ApplyBudget: 20 * time.Millisecond}
-	if got, err := LoadGovernor(lookup(values)); err != nil || got != want {
+	if got, err := LoadGovernor(lookup(values)); err != nil || got.Concurrency != want.Concurrency ||
+		got.BatchKeys != want.BatchKeys || got.WorkMiB != want.WorkMiB || got.MinInterval != want.MinInterval ||
+		got.ApplyLatencyFile != want.ApplyLatencyFile || got.ApplyBudget != want.ApplyBudget || got.ApplyLatencySource != nil {
 		t.Fatalf("projection settings %+v, %v", got, err)
 	}
 	for _, invalid := range []map[string]string{

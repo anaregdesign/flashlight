@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/anaregdesign/camp/workerpool"
 )
 
 func TestLimits(t *testing.T) {
@@ -219,5 +221,81 @@ func TestConflictRetryBoundary(t *testing.T) {
 		if time.Since(at) != 10*time.Millisecond {
 			t.Fatal("unexpected timing")
 		}
+	})
+}
+
+func TestPendingAdmissionYieldsWorkerAndControl(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.MinInterval = time.Second
+		g := gateForTest(t, cfg)
+		limits := workerpool.DefaultLimits()
+		limits.Workers, limits.Controls = 1, 1
+		pool, err := workerpool.New(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		admission := g.NewAdmission()
+		pending := make(chan struct{})
+		peerRan := make(chan struct{})
+		first := true
+		if err := pool.Register(workerpool.Task{ID: "projection", Cost: workerpool.Cost{Controls: 1}, Step: func(ctx context.Context) workerpool.Result {
+			if first {
+				first = false
+				ready, _, err := admission.TryAcquire(ctx)
+				if err != nil || !ready {
+					return workerpool.Result{Err: errors.New("initial admission failed")}
+				}
+				result := workerpool.WithWorker(ctx, func(context.Context) workerpool.Result {
+					admission.Release(false)
+					return workerpool.Result{}
+				})
+				if result.Err != nil {
+					return result
+				}
+				return workerpool.Result{More: true}
+			}
+			ready, next, err := admission.TryAcquire(ctx)
+			if err != nil || ready {
+				return workerpool.Result{Err: errors.New("expected paced admission")}
+			}
+			close(pending)
+			_ = pool.Wake("peer")
+			return workerpool.Result{Next: next}
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.Register(workerpool.Task{ID: "peer", Cost: workerpool.Cost{Controls: 1}, Step: func(ctx context.Context) workerpool.Result {
+			select {
+			case <-pending:
+			default:
+				return workerpool.Result{Next: time.Now().Add(time.Hour)}
+			}
+			result := workerpool.WithWorker(ctx, func(context.Context) workerpool.Result {
+				close(peerRan)
+				return workerpool.Result{}
+			})
+			return result
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		start := time.Now()
+		go func() { done <- pool.Run(ctx) }()
+		<-pool.Started()
+		select {
+		case <-peerRan:
+			if elapsed := time.Since(start); elapsed >= time.Second {
+				t.Fatalf("peer ran after interval: %v", elapsed)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("peer could not use the single Worker and Control while admission was paced")
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		admission.Cancel()
 	})
 }

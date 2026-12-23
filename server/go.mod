@@ -7,7 +7,7 @@ require (
 	github.com/anaregdesign/camp v0.4.0
 	github.com/anaregdesign/flashlight/pb v0.12.0
 	github.com/anaregdesign/flashlight/sdks/go v0.17.0
-	github.com/anaregdesign/flashlight/sdks/go/direct v0.18.0
+	github.com/anaregdesign/flashlight/sdks/go/direct v0.19.0
 	github.com/anaregdesign/hitch/sdk v0.18.0
 	github.com/prometheus/common v0.72.0
 	google.golang.org/protobuf v1.36.12

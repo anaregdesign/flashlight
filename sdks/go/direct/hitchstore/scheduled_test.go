@@ -16,6 +16,7 @@ import (
 
 	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/document"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	hitch "github.com/anaregdesign/hitch/sdk"
 )
 
@@ -125,6 +126,223 @@ func TestNamespacePoolBounds(t *testing.T) {
 	}
 }
 
+func TestStaticProjectionEmptyBackoffBoundsReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, s, sub := feedFixture(t)
+		f.receive = func() (*hitch.Delivery, error) {
+			<-f.ctx.Done()
+			return nil, f.ctx.Err()
+		}
+		limits := workerpool.DefaultLimits()
+		limits.Workers, limits.Streams, limits.Controls, limits.Queue = 1, 1, 1, 1
+		pool, err := workerpool.New(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err := s.ProjectionTask(t.Context(), "test", sub, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Cost != (workerpool.Cost{Controls: 1, Streams: 1, Bytes: 20<<20 + 256<<10}) {
+			t.Fatalf("static projection cost %+v", task.Cost)
+		}
+		if err := pool.Register(task); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- pool.Run(ctx) }()
+		<-pool.Started()
+		synctest.Wait()
+		time.Sleep(30001 * time.Millisecond)
+		synctest.Wait()
+		if len(f.openTimes) > 32 || f.inspects > 32 || len(f.emptyTimes) != len(f.openTimes) {
+			t.Fatalf("idle read budget exceeded: Inspects=%d StreamOpens=%d Empty=%d", f.inspects, len(f.openTimes), len(f.emptyTimes))
+		}
+		for i, empty := range f.emptyTimes {
+			if i+1 < len(f.openTimes) && f.openTimes[i+1].Sub(empty) > 500*time.Millisecond {
+				t.Fatalf("read %d resumed after %v", i, f.openTimes[i+1].Sub(empty))
+			}
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if stats := pool.Stats(); stats.Used != (workerpool.Cost{}) || stats.Running != 0 {
+			t.Fatalf("idle projection leaked reservations: %+v", stats)
+		}
+	})
+}
+
+func TestStaticProjectionAdmissionYieldsControlToPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, s, sub := feedFixture(t)
+		cfg := governor.DefaultConfig()
+		cfg.Concurrency, cfg.MinInterval = 1, time.Second
+		g, err := governor.New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		g.Release(false)
+		s.ConfigureProjection(g, nil)
+		pending, peerRan := make(chan struct{}), make(chan struct{})
+		var pendingOnce sync.Once
+		task, err := s.ProjectionTask(t.Context(), "test", sub, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		poolLimits := workerpool.DefaultLimits()
+		poolLimits.Workers, poolLimits.Controls, poolLimits.Streams = 1, 1, 1
+		pool, err := workerpool.New(poolLimits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := task.Step
+		task.Step = func(ctx context.Context) workerpool.Result {
+			result := step(ctx)
+			if !result.Next.IsZero() {
+				pendingOnce.Do(func() {
+					close(pending)
+					_ = pool.Wake("peer")
+				})
+			}
+			return result
+		}
+		if err := pool.Register(task); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.Register(workerpool.Task{ID: "peer", Cost: workerpool.Cost{Controls: 1}, Step: func(ctx context.Context) workerpool.Result {
+			select {
+			case <-pending:
+			default:
+				return workerpool.Result{Next: time.Now().Add(time.Hour)}
+			}
+			return workerpool.WithWorker(ctx, func(context.Context) workerpool.Result {
+				close(peerRan)
+				return workerpool.Result{}
+			})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		g.SetAdmissionWake(func() { _ = pool.Wake(task.ID) })
+		ctx, cancel := context.WithCancel(t.Context())
+		f.onAck = cancel
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- pool.Run(ctx) }()
+		<-pool.Started()
+		select {
+		case <-peerRan:
+			if elapsed := time.Since(start); elapsed >= cfg.MinInterval {
+				t.Fatalf("peer ran after the admission interval: %v", elapsed)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("peer could not use the single Worker and Control while projection admission waited")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if f.acks != 1 || f.opens != 1 || f.opens != f.closes {
+			t.Fatalf("deferred wave was not completed on one joined stream: %+v", f)
+		}
+	})
+}
+
+func TestManagedProjectionAdmissionYieldsControlToPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, s, sub := feedFixture(t)
+		cfg := governor.DefaultConfig()
+		cfg.Concurrency, cfg.MinInterval = 1, time.Second
+		g, err := governor.New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		g.Release(false)
+		s.ConfigureProjection(g, nil)
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		step := projectionStep{store: s, sub: sub}
+		h, owned, err := step.inspect(ctx)
+		if err != nil || !owned {
+			t.Fatal(owned, err)
+		}
+		var joined sync.WaitGroup
+		joined.Add(1)
+		job := projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: step, sub: h, frame: &hitch.MemberDelivery{Delivery: f.page}, admission: g.NewAdmission()}
+		p := &ManagedProjection{steps: []projectionStep{step}, jobs: []projectionJob{job}}
+		pending, peerRan := make(chan struct{}), make(chan struct{})
+		poolLimits := workerpool.DefaultLimits()
+		poolLimits.Workers, poolLimits.Controls = 1, 1
+		pool, err := workerpool.New(poolLimits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks := p.Tasks(pool)
+		if len(tasks) != 5 || tasks[0].Cost != (workerpool.Cost{Receivers: 1, Bytes: 2 << 20}) {
+			t.Fatalf("managed receiver costs %+v", tasks)
+		}
+		for _, task := range tasks[1:] {
+			if task.Cost != (workerpool.Cost{Controls: 1, Bytes: 20 << 20}) {
+				t.Fatalf("managed lane cost %+v", task.Cost)
+			}
+		}
+		lane := tasks[1]
+		apply := lane.Step
+		lane.Step = func(ctx context.Context) workerpool.Result {
+			result := apply(ctx)
+			if !result.Next.IsZero() {
+				close(pending)
+				_ = pool.Wake("peer")
+			}
+			return result
+		}
+		if err := pool.Register(lane); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.Register(workerpool.Task{ID: "peer", Cost: workerpool.Cost{Controls: 1}, Step: func(ctx context.Context) workerpool.Result {
+			select {
+			case <-pending:
+			default:
+				return workerpool.Result{Next: time.Now().Add(time.Hour)}
+			}
+			return workerpool.WithWorker(ctx, func(context.Context) workerpool.Result {
+				close(peerRan)
+				return workerpool.Result{}
+			})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		g.SetAdmissionWake(func() { _ = pool.Wake(lane.ID) })
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- pool.Run(ctx) }()
+		<-pool.Started()
+		select {
+		case <-peerRan:
+			if elapsed := time.Since(start); elapsed >= cfg.MinInterval {
+				t.Fatalf("managed peer ran after the admission interval: %v", elapsed)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("managed peer could not use the single Worker and Control while admission waited")
+		}
+		cancel(nil)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		p.jobMu.Lock()
+		p.jobs = nil
+		p.jobMu.Unlock()
+		job.finish()
+		joined.Wait()
+	})
+}
+
 func TestManagedFence(t *testing.T) {
 	for _, change := range []string{"generation", "epoch", "routing", "consumer", "principal", "history", "policy", "cancel", "unknown"} {
 		t.Run(change, func(t *testing.T) {
@@ -216,7 +434,7 @@ func TestScaleIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &ManagedProjection{queue: make(chan projectionJob, activeFrames)}
+	p := &ManagedProjection{}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	entered := make(chan struct{})
@@ -249,7 +467,7 @@ func TestScaleIsolation(t *testing.T) {
 		}
 		joined.Add(1)
 		p.steps = append(p.steps, step)
-		p.queue <- projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: step, sub: h, frame: &hitch.MemberDelivery{Delivery: f.page}}
+		p.jobs = append(p.jobs, projectionJob{ctx: ctx, cancel: cancel, joined: &joined, step: step, sub: h, frame: &hitch.MemberDelivery{Delivery: f.page}, admission: s.gate.NewAdmission()})
 	}
 	for _, task := range p.Tasks(pool)[1:] {
 		if err := pool.Register(task); err != nil {
@@ -264,7 +482,7 @@ func TestScaleIsolation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("unrelated projection blocked")
 	case err := <-done:
-		t.Fatal(err)
+		t.Fatalf("pool stopped: %v (%v)", err, context.Cause(ctx))
 	}
 	joined.Wait()
 	cancel(nil)

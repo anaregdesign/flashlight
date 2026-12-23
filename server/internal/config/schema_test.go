@@ -62,6 +62,32 @@ func TestLoadServerDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadWorkerProductSelection(t *testing.T) {
+	values := namespaceEnv()
+	got, err := LoadWorkerProduct(lookup(values))
+	if err != nil || got.Workloads != (Workloads{Projection: true}) {
+		t.Fatalf("omitted workloads = %+v, %v", got.Workloads, err)
+	}
+	for input, want := range map[string]Workloads{
+		"ttl":            {TTL: true},
+		"projection":     {Projection: true},
+		"ttl,projection": {TTL: true, Projection: true},
+		"projection,ttl": {TTL: true, Projection: true},
+	} {
+		values[workerWorkloads.name] = input
+		got, err := LoadWorkerProduct(lookup(values))
+		if err != nil || got.Workloads != want {
+			t.Errorf("workloads %q = %+v, %v", input, got.Workloads, err)
+		}
+	}
+	for _, invalid := range []string{"", "ttl,", ",ttl", "ttl,ttl", "projection,projection", "TTL", "unknown"} {
+		values[workerWorkloads.name] = invalid
+		if _, err := LoadWorkerProduct(lookup(values)); err == nil || !strings.Contains(err.Error(), workerWorkloads.name) {
+			t.Errorf("accepted workloads %q: %v", invalid, err)
+		}
+	}
+}
+
 func TestLoadServerOverrides(t *testing.T) {
 	values := namespaceEnv()
 	for name, value := range map[string]string{

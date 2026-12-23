@@ -104,10 +104,18 @@ func (w *projectionWave) add(f projectionFrame, acked uint64) error {
 // Serial batches run under a single pool credit. A failed batch prevents
 // later batches from starting and withholds the entire range's ACK.
 func (s *Store) projectKeys(ctx context.Context, keys []document.Key) error {
+	return s.projectKeysWithWorker(ctx, keys, false)
+}
+
+func (s *Store) projectKeysWithWorker(ctx context.Context, keys []document.Key, useWorker bool) error {
+	return s.projectKeysWithAdmission(ctx, keys, useWorker, nil)
+}
+
+func (s *Store) projectKeysWithAdmission(ctx context.Context, keys []document.Key, useWorker bool, admission *governor.Admission) error {
 	if len(keys) > s.projectionCredit() {
 		return errors.New("projection exceeded wave size")
 	}
-	return s.reconcileBatch(ctx, s.projectionKeys(keys))
+	return s.reconcileBatchWithAdmission(ctx, s.projectionKeys(keys), useWorker, admission)
 }
 
 func (s *Store) projectionKeys(keys []document.Key) []document.Key {

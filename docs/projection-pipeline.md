@@ -76,14 +76,19 @@ The combined host must budget this Receiver in addition to other products.
 Static execution uses the following bounded rotation.
 
 1. A Step reserves one stream, one control and the governor estimate
-   of `(4 + batch keys) MiB` plus 256 KiB. Inspect ownership. The receive timeout is 500 ms. An idle read holds
-   no worker slot. Another target can run after each Step. The scheduler
-   revisits idle targets after 100 ms. Neither deadline scans documents.
+   of `(4 + batch keys) MiB` plus 256 KiB. Inspect ownership. The receive
+   timeout is 500 ms. An idle read holds no worker slot. Another target can
+   run after each Step. Consecutive empty reads back off by 100, 200, 400
+   and then 500 ms; receiving data resets the delay. Neither deadline scans
+   documents.
 2. Receive at most one nonempty range, bounded by 256 KiB and four times
    the configured batch size, at most 64 events. A heartbeat grants no
    work. Reject gaps, invalid credit and malformed events. Close the stream.
 3. Borrow one worker through `WithWorker` without dropping the existing
-   charges. Reconcile each distinct projected key in serial batches
+   charges. If admission is paced, return from the Step and retain the wave;
+   do not hold a Worker while waiting or retain the Control needed by a
+   feedback refresh. Recheck assignment and admission before resuming.
+   Reconcile each distinct projected key in serial batches
    of at most 16. Recheck ownership. Call `AckCompleted` only after
    successful completion of the entire contiguous range. Require the
    returned cursor to equal its exclusive end. A cancelled or failed

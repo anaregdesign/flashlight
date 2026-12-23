@@ -23,6 +23,12 @@ check_contract sdks/go/direct TestDocumentAdmissionRejectsBeforeDecoding
 check_contract sdks/go/direct TestWatchSaturationLeavesUnaryACKAvailableAndDrainCancels
 check_contract sdks/go/direct TestSlowWatchWriterHasPerWriteDeadlineAndReleasesSlot
 check_contract sdks/go/direct TestWatchFlushDeadline
+check_contract sdks/go/direct/governor TestRefreshIsDemandDrivenCoalescedAndRechecked
+check_contract sdks/go/direct/governor TestPendingAdmissionYieldsWorkerAndControl
+check_contract sdks/go/direct/hitchstore TestStaticProjectionEmptyBackoffBoundsReads
+check_contract sdks/go/direct/hitchstore TestStaticProjectionAdmissionYieldsControlToPeer
+check_contract sdks/go/direct/hitchstore TestManagedProjectionAdmissionYieldsControlToPeer
+check_contract sdks/go/direct/internal/metrics TestApplyFeedback
 (
   cd formal
   lake env leanchecker Hosting
@@ -36,5 +42,6 @@ check_contract server/cmd/flashlight TestHostingTrace
 diff -u server/hosting/testdata/projection.tsv "$out/projection"
 check_contract server/hosting TestProjectionValidation
 check_contract server/hosting TestProjectionContract
+check_contract server/hosting TestLoadWorkersSelectionAndWorkerOnlyPublisherGuard
 check_contract server/hosting TestProjectionCloseWaitsForFailure
 check_contract server/hosting TestProjectionStartCloseRace

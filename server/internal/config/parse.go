@@ -91,6 +91,30 @@ func parseNamespaces(raw string) ([]string, error) {
 	return names, nil
 }
 
+func parseWorkloads(raw string) (Workloads, error) {
+	var selected Workloads
+	for _, name := range strings.Split(raw, ",") {
+		switch name {
+		case "ttl":
+			if selected.TTL {
+				return Workloads{}, errors.New("duplicate workload")
+			}
+			selected.TTL = true
+		case "projection":
+			if selected.Projection {
+				return Workloads{}, errors.New("duplicate workload")
+			}
+			selected.Projection = true
+		default:
+			return Workloads{}, fmt.Errorf("unknown or empty workload %q", name)
+		}
+	}
+	if !selected.Selected() {
+		return Workloads{}, errors.New("at least one workload is required")
+	}
+	return selected, nil
+}
+
 func keyspaceName(raw string) (string, error) {
 	return sdk.NamespaceKeyspace(raw)
 }

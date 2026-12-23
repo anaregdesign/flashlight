@@ -3,6 +3,7 @@ package metrics
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 )
 
@@ -20,11 +22,19 @@ func TestApplyFeedback(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		m := New()
-		if err := m.PublishApplyLatency(ctx, ""); err != nil || m.applyLatency != nil {
+		if err := m.ConfigureApplyLatency(""); err != nil || m.applyLatency != nil {
 			t.Fatal("disabled publisher created state")
 		}
-		if err := m.PublishApplyLatency(ctx, path); err != nil {
+		if err := m.ConfigureApplyLatency(path); err != nil {
 			t.Fatal(err)
+		}
+		var wakes int
+		task, ok := m.ApplyLatencyTask(func() { wakes++ })
+		if !ok {
+			t.Fatal("publisher task was not created")
+		}
+		if task.Cost != (workerpool.Cost{Controls: 1, Bytes: 1 << 20}) {
+			t.Fatalf("Apply publisher cost %+v", task.Cost)
 		}
 		c := governor.DefaultConfig()
 		c.ApplyLatencyFile, c.ApplyBudget = path, 18*time.Microsecond
@@ -32,11 +42,17 @@ func TestApplyFeedback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		refresh, ok := g.RefreshTask(nil)
+		if !ok {
+			t.Fatal("governor refresh task was not enabled")
+		}
 		synctest.Wait()
-		start := time.Now()
+		if result := task.Step(ctx); result.More {
+			t.Fatalf("idle publisher scheduled periodic work: %+v", result)
+		}
 		step := func(after time.Duration) {
 			t.Helper()
-			time.Sleep(time.Until(start.Add(after)))
+			time.Sleep(after)
 			synctest.Wait()
 		}
 		assertFile := func(want latencySample) {
@@ -45,11 +61,6 @@ func TestApplyFeedback(t *testing.T) {
 			if err != nil || !bytes.Equal(got, want.encode()) {
 				t.Fatalf("wanted %+v, got %s (%v)", want, got, err)
 			}
-		}
-		m.observeCall("Get")(nil)
-		step(samplePeriod)
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("published without any Apply calls")
 		}
 		for i := 1; i <= 18; i++ {
 			done := m.observeCall("Apply")
@@ -62,26 +73,78 @@ func TestApplyFeedback(t *testing.T) {
 		done = m.observeCall("Apply")
 		time.Sleep(time.Second)
 		done(nil)
-		step(2 * samplePeriod)
-		first := latencySample{start.Add(2 * samplePeriod).UnixMilli(), 19}
+		if wakes != 1 {
+			t.Fatalf("first sample wake count %d", wakes)
+		}
+		if result := task.Step(ctx); result.More || result.Next.IsZero() {
+			t.Fatalf("publisher did not defer until its window ends: %+v", result)
+		}
+		step(samplePeriod)
+		if result := task.Step(ctx); result.More {
+			t.Fatalf("publisher scheduled idle work: %+v", result)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first latencySample
+		if err := json.Unmarshal(got, &first); err != nil || first.P95US != 19 {
+			t.Fatalf("unexpected first sample %s (%v)", got, err)
+		}
+		if got := m.ServingApplyLatencySample(); got.UnixMS != first.UnixMS || got.P95US != uint64(first.P95US) {
+			t.Fatalf("serving sample link returned %+v, published %+v", got, first)
+		}
+		step(time.Second)
 		assertFile(first)
-		step(3 * samplePeriod)
-		assertFile(first)
+		refreshAdmission := func() {
+			t.Helper()
+			a := g.NewAdmission()
+			ready, _, err := a.TryAcquire(ctx)
+			if err != nil || ready {
+				t.Fatalf("stale sample was not deferred: ready=%v err=%v", ready, err)
+			}
+			if result := refresh.Step(ctx); result.Err != nil {
+				t.Fatal(result.Err)
+			}
+			ready, _, err = a.TryAcquire(ctx)
+			if err != nil || !ready {
+				t.Fatalf("refreshed sample did not admit: ready=%v err=%v", ready, err)
+			}
+			a.Release(false)
+			a.Cancel()
+		}
+		refreshAdmission()
 		if got := g.Snapshot(); got.Signal != "high" || got.Limit != 1 {
 			t.Fatalf("slow signal did not reduce admission: %+v", got)
 		}
 		m.observeCall("Apply")(nil)
-		step(4*samplePeriod + time.Second)
-		last := latencySample{start.Add(4 * samplePeriod).UnixMilli(), 1}
+		step(samplePeriod)
+		if result := task.Step(ctx); result.More {
+			t.Fatalf("publisher scheduled idle work: %+v", result)
+		}
+		last := readLatencySample(t, path)
+		step(time.Second)
 		assertFile(last)
+		refreshAdmission()
 		if got := g.Snapshot(); got.Signal != "healthy" || got.Limit != 4 {
 			t.Fatalf("recovered signal did not restore admission: %+v", got)
 		}
-		m.observeCall("Apply")(nil)
 		cancel()
-		step(6 * samplePeriod)
 		assertFile(last)
 	})
+}
+
+func readLatencySample(t *testing.T, path string) latencySample {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sample latencySample
+	if err := json.Unmarshal(data, &sample); err != nil {
+		t.Fatal(err)
+	}
+	return sample
 }
 
 func TestApplySampleBound(t *testing.T) {
@@ -94,6 +157,9 @@ func TestApplySampleBound(t *testing.T) {
 	for range 1024 {
 		w.record(5 * time.Microsecond)
 	}
+	w.mu.Lock()
+	w.started = time.Now().Add(-samplePeriod)
+	w.mu.Unlock()
 	if s, ok := w.capture(); !ok || s.P95US != 5 {
 		t.Fatalf("included overwritten observations %+v", s)
 	}
@@ -122,7 +188,7 @@ func TestApplyOutputOwnership(t *testing.T) {
 	}
 	m := New()
 	for _, invalid := range []string{link, other, dir, "relative"} {
-		if err := m.PublishApplyLatency(t.Context(), invalid); err == nil {
+		if err := m.ConfigureApplyLatency(invalid); err == nil {
 			t.Fatalf("accepted %s", invalid)
 		}
 	}

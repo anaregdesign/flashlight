@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -25,6 +26,8 @@ type feedSpace struct {
 	applied, acks           int
 	origin                  bool
 	opens, closes, receives int
+	inspects                int
+	openTimes, emptyTimes   []time.Time
 	receive                 func() (*hitch.Delivery, error)
 	onAck                   func()
 	ctx                     context.Context
@@ -44,6 +47,7 @@ func (s *feedSpace) Apply(ctx context.Context, req *hitch.ApplyRequest) (*hitch.
 }
 
 func (s *feedSpace) Inspect(context.Context, hitch.Subscription) (*hitch.ClusterInspectResponse, error) {
+	s.inspects++
 	if s.state != nil {
 		return s.state, nil
 	}
@@ -68,6 +72,7 @@ func (s *feedSpace) subscribe(ctx context.Context, sub hitch.Subscription, start
 		return nil, errors.New("opened before closing previous stream")
 	}
 	s.opens++
+	s.openTimes = append(s.openTimes, time.Now())
 	s.origin = start != nil && *start == 0
 	return s, nil
 }
@@ -81,6 +86,9 @@ func (s *feedSpace) Receive() (*hitch.Delivery, error) {
 	s.receives++
 	if s.receive != nil {
 		d, err := s.receive()
+		if errors.Is(err, context.DeadlineExceeded) {
+			s.emptyTimes = append(s.emptyTimes, time.Now())
+		}
 		s.sent = s.ackMany == nil && d != nil && len(d.Events) > 0
 		return d, err
 	}

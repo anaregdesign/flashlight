@@ -3,7 +3,7 @@
 Use the [Go SDK contract](../contract.md) with a trusted Go application that may hold Hitch credentials. Install the Direct module to run the document engine inside the application. Remote clients need only [the common module](../README.md).
 
 ```sh
-go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.18.0
+go get github.com/anaregdesign/flashlight/sdks/go/direct@v0.19.0
 ```
 
 ## Read from an initialized namespace

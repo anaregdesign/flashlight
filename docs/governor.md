@@ -98,8 +98,15 @@ up to whole microseconds. Choose a window and update cadence that reflect
 the workload. Never refresh a timestamp for an old sample. If there are
 no observations, remove the file or let it expire.
 
-A single monitor reads the configured file at startup and every second.
-Admission uses the last poll, checks freshness again and does no file I/O.
+Opening the governor validates one initial sample. With feedback enabled,
+each projection runtime registers one dormant Control Task. A pending
+admission requests a refresh only when the last sample is at least one
+second old; requests coalesce and reads are limited to one per second.
+Admission is rechecked against sample age after refresh. With no waiting
+projection work there are no recurring reads. The Task reserves one Control
+and 1 MiB. In a combined serving process, `LinkServingSamples` can connect
+the governor directly to the serving runtime's published buffer; split
+deployments continue to use the external sample file.
 
 | Signal | Admission policy |
 | --- | --- |

@@ -20,6 +20,12 @@ const (
 	dataCommands     = "Server, hosting, init, project, rebuild"
 )
 
+type Workloads struct {
+	TTL, Projection bool
+}
+
+func (w Workloads) Selected() bool { return w.TTL || w.Projection }
+
 // Every setting read by a Flashlight command is declared here. The command
 // loaders share these declarations with the generated configuration reference.
 var (
@@ -28,6 +34,11 @@ var (
 		name: "FLASHLIGHT_NAMESPACES", meaning: "Distinct initialized Namespace names",
 		scope: "Server, hosting, project", rule: required, parse: parseNamespaces,
 		format: "nonempty JSON array of logical Namespace names", example: `["blog","sns"]`,
+	})
+	workerWorkloads = declare(variable[Workloads]{
+		name: "FLASHLIGHT_WORKLOADS", meaning: "Selected Flashlight worker workloads",
+		scope: "Server, hosting", rule: optional, parse: parseWorkloads,
+		format: "ttl, projection, or ttl,projection", example: "projection",
 	})
 	namespaceSetting = declare(variable[string]{
 		name: "FLASHLIGHT_NAMESPACE", meaning: "Logical Namespace for a single target",

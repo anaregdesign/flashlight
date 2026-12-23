@@ -16,6 +16,16 @@ type Projection struct {
 }
 
 func LoadProjection(lookup Lookup) (Projection, error) {
+	return loadProjection(lookup, true)
+}
+
+// LoadProjectionForHosting defers feedback-source validation until the host
+// links an in-process serving sample or opens the split-deployment file source.
+func LoadProjectionForHosting(lookup Lookup) (Projection, error) {
+	return loadProjection(lookup, false)
+}
+
+func loadProjection(lookup Lookup, validate bool) (Projection, error) {
 	if lookup == nil {
 		return Projection{}, errors.New("projection configuration lookup required")
 	}
@@ -23,7 +33,12 @@ func LoadProjection(lookup Lookup) (Projection, error) {
 	if err != nil {
 		return Projection{}, err
 	}
-	limits, err := LoadGovernor(lookup)
+	var limits governor.Config
+	if validate {
+		limits, err = LoadGovernor(lookup)
+	} else {
+		limits, err = LoadGovernorSettings(lookup)
+	}
 	if err != nil {
 		return Projection{}, err
 	}
@@ -39,6 +54,18 @@ func (p Projection) Keyspaces() []string {
 func WithWorkerMetrics(p Projection, m *operations.Metrics) Projection {
 	p.metrics = m
 	return p
+}
+
+func WithServingSampleSource(p Projection, source func() governor.Sample) (Projection, error) {
+	if source == nil || p.governor.ApplyBudget == 0 {
+		return Projection{}, errors.New("serving sample linkage requires projection feedback")
+	}
+	p.governor.ApplyLatencyFile = ""
+	p.governor.ApplyLatencySource = source
+	if err := p.governor.Validate(); err != nil {
+		return Projection{}, err
+	}
+	return p, nil
 }
 
 func UnpackProjection(p Projection) (Namespace, Worker, governor.Config, *operations.Metrics) {

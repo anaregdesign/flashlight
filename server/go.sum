@@ -6,8 +6,8 @@ github.com/anaregdesign/flashlight/pb v0.12.0 h1:AONOKHnra/zPg/Y6/DrNZXJCBDQn73a
 github.com/anaregdesign/flashlight/pb v0.12.0/go.mod h1:AJ+w6Xgv1kcuMpSB5wLNmol535V9ggc4BsdFMDKU7+M=
 github.com/anaregdesign/flashlight/sdks/go v0.17.0 h1:sSRFPfaKGn9B7uL0dT9Yb37ovw1Ks113KH4bL3uGtqA=
 github.com/anaregdesign/flashlight/sdks/go v0.17.0/go.mod h1:/LiEQgzvt8xXTmIJ/mWoDdmvzlWc65lIwv8rAIAXYBs=
-github.com/anaregdesign/flashlight/sdks/go/direct v0.18.0 h1:RKDkSQSrQbtQNmb2inQHjBWtZc7nKf440i3SSMoEmmg=
-github.com/anaregdesign/flashlight/sdks/go/direct v0.18.0/go.mod h1:b2eaxfZXQwqMt8hjmsWb8YfIgKJt/8Rhp8cYZclICYY=
+github.com/anaregdesign/flashlight/sdks/go/direct v0.19.0 h1:0Z1zhYZ137qdvj8j5GMz89dCkmf+IhvzBIOiowdD3G8=
+github.com/anaregdesign/flashlight/sdks/go/direct v0.19.0/go.mod h1:b2eaxfZXQwqMt8hjmsWb8YfIgKJt/8Rhp8cYZclICYY=
 github.com/anaregdesign/hitch/pb v0.17.0 h1:gd9facyXMc1ZR0I4Nr15UpASQL7icklbqpetGugO6kQ=
 github.com/anaregdesign/hitch/pb v0.17.0/go.mod h1:jWRoTGclqRVhKSSPHyC8U7AGAilw/7ywOIfnaIjT+Rc=
 github.com/anaregdesign/hitch/sdk v0.18.0 h1:UdGNIwsMAkO9zW31KG0TMEvr3X7IkH9N7xa1syiwapg=

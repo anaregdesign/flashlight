@@ -2,11 +2,13 @@ package direct_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/anaregdesign/camp/workerpool"
 	"github.com/anaregdesign/flashlight/sdks/go"
 	"github.com/anaregdesign/flashlight/sdks/go/direct"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
@@ -82,14 +84,14 @@ func TestDocumentTTL(t *testing.T) {
 
 type blockTTL struct {
 	*hitchtest.Space
-	calls    int
-	finished bool
+	calls    atomic.Int32
+	finished atomic.Bool
 }
 
 func (s *blockTTL) Scan(ctx context.Context, req *hitch.ScanRequest) (*hitch.ScanResponse, error) {
-	s.calls++
+	s.calls.Add(1)
 	<-ctx.Done()
-	s.finished = true
+	s.finished.Store(true)
 	return nil, ctx.Err()
 }
 
@@ -110,12 +112,55 @@ func TestDocumentTTLLifetime(t *testing.T) {
 			}
 			time.Sleep(5 * time.Second)
 			synctest.Wait()
+			if s.calls.Load() != 0 {
+				t.Fatal("opening an RPC runtime started TTL work")
+			}
+			pool, err := workerpool.New(workerpool.DefaultLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rt.RegisterWorkers(pool); err != nil {
+				t.Fatal(err)
+			}
+			wantRegistered := 0
+			if enabled {
+				wantRegistered = 1
+			}
+			if got := pool.Stats().Registered; got != wantRegistered {
+				t.Fatalf("registered TTL Tasks=%d, want %d", got, wantRegistered)
+			}
+			time.Sleep(5 * time.Second)
+			synctest.Wait()
+			if s.calls.Load() != 0 {
+				t.Fatal("registered TTL work ran before the pool started")
+			}
+			work, stop := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- pool.Run(work) }()
+			<-pool.Started()
+			time.Sleep(900 * time.Millisecond)
+			synctest.Wait()
+			if s.calls.Load() != 0 {
+				t.Fatal("TTL scan started before the first one-second delay")
+			}
+			time.Sleep(200 * time.Millisecond)
+			synctest.Wait()
+			if enabled {
+				used := pool.Stats().Used
+				if used.Workers != 1 || used.Receivers != 0 || used.Bytes != 17<<20 {
+					t.Fatalf("TTL cost vector %+v", used)
+				}
+			}
 			rt.Drain()
+			stop()
 			rt.Close()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
 			rt.Close()
 			time.Sleep(time.Minute)
-			if s.calls > 1 || (s.calls == 1) != enabled || s.finished != enabled {
-				t.Fatalf("enabled=%v calls=%d finished=%v", enabled, s.calls, s.finished)
+			if s.calls.Load() > 1 || (s.calls.Load() == 1) != enabled || s.finished.Load() != enabled {
+				t.Fatalf("enabled=%v calls=%d finished=%v", enabled, s.calls.Load(), s.finished.Load())
 			}
 		})
 	}

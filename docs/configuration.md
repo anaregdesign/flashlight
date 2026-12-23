@@ -14,6 +14,13 @@ Keyspace in Hitch. Require mTLS even on loopback. See the
 
 The [environment contract](environment.md) defines presence, default and route selection rules. The [schema](../server/internal/config/schema.go) lists every setting. Server means `flashlight`. The `hosting` scope is the input to [hosting.Load](../server/hosting). It rejects listener address, serving certificate and key, read, header read, idle and shutdown timeouts and maximum header bytes, even if set to an empty value. Other scopes use the suffix of the command name, such as `init` for `flashlight-init`. Variables outside the command's scope are ignored except where explicitly forbidden. An empty value is present and invalid. Sensitive file settings take paths to mounted files. Keep key material out of the environment. The Server always has a listener. For project, manage and rebuild, the inbound TLS settings apply only when `FLASHLIGHT_METRICS_LISTEN_ADDR` is set.
 
+`FLASHLIGHT_WORKLOADS` is an explicit comma-separated selection for `ttl`,
+`projection` or both. The standalone Server runs no product Tasks when this
+setting is omitted. In an external host, call `hosting.LoadWorkers` only when
+Flashlight work is selected; that explicit load defaults an omitted setting
+to projection. A host that omits Flashlight from its worker selection starts
+neither workload.
+
 <!-- schema:start -->
 
 <!-- Generated from server/internal/config/schema.go. Run go generate ./server/internal/config. -->
@@ -21,6 +28,7 @@ The [environment contract](environment.md) defines presence, default and route s
 | Variable | Meaning | Scope | Requirement | Format | Default | Example | Sensitive |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `FLASHLIGHT_NAMESPACES` | Distinct initialized Namespace names | Server, hosting, project | required | nonempty JSON array of logical Namespace names | — | `["blog","sns"]` | false |
+| `FLASHLIGHT_WORKLOADS` | Selected Flashlight worker workloads | Server, hosting | optional | ttl, projection, or ttl,projection | — | `projection` | false |
 | `FLASHLIGHT_NAMESPACE` | Logical Namespace for a single target | init, manage, rebuild | required | ASCII [a-z][a-z0-9-]*, 1 to 53 bytes | — | `blog` | false |
 | `FLASHLIGHT_HITCH_MODE` | Hitch connection mode | Server, hosting, init, project, manage, rebuild | required | direct or gateway | — | `direct` | false |
 | `FLASHLIGHT_HITCH_SEEDS` | Three distinct Hitch Catalog voter IDs and origins | Server, hosting, init, project, manage, rebuild | required in Direct, forbidden in Gateway | comma-separated id=https://host:port | — | `1=https://a:8443,2=https://b:8443,3=https://c:8443` | false |

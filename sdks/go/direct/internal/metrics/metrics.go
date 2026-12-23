@@ -12,6 +12,7 @@ import (
 	pb "github.com/anaregdesign/flashlight/pb/flashlight/v1"
 	pbconnect "github.com/anaregdesign/flashlight/pb/flashlight/v1/flashlightv1connect"
 	"github.com/anaregdesign/flashlight/sdks/go/direct/hitchstore"
+	"github.com/anaregdesign/flashlight/sdks/go/direct/governor"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -25,25 +26,25 @@ var latencyBuckets = []float64{
 var pageDocumentsBuckets = []float64{0, 1, 5, 10, 25, 50, 100}
 
 type Metrics struct {
-	Observer       hitchstore.Observer
-	publisher      sync.WaitGroup
-	registry       *prometheus.Registry
-	requests       *prometheus.CounterVec
-	duration       *prometheus.HistogramVec
-	inFlight       *prometheus.GaugeVec
-	transport      transportMetrics
-	batchGet       batchGetMetrics
-	applyBatch     prometheus.Histogram
-	applyLatency   *applyWindow
-	listSize       prometheus.Histogram
-	querySize      prometheus.Histogram
-	commitDuration prometheus.Histogram
-	commitOutcomes *prometheus.CounterVec
-	hitchReady     prometheus.Gauge
-	healthMu       sync.Mutex
-	unavailable    map[string]bool
-	admission      *prometheus.CounterVec
-	query          queryMetrics
+	Observer         hitchstore.Observer
+	registry         *prometheus.Registry
+	requests         *prometheus.CounterVec
+	duration         *prometheus.HistogramVec
+	inFlight         *prometheus.GaugeVec
+	transport        transportMetrics
+	batchGet         batchGetMetrics
+	applyBatch       prometheus.Histogram
+	applyLatency     *applyWindow
+	applyLatencyPath string
+	listSize         prometheus.Histogram
+	querySize        prometheus.Histogram
+	commitDuration   prometheus.Histogram
+	commitOutcomes   *prometheus.CounterVec
+	hitchReady       prometheus.Gauge
+	healthMu         sync.Mutex
+	unavailable      map[string]bool
+	admission        *prometheus.CounterVec
+	query            queryMetrics
 }
 
 func New() *Metrics {
@@ -117,6 +118,13 @@ func New() *Metrics {
 
 func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+}
+
+func (m *Metrics) ServingApplyLatencySample() governor.Sample {
+	if m.applyLatency == nil {
+		return governor.Sample{}
+	}
+	return m.applyLatency.servingSample()
 }
 
 func (m *Metrics) IncludeProcess() {

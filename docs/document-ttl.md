@@ -93,12 +93,19 @@ Document allows a new guarded decision. Neither observation identifies
 a past transaction. Never replay the old request, even after restart.
 
 **TTL-04** Give each pass a positive physical key budget.
-The Server and hosting package set `direct.Config.CollectTTL`. Other
-Direct callers must opt in. With an enabled policy the Runtime owns
-one serial collector loop for all registered Namespaces. Rotate through
-the enabled Collections with one second between passes, a timeout of
-ten seconds and a budget of 32 keys per pass. Drain cancels cleanup and
-Close waits for it. With no policy the Runtime starts no collector.
+`direct.Config.CollectTTL` enables TTL collection. Opening
+the Runtime starts no TTL work. Registering selected TTL workers adds one
+serial Camp Task across all registered Namespaces when at least one
+Collection is enrolled, and zero Tasks otherwise. The first pass is due one
+second after the pool starts. Rotate through enabled Collections with one
+second between pass completions, a timeout of ten seconds and a budget of 32
+physical keys per pass. Check the deadline again when a Task runs so a pool
+wake cannot start a scan early. A transient failure still schedules the next
+pass one second after completion. The Task reserves one Worker, no Receiver
+and 17 MiB for 32 maximum size Hitch records, keys and framing. Stop and
+join the pool before closing its Runtime. The standalone Server and hosted
+workers use the same registration path. An RPC Runtime starts
+no product Tasks.
 
 A manual caller can use `Store.TTLCollectors` and `Collector.Pass` with
 a budget from 1 through 128. Serialize calls per cursor. Consume at most
