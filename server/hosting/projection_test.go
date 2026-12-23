@@ -123,6 +123,49 @@ func TestWorkersConfigKeyspaces(t *testing.T) {
 	}
 }
 
+func TestOpenWorkersUsesServingPublisherWithoutWorkerOutput(t *testing.T) {
+	space := namedSpace{hitchtest.New(), "flashlight.alpha"}
+	if err := hitchstore.Initialize(t.Context(), space.Space, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "serving-sample")
+	sdkRuntime, err := direct.Open(t.Context(), direct.Config{
+		Namespaces: []hitchstore.Keyspace{space}, ApplyLatencyOutput: output, CollectTTL: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sdkRuntime.Close()
+	serving := &Runtime{
+		sdk: sdkRuntime, workloads: config.Workloads{TTL: true}, namespaces: []string{"alpha"},
+		publisherPath: output, publisherConfigured: true,
+	}
+	values := workerSettings()
+	values["FLASHLIGHT_WORKLOADS"] = "ttl"
+	workers, err := LoadWorkers(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := OpenWorkers(t.Context(), serving, workers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	pool, err := workerpool.New(workerpool.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.RegisterWorkers(pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := pool.Stats().Registered; got != 1 {
+		t.Fatalf("registered tasks = %d, want the serving publisher only", got)
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("idle publisher created output: %v", err)
+	}
+}
+
 func TestOpenWorkersRejectsServingSelectionMismatch(t *testing.T) {
 	values := workerSettings()
 	values["FLASHLIGHT_WORKLOADS"] = "ttl"
@@ -133,13 +176,33 @@ func TestOpenWorkersRejectsServingSelectionMismatch(t *testing.T) {
 	for _, serving := range []*Runtime{
 		{workloads: config.Workloads{Projection: true}, namespaces: []string{"alpha"}},
 		{workloads: config.Workloads{TTL: true}, namespaces: []string{"beta"}},
-		{workloads: config.Workloads{TTL: true}, namespaces: []string{"alpha"}, publisherPath: "/other"},
 	} {
 		if _, err := OpenWorkers(t.Context(), serving, workers); err == nil {
 			t.Fatal("accepted mismatched serving selection")
 		}
 		serving.active.Wait()
 	}
+	values["FLASHLIGHT_APPLY_LATENCY_OUTPUT_FILE"] = "/worker-output"
+	workers, err = LoadWorkers(func(k string) (string, bool) { v, ok := values[k]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", "/other"} {
+		serving := &Runtime{workloads: config.Workloads{TTL: true}, namespaces: []string{"alpha"}, publisherPath: path}
+		if _, err := OpenWorkers(t.Context(), serving, workers); err == nil {
+			t.Fatal("accepted conflicting worker publisher output")
+		}
+		serving.active.Wait()
+	}
+	serving := &Runtime{workloads: config.Workloads{TTL: true}, namespaces: []string{"alpha"}, publisherPath: "/worker-output"}
+	opened, err := OpenWorkers(t.Context(), serving, workers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	serving.active.Wait()
 }
 
 func TestServingSampleLinkUsesPublishedBuffer(t *testing.T) {

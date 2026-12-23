@@ -125,6 +125,9 @@ an Apply latency output path. Register selected Tasks once before the shared
 Camp pool starts. The host owns pool cancellation and join. Call
 `Workers.Close` after joining the pool and before closing the serving Runtime.
 Opening or closing a worker handle starts no detached loop or private pool.
+In an `all` role the output path belongs to the serving Runtime; the worker
+lookup need not repeat it, and an explicitly configured worker output must
+match the serving path.
 
 When a serving publisher and projection feedback are both selected,
 `LinkServingSamples` binds the governor to the serving Runtime's published

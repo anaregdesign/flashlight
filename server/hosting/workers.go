@@ -91,7 +91,7 @@ func OpenWorkers(ctx context.Context, serving *Runtime, cfg WorkersConfig) (*Wor
 		serving.mu.Lock()
 		matches := serving.workloads == cfg.workloads &&
 			slices.Equal(serving.namespaces, cfg.settings.Namespaces) &&
-			serving.publisherPath == cfg.settings.ApplyLatencyOutput
+			(cfg.settings.ApplyLatencyOutput == "" || serving.publisherPath == cfg.settings.ApplyLatencyOutput)
 		serving.mu.Unlock()
 		if !matches {
 			return nil, errors.New("worker selection does not match the open serving runtime")
